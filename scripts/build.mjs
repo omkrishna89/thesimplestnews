@@ -7,7 +7,7 @@ import path from "node:path";
 import { WHEN, WHERE, isNotSaid, siteAnswers } from "./lib/answers.mjs";
 import { loadDB } from "./lib/db.mjs";
 import { makePages } from "./lib/pages.mjs";
-import { STATES, placesForBrowser } from "./lib/places.mjs";
+import { ALIASES, STATES, districtName, districtsForBrowser, placesForBrowser } from "./lib/places.mjs";
 import { ROOT, config, log } from "./lib/util.mjs";
 import { boldWords, istDay, stockFile, unbold } from "../src/assets/js/ui.js";
 import { HELP_PAGES } from "./lib/help-pages.mjs";
@@ -58,6 +58,10 @@ function copyDir(src, dst) {
 }
 copyDir(path.join(ROOT, "src/assets"), path.join(OUT, "assets"));
 const sha = (text) => crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
+// place.js loads its data files (assets/geo) only when they are needed: each set of them has its own version
+const placeFile = path.join(OUT, "assets/js/place.js");
+const setVer = (dir) => sha(fs.readdirSync(dir).sort().map((f) => f + sha(fs.readFileSync(path.join(dir, f)))).join());
+fs.writeFileSync(placeFile, fs.readFileSync(placeFile, "utf8").replace(/\b(map|names|pin): ""/g, (m, set) => `${set}: "${setVer(path.join(OUT, "assets/geo", set))}"`));
 const ver = (rel) => sha(fs.readFileSync(path.join(ROOT, "src", rel)));
 // app.js loads other files (ui.js, search.js, panel.js; place.js only when it is needed), and they load files too. All
 // these addresses get a version, so a phone never mixes a new app.js with an old ui.js from its cache (a file's own
@@ -76,6 +80,7 @@ const assets = { css: `${base}/assets/css/style.css?v=${ver("assets/css/style.cs
 // ---------- stories ----------
 const db = loadDB();
 const icons = Object.fromEntries(groups.map((g) => [g.slug, g.icon]));
+const hindiNames = { ...districtsForBrowser().names, ...db.names }; // of all districts, and of the towns and tehsils learned so far
 const titleCase = (slug) => (slug || "").split("-").map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
 
 function placeName(s, lang) {
@@ -87,15 +92,14 @@ function placeName(s, lang) {
   const p = s.a?.place || {};
   const key = loc.d ? `${loc.s}/${loc.d}` : "";
   if (lang === "hi") {
-    const local = loc.l && (p.local_hi || db.names[`${key}/${loc.l}`]);
-    const district = loc.d && (p.district_hi || db.names[key]);
+    const local = loc.l && (p.local_hi || hindiNames[`${key}/${loc.l}`]);
+    const district = loc.d && (p.district_hi || hindiNames[key]);
     const parts = [local, district && district !== local ? district : ""].filter(Boolean);
     if (parts.length) return parts.join(", ");
-    if (loc.d) return titleCase(loc.d);
     return loc.s ? STATES[loc.s]?.hi || "" : "";
   }
   const local = loc.l && (p.local || titleCase(loc.l));
-  const district = loc.d && (p.district || titleCase(loc.d));
+  const district = loc.d && (p.district || districtName(loc.s, loc.d, "en"));
   const parts = [local, district && district.toLowerCase() !== String(local).toLowerCase() ? district : ""].filter(Boolean);
   if (parts.length) return parts.join(", ");
   return loc.s ? STATES[loc.s]?.en || "" : "";
@@ -131,7 +135,7 @@ const itemOf = (s) => {
     h: ok ? s.a[l].h : s.t,
     // b: the story in 3-4 labelled points; q: the answers ("Where?" is the complete location: place (tehsil, district),
     // state, country). Both are only on the story's own page (see `light` below).
-    ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), q: siteAnswers(s, l, { states: STATES, names: db.names, countries: COUNTRIES_HI }) } : s.x ? { x: s.x } : {}),
+    ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), q: siteAnswers(s, l, { states: STATES, names: hindiNames, countries: COUNTRIES_HI }) } : s.x ? { x: s.x } : {}),
     src: s.pub?.[l] || s.pub?.en || "",
     pn: placeName(s, l),
   });
@@ -253,7 +257,8 @@ writeJSON("data/index.json", index);
 // "Trending" (Google Trends India): the topics of the last hours that Gemini sorted into the site's groups, and their news links
 const trends = (db.trends?.list || []).filter((t) => now - t.p < 12 * 3600e3 && t.g?.some((g) => SLUGS.has(g))).map(({ q, n, news }) => ({ q, t: display(q, news.map((x) => x.h)), n, news }));
 writeJSON("data/trends.json", trends);
-writeJSON("data/places.json", placesForBrowser(db.names));
+writeJSON("data/districts.json", districtsForBrowser()); // for the start of every page and for assets/js/place.js
+writeJSON("data/places.json", placesForBrowser(db.names)); // (15 times bigger: for pages that were opened before districts.json came)
 writeJSON("data/stocks.json", config("stocks.json")?.list || []); // names for the Stocks box
 log(`[build] ${lists.size} lists, ${(jsonBytes / 1e6).toFixed(1)} MB of data files`);
 
@@ -345,8 +350,8 @@ for (const [key] of lists) {
   if (key.startsWith("d/")) {
     const [, st, d] = key.split("/");
     const S = STATES[st];
-    const hiName = db.names[`${st}/${d}`] || titleCase(d);
-    const enName = titleCase(d);
+    const hiName = districtName(st, d, "hi");
+    const enName = districtName(st, d, "en");
     emit(
       `place/${st}/${d}/index.html`,
       P.placePage({ title: `${hiName} की ताज़ा खबरें · ${enName} news (${S?.en || ""}) — The Simplest News`, h1: P.bi(`📍 ${hiName} की खबरें`, `📍 ${enName} news`), path: `/place/${st}/${d}/`, items: latest(key, 40), about: P.bi(S?.hi || "", S?.en || ""), keys: [key] }),
@@ -355,6 +360,31 @@ for (const [key] of lists) {
     placePages++;
   }
 }
+
+// Another spelling of a district had its own page before (/place/br/shekhapura/ and /place/br/sheikhpura/): its address
+// sends readers and search engines to the district's page of today ("" = no district there: to the state's page)
+let oldPlaces = 0;
+for (const [st, list] of Object.entries(ALIASES))
+  for (const [old, d] of Object.entries(list)) {
+    if (!/^[a-z0-9-]+$/.test(old) || !lists.has(d ? `d/${st}/${d}` : `s-${st}/all`)) continue;
+    const to = d ? `/place/${st}/${d}/` : `/place/${st}/`;
+    const name = d ? `${districtName(st, d, "hi")} · ${districtName(st, d, "en")}` : `${STATES[st].hi} · ${STATES[st].en}`;
+    write(`place/${st}/${old}/index.html`, `<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>${name} — The Simplest News</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, follow">
+<link rel="canonical" href="${ctx.siteUrl}${to}">
+<meta http-equiv="refresh" content="0; url=${base}${to}">
+</head>
+<body><p><a href="${base}${to}">${name}</a></p></body>
+</html>
+`);
+    oldPlaces++;
+  }
+if (oldPlaces) log(`[build] ${oldPlaces} other spellings of districts lead to the district's page`);
 
 // help pages (about, contact, privacy, terms, disclaimer) and 404
 if (FIX.remove.size || FIX.notes.size) log("build", `corrections: ${FIX.remove.size} stories removed, ${FIX.notes.size} with a correction note`);
