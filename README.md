@@ -185,7 +185,7 @@ All settings are plain files in `config/`. Edit them on GitHub (pencil icon) and
 | `config/site.json` | Name, address, email, AdSense ids, Google Analytics id, Search Console code, the simple-headlines Worker's address, IndexNow key, how many days to keep (`keepDays`, `oldDays`, `maxSiteMB`), Gemini settings |
 | `config/groups.json` | The 11 news groups (name in Hindi/English, icon) |
 | `config/words.json` | Clear words that put a story into a group before the AI has written it |
-| `config/words-en.json`, `config/words-hi.json` | Newspaper words and the everyday words the site writes instead (nabbed → caught, सर्वोच्च न्यायालय → सुप्रीम कोर्ट), one pair a line, used from top to bottom |
+| `config/words-en.json`, `config/words-hi.json` | Newspaper words and the everyday words the site writes instead (nabbed → caught, सर्वोच्च न्यायालय → सुप्रीम कोर्ट), one pair a line, used from top to bottom. In the Hindi table, a name in «» stands for a part that many pairs share; these parts are at the top |
 | `config/stocks.json` | Companies the Stocks box suggests (Hindi and English names, and the words that find their news) |
 | `config/sources.json` | All news feeds. `level`: country, world, state or district |
 | `config/places.json` | States, all districts (Hindi and English names) and their other spellings (e.g. Allahabad = Prayagraj) |
