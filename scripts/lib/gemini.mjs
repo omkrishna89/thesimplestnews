@@ -866,7 +866,7 @@ function side(a, lang, most) {
     if (isNotSaid(q[HOW_OLD])) q[HOW_OLD] = q[HOW_LONG];
     q[HOW_LONG] = NOT_SAID[lang];
   }
-  if (noCount(q[HOW_MANY])) q[HOW_MANY] = NOT_SAID[lang];
+  if (noCount(q[HOW_MANY].replace(/\baged (\d+)/gi, "$1 years"))) q[HOW_MANY] = NOT_SAID[lang]; // ("Queen Camilla aged 79" is no count either)
   if (q[HOW_OLD] === q[HOW_LONG]) q[HOW_OLD] = NOT_SAID[lang]; // ("30 years" for both: a length of time)
   const p = pointsOf(a.points, lang, most);
   return { h, ...(p.length ? { p } : {}), q };

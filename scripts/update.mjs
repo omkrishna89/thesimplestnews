@@ -20,7 +20,7 @@ import { forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
-import { fixDates, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
+import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
 import { plainWords } from "./lib/plain-words.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
 import { clip, config, get, hash, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
@@ -638,36 +638,41 @@ async function writeStories(maxRequests, geminiOff = false) {
 // Cloudflare's day (it ends at midnight UTC, 5:30 in India): what is then left of the robot's part would be lost.
 const LETTERS_BATCH = 40; // texts a request: about 35 neurons
 const LETTERS_MAX = 15; // requests a run
-const LETTERS_SPARE = 600; // neurons that older stories leave for writing the new ones (13 stories)
+const LETTERS_SPARE = 600; // neurons that older stories leave at 23:00 for writing new ones at 23:30 (13 stories)
 async function fixLetters() {
-  for (const s of db.stories) fixDates(s.a);
+  for (const s of db.stories) fixSmall(s.a);
   if (MOCK || !workerReady()) return;
   const [fresh, older] = [[], []];
   for (const s of db.stories) {
     if (s.s !== "ok" || !s.a || s.a.lt >= 2) continue; // (lt: how often its texts were asked for already)
     for (const x of wrongTexts(s.a)) (s.a.at > now - 3 * 3600e3 ? fresh : older).push({ s, x });
   }
-  const list = [...fresh, ...(new Date(now).getUTCHours() === 23 ? older.sort((a, b) => b.s.p - a.s.p) : [])].slice(0, LETTERS_MAX * LETTERS_BATCH);
+  older.sort((a, b) => b.s.p - a.s.p);
+  const lastHour = () => new Date().getUTCHours() === 23;
+  const parts = (list, old) => Array.from({ length: Math.ceil(list.length / LETTERS_BATCH) }, (_, i) => ({ old, part: list.slice(i * LETTERS_BATCH, (i + 1) * LETTERS_BATCH) }));
   const asked = new Set();
   let good = 0;
-  for (let i = 0; i < list.length; i += LETTERS_BATCH) {
-    const part = list.slice(i, i + LETTERS_BATCH);
+  for (const { old, part } of [...parts(fresh, false), ...parts(older, true)].slice(0, LETTERS_MAX)) {
+    if (Date.now() - started > RUN_BUDGET_MS - 60e3 || (old && !lastHour())) break;
     const texts = part.map(({ x }) => x);
     const prompt = lettersPrompt(texts);
-    const spare = i < fresh.length ? 0 : LETTERS_SPARE;
-    if (Date.now() - started > RUN_BUDGET_MS - 60e3 || cfLeft(db, "write") - spare < neuronsOf({ model: CF_WRITER, usage: { completion_tokens: 30 * part.length } }, prompt)) break;
+    const cost = neuronsOf({ model: CF_WRITER, usage: { completion_tokens: 30 * part.length } }, prompt);
+    if (cfLeft(db, "write") - (old && new Date().getUTCMinutes() < 30 ? LETTERS_SPARE : 0) < cost) break;
+    const asking = Date.now();
     try {
       const out = await workerAI(prompt, 80 * part.length + 300, { models: [CF_WRITER], timeoutMs: 80000 });
       cfUse(db).write += neuronsOf(out, prompt);
+      for (const { s } of part) asked.add(s);
       readLetters(out.text, texts).forEach((t, j) => {
-        asked.add(part[j].s);
         if (!t) return;
         const { s, x } = part[j];
         putText(s.a, x, plainWords(x.lang === "hi" ? hindiDates(t) : t, x.lang));
         good++;
       });
     } catch (err) {
-      log(`[letters] ${String(err.message).slice(0, 160)} — once more in the next run`);
+      log(`[letters] ${String(err.message).slice(0, 160)}`);
+      if (Date.now() - asking > 3000) cfUse(db).write += cost; // (the AI has worked, only its answer is lost)
+      for (const s of new Set(part.map((x) => x.s))) s.a.lt = (s.a.lt || 0) + 0.4; // (given up after 5 requests without an answer)
       break;
     }
   }
@@ -714,7 +719,7 @@ async function ai() {
   }
   const sorted = await sortNew(Math.min(SORT_MAX, budget), geminiOff);
   await writeStories(budget - sorted, geminiOff);
-  await fixLetters();
+  await fixLetters().catch((err) => log(`[letters] ${err.stack || err}`)); // (never a reason to lose the stories of this run)
   saveTries();
   db.aiShape.v = requestShapes.get();
   if (db.cfUse) {

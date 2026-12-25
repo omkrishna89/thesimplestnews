@@ -36,7 +36,7 @@ test("the website builds and has the key pages", () => {
       story("ggg777"),
       // the new format: 3-4 points, and answers to 15 questions
       story("jjj000", {
-        s: "ok", p: now - 90 * 60e3, st: "", d: "", sc: "world", loc: { c: "world" },
+        s: "ok", p: now - 3600e3 - 1, st: "", d: "", sc: "world", loc: { c: "world" }, // (a moment before the first one, so on the same day)
         a: {
           hi: { h: "नई पार्टी बनी", p: [["क्या हुआ", "पेरिस में **नई पार्टी (NP)** बनी।"], ["आगे क्या", "मार्च में **पहला चुनाव** होगा।"]], q: [...nine("जवाब", "पेरिस"), "40 लोग", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं"] },
           en: { h: "New party starts", p: [["What happened", "A **New Party (NP)** started in Paris."], ["What's next", "Its **first election** is in March."]], q: [...nine("answer", "Paris"), "40 people", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned"] },

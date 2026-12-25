@@ -3,17 +3,24 @@
 // Cloudflare's free AI writes these few texts again, all in one small request; what comes back is checked, and a text
 // that fails the check stays as it was.
 import { sound } from "../../src/assets/js/place.js";
-import { englishDates, hindiDates, isNotSaid, mixedUp, QUESTIONS, WHERE } from "./answers.mjs";
+import { englishDates, hindiDates, isNotSaid, mixedUp, MONTHS, QUESTIONS, WEEKDAYS, WHERE } from "./answers.mjs";
 
 const DEVA = /\p{Script=Devanagari}/u;
+// Hindi words that the site's own code puts into a text ("effective 1 जनवरी 2027", "of 15 लाख rupees") don't make it Hindi
+const OURS = new RegExp(`(?:${[...MONTHS.hi, ...WEEKDAYS.hi, "करोड", "लाख", "अरब", "मिलियन", "ट्रिलियन", "प्रतिशत", "किमी", "किलो"].join("|")})\\u093c?(?![\\u0900-\\u097f])`, "g");
 // (short forms stay in English letters in Hindi too: "NASA", "UPI", "GST 2.0")
-export const badHindi = (s) => mixedUp(s) || (!DEVA.test(s) && /[a-z]{2}/.test(s));
+export const badHindi = (s) => mixedUp(s) || (!DEVA.test(String(s).normalize("NFC").replace(OURS, "")) && /[a-z]{2}|(?:^| )(?:By|On|In|At|To) /.test(s));
 export const badEnglish = (s) => mixedUp(s) || DEVA.test(s);
 
-// What needs no AI: dates ("24 Dec 2026" -> "24 दिसंबर 2026", and the other way round)
-export function fixDates(a) {
-  if (a?.hi?.q) a.hi.q = a.hi.q.map((v) => (badHindi(v) ? hindiDates(v) : v));
-  if (a?.en?.q) a.en.q = a.en.q.map((v) => (badEnglish(v) ? englishDates(v) : v));
+// What needs no AI: a sign of another language at the end of a sentence ("है。", "camp.ﺔ"), and dates ("24 Dec 2026" ->
+// "24 दिसंबर 2026", and the other way round)
+export function fixSmall(a) {
+  const tidy = { hi: (v) => String(v ?? "").replace(/。/g, "।"), en: (v) => String(v ?? "").replace(/(?<=[.!?])[^\p{Script=Latin}\p{Script=Common}]+$/u, "") };
+  for (const lang of ["hi", "en"]) {
+    const x = a?.[lang];
+    if (x?.p) x.p = x.p.map((point) => point.map(tidy[lang]));
+    if (x?.q) x.q = x.q.map(tidy[lang]).map((v) => (lang === "hi" ? badHindi(v) && hindiDates(v) : badEnglish(v) && englishDates(v)) || v);
+  }
 }
 
 const ASK = { what: "What?", who: "Who?", whom: "Whom?", whose: "Whose?", where: "Where?", when: "When?", why: "Why?", which: "Which?", how: "How?", how_many: "How many?", how_much: "How much?", how_long: "How long?", how_often: "How often?", how_far: "How far?", how_old: "How old?" };
@@ -32,14 +39,15 @@ export function wrongTexts(a) {
     if (eBad) out.push({ lang: "en", at, kind, text: e, twin: hSaid && !hBad ? h : "" });
   };
   look(["h"], hi.h, en.h, "headline");
-  // ("Where?" is put together from the names of the places when the website is built, in Hindi letters)
-  hi.q.forEach((h, i) => i !== WHERE && i < en.q.length && look(["q", i], h, en.q[i], `answer to "${ASK[QUESTIONS[i]]}"`));
-  if (hi.p?.length && hi.p.length === en.p?.length) {
-    hi.p.forEach(([label, text], i) => {
-      look(["p", i, 0], label, en.p[i][0], "short heading");
-      look(["p", i, 1], text, en.p[i][1], "sentence");
-    });
-  }
+  // ("Where?" is mostly put together from the names of the places when the website is built, in the right letters)
+  hi.q.forEach((h, i) => (i !== WHERE || mixedUp(h) || mixedUp(en.q[i])) && i < en.q.length && look(["q", i], h, en.q[i], `answer to "${ASK[QUESTIONS[i]]}"`));
+  // (one version can have a point less: then each is looked at alone, without the other language as a help)
+  const both = hi.p?.length === en.p?.length;
+  hi.p?.forEach(([label, text], i) => {
+    look(["p", i, 0], label, both ? en.p[i][0] : "", "short heading");
+    look(["p", i, 1], text, both ? en.p[i][1] : "", "sentence");
+  });
+  if (!both) en.p?.forEach((point, i) => point.forEach((t, k) => badEnglish(t) && out.push({ lang: "en", at: ["p", i, k], kind: k ? "sentence" : "short heading", text: t, twin: "" })));
   return out;
 }
 
@@ -55,7 +63,15 @@ Answer with one line for each text: its number, a full stop, and the text in the
 
 ${items.map((x, i) => `${i + 1}. ${x.lang === "hi" ? "Hindi" : "English"}, ${x.kind}: ${one(x.text)}${x.twin ? ` | Same text in the other language: ${one(x.twin)}` : ""}`).join("\n")}`;
 
-const numbers = (s) => (String(s).replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d)).match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]+$/, "").replace(/,/g, "")).sort().join(" ");
+// The numbers of a text, each with the word behind it ("5 lakh" is "5 लाख" and not "5 करोड़")
+const UNIT = /(\d)[ -]?(?:(crore|cr\b|करोड\u093c?)|(lakh|lacs?\b|लाख)|(million|mn\b|मिलियन)|(billion|bn\b|अरब|बिलियन)|(trillion|ट्रिलियन))/gi;
+const numbers = (s) =>
+  (String(s).normalize("NFC").replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d)).replace(UNIT, (_, d, ...unit) => `${d}~${unit.findIndex(Boolean)}`).match(/\d[\d,.]*(?:~\d)?/g) || [])
+    .map((n) => n.replace(/[,.]+$/, "").replace(/,/g, ""))
+    .sort()
+    .join(" ");
+const signs = (s) => (s.match(/[*=:#`~|]/g) || []).length; // ("OpenAI = ओपनएआई", "Hindi: …")
+const NO = { en: /\b(?:not|never|cannot)\b|n['’]t\b/i, hi: /नहीं|नही|(?:^|\s)(?:न|ना|मत|बिना|बगैर|गैर)(?=\s|$)|इनकार|इन्कार|मना/ };
 // An English text: a new word with a capital letter must sound like a word that stood there, or in the Hindi text
 // ("जूली" -> "Jully", not "Juhi"): a wrong name would be worse than wrong letters
 const near = (a, b) => a === b || (a[0] === b[0] && Math.max(a.length, b.length) > 2 && Math.abs(a.length - b.length) < 2 && [...a].filter((c) => !b.includes(c)).length < 2);
@@ -70,7 +86,8 @@ export function goodText(s, x) {
   if (!s || isNotSaid(s)) return false;
   if (x.lang === "hi" ? !DEVA.test(s) || mixedUp(s) : badEnglish(s) || !/[A-Za-z]/.test(s) || !namesFit(s, x)) return false;
   const [was, now] = [Math.max(one(x.text).length, one(x.twin || "").length), s.length];
-  if (now > was * 1.8 + 15 || now < was * 0.3) return false;
+  if (now > was * 1.8 + 15 || now < was * 0.3 || signs(s) > signs(x.text)) return false;
+  if (x.lang === "hi" && NO.en.test(x.text) && !NO.hi.test(s)) return false; // a lost "not"
   return numbers(s) === numbers(x.text) || (!!x.twin && numbers(s) === numbers(x.twin));
 }
 
@@ -81,10 +98,13 @@ export function readLetters(text, items) {
     const m = /^\s*(\d{1,3})\s*[.):]\s*(.+?)\s*$/.exec(l);
     if (m && !lines.has(Number(m[1]))) lines.set(Number(m[1]), one(m[2]));
   }
+  // a text left out or written twice, and the numbers go on: every text behind it would get its neighbour's words
+  if (!lines.has(items.length) || lines.has(items.length + 1)) return items.map(() => null);
   return items.map((x, i) => {
     let s = lines.get(i + 1) || "";
     // (the words in front of the text, or the help behind it, written again)
-    s = s.replace(/^(?:Hindi|English), (?:headline|short heading|sentence|answer to "[^"]*"): */i, "").replace(/ *\| *Same text in the other language:.*$/i, "").replace(/^(["“])(.*)(["”])$/, "$2");
+    s = s.replace(/^(?:Hindi|English), (?:headline|short heading|sentence|answer to "[^"]*"): */i, "").replace(/ *\| *Same text in the other language:.*$/i, "").replace(/^["“]([^"“”]*)["”]$/, "$1");
+    if (!x.text.includes("*")) s = s.replace(/\*\*/g, "");
     if (x.lang === "hi" && !x.text.includes("(")) s = s.replace(/\s*\([^()]*[a-z]{2}[^()]*\)$/, ""); // "यस बैंक (Yes Bank)"
     return goodText(s, x) ? s : null;
   });

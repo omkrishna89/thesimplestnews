@@ -24,17 +24,17 @@ const INDIA = { en: "India", hi: "भारत" };
 
 // "Not mentioned" in either language (Gemini sometimes writes the English words inside its Hindi answers,
 // and sometimes writes them where a place's name should be)
-const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|information (?:is )?not available|n\/?a|none|unknown|(?:कोई |कुछ |इसकी )?जानका?री (?:उपलब्ध )?नहीं(?: है| दी गई(?: है)?)?|ज्ञात नहीं|उल्लेख नहीं(?: है)?)[.।!]*$/i;
+const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable|disclosed|clear|reported|provided)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|information (?:is )?not available|n\/?a|none|unknown|unclear|[-–—]+|(?:कोई |कुछ |इसकी )?जानका?री (?:उपलब्ध )?नहीं(?: है| दी गई(?: है)?| मिली)?|(?:ज्ञात |पता |स्पष्ट |लागू |उपलब्ध )?नहीं(?: है)?|अज्ञात|उल्लेख नहीं(?: है| किया गया(?: है)?)?|(?:बताया नहीं|नहीं बताया) गया(?: है)?)[.।!]*$/i;
 export const isNotSaid = (answer) => !String(answer ?? "").trim() || NOT_RE.test(String(answer).trim());
 export const fixNotSaid = (answers, lang) => answers.map((a) => (isNotSaid(a) ? NOT_SAID[lang] : a));
 
 // "When?" always names the date: "On Thursday" -> "On Thursday, 24 December", counted from the day the story came out
 // (published, ms). The AI mostly does it itself; this adds the date it left out, and takes away the year of the story.
-const MONTHS = {
+export const MONTHS = {
   en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
   hi: ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
 };
-const WEEKDAYS = {
+export const WEEKDAYS = {
   en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
   hi: ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"],
 };
@@ -44,13 +44,17 @@ export function hindiDates(s) {
   const month = (m) => MONTHS.hi[MONTHS.en.findIndex((x) => x.slice(0, 3).toLowerCase() === m.slice(0, 3).toLowerCase())];
   return String(s)
     .replace(new RegExp(`^(${EN_MONTH})$`), (m) => month(m))
-    .replace(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH})(?![A-Za-z])`, "gi"), (_, d, m) => `${d} ${month(m)}`)
-    .replace(new RegExp(`\\b(${EN_MONTH}) (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, "gi"), (_, m, d) => `${d} ${month(m)}`)
+    .replace(new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH})(?![A-Za-z])`, "gi"), (_, d, m) => `${d} ${month(m)}`) // (not "75,000 Jan Dhan accounts")
+    .replace(new RegExp(`\\b(${EN_MONTH}) (\\d{1,2})(?:st|nd|rd|th)?( ?[-–] ?\\d{1,2})?(?!\\d)`, "gi"), (_, m, d, to = "") => `${d}${to} ${month(m)}`)
     .replace(new RegExp(`\\b(${EN_MONTH})(?=,? \\d{4}(?!\\d))`, "gi"), (m) => month(m))
     .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAYS.hi[WEEKDAYS.en.indexOf(d)]);
 }
 // … and "23 दिसंबर 2026" inside an English one -> "23 December 2026"
-export const englishDates = (s) => [["hi", MONTHS], ["hi", WEEKDAYS]].reduce((t, [l, names]) => names[l].reduce((x, n, i) => x.replace(new RegExp(`(?<![\\u0900-\\u097f])${n}(?![\\u0900-\\u097f])`, "g"), names.en[i]), t), String(s));
+export function englishDates(s) {
+  let t = String(s);
+  for (const names of [MONTHS, WEEKDAYS]) names.hi.forEach((n, i) => (t = t.replace(new RegExp(`(?<![\\u0900-\\u097f])${n}(?![\\u0900-\\u097f])`, "g"), names.en[i])));
+  return t;
+}
 const MONTH_RE = /\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b|(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\u0900-\u097f])/;
 const DAY_RE = /\b(?:sun|mon|tues|wednes|thurs|fri|satur)day\b|रविवार|इतवार|सोमवार|मंगलवार|बुधवार|गुरुवार|गुरूवार|बृहस्पतिवार|वीरवार|शुक्रवार|शनिवार/i;
 const DAY_ALIAS = { इतवार: 0, गुरूवार: 4, बृहस्पतिवार: 4, वीरवार: 4 };
@@ -83,11 +87,12 @@ export function withDate(answer, lang, published, what = "") {
 
 const DEVA = /[ऀ-ॿ]/;
 // Letters of two languages in one word ("रामayan", "विदisha"), letters of a third one ("गैپ"), or stray signs
-const GLUED = /\p{Script=Devanagari}\p{Script=Latin}{2,}|\p{Script=Latin}{2,}\p{Script=Devanagari}/u;
+const GLUED = /\p{Script=Devanagari}\p{Script=Latin}|\p{Script=Latin}\p{Script=Devanagari}/u;
 const FOREIGN = /[^\p{Script=Latin}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/u;
 const ODD = /[\u3000-\u303f\uff00-\uffef\u2060-\u206f\ufffd<>{}\\]/u;
 export const mixedUp = (s) => GLUED.test(s) || FOREIGN.test(s) || ODD.test(s);
 const said = (x) => (isNotSaid(x) ? "" : String(x).trim()); // a name, or "" when it says nothing
+const inEnglish = (x) => (DEVA.test(x || "") || mixedUp(x || "") ? "" : said(x)); // (each language in its own letters)
 export const inHindi = (x) => (DEVA.test(x || "") && !mixedUp(x) ? said(x) : ""); // a Hindi name must be in Hindi letters
 const tokens = (x) => foldText(x || "").trim().split(" ").filter(Boolean); // spellings folded: Billari = Bilari
 const joined = (x) => tokens(String(x || "").replace(/[\s-]+/g, "")).join(""); // a name as one word: "Bihar Sharif" = "Biharsharif"
@@ -126,13 +131,13 @@ function partsOf({ place: p = {}, loc = {}, lang, states = {}, names = {}, count
   const countryEn = said(p.country);
   let out;
   if (loc.c === "world") {
-    out = { world: true, place: en ? said(p.local) : inHindi(p.local_hi), tehsil: "", district: en ? said(p.district) : inHindi(p.district_hi), state: en ? said(p.state) : inHindi(p.state_hi), country: en ? countryEn : countryHi(countryEn, p.country_hi, countries) };
+    out = { world: true, place: en ? inEnglish(p.local) : inHindi(p.local_hi), tehsil: "", district: en ? said(p.district) : inHindi(p.district_hi), state: en ? said(p.state) : inHindi(p.state_hi), country: en ? countryEn : countryHi(countryEn, p.country_hi, countries) };
   } else {
     const key = loc.s && loc.d ? `${loc.s}/${loc.d}` : "";
     const districtEn = said(p.district) || titleCase(loc.d);
     const district = en ? districtEn : inHindi(p.district_hi) || (key && learned(key));
     const tehsilEn = said(p.tehsil) || titleCase(loc.t);
-    const place = en ? said(p.local) : inHindi(p.local_hi) || (key && loc.l && learned(`${key}/${loc.l}`));
+    const place = en ? inEnglish(p.local) : inHindi(p.local_hi) || (key && loc.l && learned(`${key}/${loc.l}`));
     // a tehsil's Hindi name: Gemini's, or the place's or district's when it has the same name, or one learned earlier
     const tehsil = en ? tehsilEn : inHindi(p.tehsil_hi) || (same(tehsilEn, p.local) && place) || (same(tehsilEn, districtEn) && district) || (key && loc.t && learned(`${key}/${loc.t}`));
     const state = states[loc.s]?.[lang] || (en ? said(p.state) : inHindi(p.state_hi));
