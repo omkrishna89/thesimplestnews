@@ -4,12 +4,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { siteAnswers } from "./lib/answers.mjs";
+import { WHEN, WHERE, isNotSaid, siteAnswers } from "./lib/answers.mjs";
 import { loadDB } from "./lib/db.mjs";
 import { makePages } from "./lib/pages.mjs";
 import { STATES, placesForBrowser } from "./lib/places.mjs";
 import { ROOT, config, log } from "./lib/util.mjs";
-import { istDay, stockFile } from "../src/assets/js/ui.js";
+import { boldWords, istDay, stockFile, unbold } from "../src/assets/js/ui.js";
 import { HELP_PAGES } from "./lib/help-pages.mjs";
 import { readCorrections } from "./lib/corrections.mjs";
 import { display } from "./lib/trends.mjs";
@@ -127,8 +127,9 @@ const items = masters.map((s) => {
   const lang = (l) => ({
     ...common,
     h: ok ? s.a[l].h : s.t,
-    // the 9 answers; "Where?" is the complete location: place (tehsil, district), state, country
-    ...(ok ? { q: siteAnswers(s, l, { states: STATES, names: db.names, countries: COUNTRIES_HI }) } : s.x ? { x: s.x } : {}),
+    // b: the story in 3-4 labelled points; q: the answers ("Where?" is the complete location: place (tehsil, district),
+    // state, country). Both are only on the story's own page (see `light` below).
+    ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), q: siteAnswers(s, l, { states: STATES, names: db.names, countries: COUNTRIES_HI }) } : s.x ? { x: s.x } : {}),
     src: s.pub?.[l] || s.pub?.en || "",
     pn: placeName(s, l),
   });
@@ -166,6 +167,15 @@ for (const it of items) {
   if (it.loc.s && it.loc.d) push(`d/${it.loc.s}/${it.loc.d}`, it);
 }
 
+// A story in a list: only what the list shows. The points and answers of a written story ("k") are on its own page,
+// which app.js fetches when the reader opens the story. A story is in about 4 lists of each language, so this halves
+// what phones load, and keeps the site far below GitHub's limit (1 GB).
+// (A page that was opened before the points came looks for the first 9 answers here: they stay until 3 January 2027.)
+const OLD_PAGES = now < Date.parse("2027-01-03T00:00:00+05:30");
+const light = ({ b, q, ...v }) => (OLD_PAGES && q ? { ...v, q: q.slice(0, 9) } : v);
+// all the words of a story in one language
+const wordsOf = (v) => [v.h, v.x || "", ...(v.b || []).flat().map(unbold), ...(v.q || [])].join(" \n ");
+
 // Keep the most important ones when a day has too many, then newest first.
 const capDay = (arr, cap = LIST_CAP) => (arr.length <= cap ? arr : [...arr].sort((a, b) => b.m - a.m || b.t - a.t).slice(0, cap)).sort((a, b) => b.t - a.t);
 
@@ -181,7 +191,7 @@ for (const [key, days] of lists) {
     const capped = capDay(days.get(day), key.endsWith("/all") && key !== "world/all" ? 150 : LIST_CAP);
     // a story without its summary yet is shown only in its own language
     for (const lang of ["hi", "en"]) {
-      const out = capped.filter((it) => it.ok || it.s.l === lang).map((it) => it[lang]);
+      const out = capped.filter((it) => it.ok || it.s.l === lang).map((it) => light(it[lang]));
       writeJSON(`data/${lang}/${key}/${day}.json`, out);
       index.n[lang][key].push(out.length);
     }
@@ -198,10 +208,9 @@ for (const lang of ["hi", "en"]) {
   const found = new Map();
   for (const it of items) {
     if (!(it.ok || it.s.l === lang)) continue;
-    const v = it[lang];
-    const text = [v.h, v.x || "", ...(v.q || [])].join(" \n ");
+    const text = wordsOf(it[lang]);
     if (!anyStock?.(text)) continue;
-    for (const [sym, test] of stockTests) if (test?.(text)) (found.get(sym) || found.set(sym, []).get(sym)).push(v);
+    for (const [sym, test] of stockTests) if (test?.(text)) (found.get(sym) || found.set(sym, []).get(sym)).push(light(it[lang]));
   }
   index.stocks[lang] = {};
   for (const [sym, arr] of found) {
@@ -212,8 +221,15 @@ for (const lang of ["hi", "en"]) {
 index.span = Math.min(site.keepDays || 7, new Set(items.map((it) => it.day)).size);
 
 // Search: every story of a day in a small form (data/<lang>/search/<day>.json). "s" = the extra words to search in:
-// the other language's headline and both "what happened" answers (or the feed's own short text). The 9 answers
-// themselves are not in it; the browser fetches them from the story's list when a result is opened ("k" = written).
+// the other language's headline, both "what happened" and "who" answers, this language's "whose" and "which", the
+// names the AI made bold in the points of both languages, and the names in the other English answers (or the feed's own
+// short text). "k" = written: its points and answers are on its own page.
+// The search takes neighbouring capital words for a name's short form ("BJP" = Bharatiya Janata Party). So the parts are
+// set apart by "·", and most of them are in small letters: "Delhi, Mumbai" must not be found as "DM".
+const names = (it) => [...new Set(["hi", "en"].flatMap((l) => (it[l].b || []).flatMap(([, d]) => boldWords(d))))];
+const small = (w) => w?.replace(/\p{Lu}(?=[\p{Ll}\p{M}])/gu, (c) => c.toLowerCase());
+const PLAIN = new Set("a an the to by in on at of for from with and or as if it its he she they this that these those there their his her after before because since when while during under over about more most all no not only both each every new two three four five one some many people".split(" "));
+const otherNames = (q) => [...new Set((q || []).filter((a, i) => ![0, 1, WHERE, WHEN].includes(i) && !isNotSaid(a)).flatMap((a) => a.match(/\p{Lu}[\p{L}\p{N}&'’-]*/gu) || []))].map(small).filter((w) => w.length > 1 && !PLAIN.has(w));
 index.days.search = [...new Set(items.map((it) => it.day))].sort().reverse();
 for (const day of index.days.search) {
   const ofDay = items.filter((it) => it.day === day);
@@ -222,10 +238,11 @@ for (const day of index.days.search) {
     const out = ofDay
       .filter((it) => it.ok || it.s.l === lang)
       .map((it) => {
-        const { q, x, u, ...v } = it[lang];
+        const { b, q, x, u, ...v } = it[lang];
         // kept small for phones: a written story's link is its own page, so no original link (u) here
-        const s = (it.ok ? [it[other].h, q?.[0], it[other].q?.[0]].filter(Boolean).join(" ").slice(0, 300) : (x || "").slice(0, 80)).replace(/\s+/g, " ");
-        return { ...v, ...(it.ok ? { k: 1 } : { u }), s };
+        const o = it[other].q || [];
+        const s = (it.ok ? [it[other].h, q?.[0], o[0], ...names(it), ...[q?.[1], o[1], q?.[3], q?.[7]].filter((a) => !isNotSaid(a)).map(small), otherNames(it.en.q).join(" ")].filter((a) => !isNotSaid(a)).join(" · ").slice(0, 700) : (x || "").slice(0, 80)).replace(/\s+/g, " ");
+        return { ...v, ...(it.ok ? {} : { u }), s };
       });
     writeJSON(`data/${lang}/search/${day}.json`, out);
   }

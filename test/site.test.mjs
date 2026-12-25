@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NOT_SAID, QUESTIONS } from "../scripts/lib/answers.mjs";
 import { clean } from "../scripts/lib/gemini.mjs";
-import { itemHTML, qaHTML, esc } from "../src/assets/js/ui.js";
+import { Q_ORDER, T, boldWords, esc, itemHTML, qaHTML, storyHTML, unbold } from "../src/assets/js/ui.js";
 
 const ctx = { base: "/x", proxy: "", now: Date.parse("2026-11-03T12:00:00Z"), icon: () => "📰" };
 const nine = (w) => Array.from({ length: 9 }, (_, i) => (i === 6 ? w : `answer ${i}`));
@@ -23,11 +24,42 @@ test("Gemini's answer is checked and tidied", () => {
   assert.equal(clean({ hi: { h: "" }, en: { h: "ok ok" } }), null, "no headline, no story");
 });
 
-test("answers: rows Gemini couldn't fill are left out", () => {
-  const html = qaHTML({ q: nine("Not mentioned") }, "en");
-  assert.equal((html.match(/qa__row/g) || []).length, 8);
-  assert.match(html, /<dt>What\?<\/dt>/);
-  assert.match(qaHTML({ x: "snip" }, "hi"), /छोटा सार जल्द आएगा/);
+const dts = (html) => [...html.matchAll(/<dt>(.*?)<\/dt>/g)].map((m) => m[1]);
+const dds = (html) => [...html.matchAll(/<dd>(.*?)<\/dd>/g)].map((m) => m[1]);
+
+test("all 15 questions show, in the reader's order; what the story does not say is 'Not mentioned'", () => {
+  // the answers in the database's order, each one naming its question
+  const q = (l, none) => QUESTIONS.map((k) => (none.includes(k) ? NOT_SAID[l] : `${k}!`));
+  const en = qaHTML({ q: q("en", ["how_far", "how_old"]) }, "en");
+  assert.deepEqual(dts(en), ["What?", "Who?", "Whom?", "Whose?", "When?", "Why?", "Which?", "Where?", "How?", "How many?", "How much?", "How long?", "How often?", "How far?", "How old?"]);
+  assert.deepEqual(dds(en), ["what!", "who!", "whom!", "whose!", "when!", "why!", "which!", "where!", "how!", "how_many!", "how_much!", "how_long!", "how_often!", "Not mentioned", "Not mentioned"], "every answer next to its own question");
+  assert.equal((en.match(/qa__row--no/g) || []).length, 2, "the ones without an answer are marked (shown in grey)");
+  const hi = dts(qaHTML({ q: q("hi", ["how_far", "how_old"]) }, "hi"));
+  assert.equal(hi.length, 15);
+  assert.deepEqual([hi[0], hi[4], hi[7], hi[14]], ["क्या?", "कब?", "कहां?", "कितना पुराना?"]);
+  // Hindi has two words for "How old?"
+  const old = (a) => dts(qaHTML({ q: [...q("hi", []).slice(0, 14), a] }, "hi"))[14];
+  assert.equal(old("24 साल"), "कितनी उम्र?");
+  assert.equal(old("100 साल पुराना पुल"), "कितना पुराना?");
+  // the order holds every question once, and every question has a label in both languages
+  assert.deepEqual([...Q_ORDER].sort((a, b) => a - b), QUESTIONS.map((_, i) => i));
+  for (const l of ["hi", "en"]) assert.equal(new Set(T[l].q).size, QUESTIONS.length);
+});
+
+test("a story from before the last 6 questions shows the 9 it was asked", () => {
+  const html = storyHTML({ q: nine("Not mentioned") }, "en");
+  assert.deepEqual(dts(html), ["What?", "Who?", "Whom?", "Whose?", "When?", "Why?", "Which?", "Where?", "How?"]);
+  assert.doesNotMatch(html, /class="pts"/, "and it has no points");
+  assert.match(storyHTML({ x: "snip" }, "hi"), /छोटा सार जल्द आएगा/, "not written yet");
+});
+
+test("the points: a label with a colon, key names in bold, everything else as plain text", () => {
+  const b = [["What happened", 'Voters <chose> **"A & B" party**.'], ["The catch", "A mark without its partner** is dropped."]];
+  const html = storyHTML({ b, q: nine("x") }, "en");
+  assert.match(html, /^<ul class="pts"><li><b class="pts__t">What happened:<\/b> Voters &lt;chose&gt; <b>&quot;A &amp; B&quot; party<\/b>\.<\/li>/);
+  assert.match(html, /<li><b class="pts__t">The catch:<\/b> A mark without its partner is dropped\.<\/li><\/ul><dl class="qa">/, "then the answers");
+  assert.deepEqual(boldWords("**One** and **Two**"), ["One", "Two"]);
+  assert.equal(unbold("**One** and **Two**"), "One and Two");
 });
 
 test("a story links to our page once summarized, else to the original website", () => {

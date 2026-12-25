@@ -2,6 +2,9 @@
 // Google AdSense asks for these pages. Change the text here if anything about the site changes.
 const h = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// The AI that writes when Gemini is busy (config/site.json > rewrite.writer), as readers know it
+export const backupWriter = (site) => (/gemma/i.test(site.rewrite?.writer || "") ? "Google Gemma" : "Mistral");
+
 export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
   const mail = `<a href="mailto:${site.email}">${site.email}</a>`;
   // the editor (config/site.json > editor); the Hindi pages show the name as it is written there
@@ -11,7 +14,8 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
   const titleHi = h(ed.title_hi || "संपादक");
   const policy = `${base}/editorial-policy/`;
   const topics = (lang) => groups.map((g) => h(lang === "hi" ? g.hi : g.en)).join(", ");
-  const updated = site.analytics?.ga4 ? "4 November 2026" : "3 November 2026";
+  const backup = backupWriter(site);
+  const updated = "25 December 2026";
   // only when Google Analytics is switched on in config/site.json
   const gaHi = site.analytics?.ga4
     ? `<h2>विज़िटर गिनती (Google Analytics)</h2>
@@ -32,7 +36,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <h2>यह कैसे काम करता है</h2>
 <ul>
 <li>हर 30 मिनट में हमारा रोबोट भारत की बड़ी समाचार वेबसाइटों की RSS फ़ीड पढ़ता है — देश, दुनिया, राज्य और ज़िलों की खबरें।</li>
-<li>Google Gemini (AI) — और Gemini व्यस्त हो तो Mistral (AI) — हर खबर का सबसे छोटा शीर्षक लिखता है और 9 सवालों के जवाब देता है: क्या, कौन, किसे, किसका, कहां, कब, क्यों, कौन-सा, कैसे।</li>
+<li>Google Gemini (AI) — और Gemini व्यस्त हो तो ${backup} (AI) — हर खबर का सबसे छोटा शीर्षक लिखता है, उसे 3–4 छोटी बातों में समझाता है और 15 सवालों के जवाब देता है: क्या, कौन, किसे, किसका, कब, क्यों, कौन-सा, कहां, कैसे, कितने, कितना, कितने समय तक, कितनी बार, कितनी दूर, कितना पुराना। जो बात मूल खबर में नहीं है, उसके आगे “जानकारी नहीं” लिखा होता है।</li>
 <li>हम मूल खबर कॉपी नहीं करते। हर खबर के साथ मूल वेबसाइट का लिंक होता है, ताकि आप पूरी खबर वहीं पढ़ सकें।</li>
 <li>जो वेबसाइट robots.txt से रोबोट को मना करती हैं, उनके पेज हम नहीं पढ़ते।</li>
 <li>उत्तर प्रदेश, बिहार, मध्य प्रदेश, राजस्थान, दिल्ली, हरियाणा, झारखंड, उत्तराखंड, छत्तीसगढ़ और हिमाचल प्रदेश की ज़िला और तहसील स्तर की खबरें भी।</li>
@@ -45,7 +49,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <h2>How it works</h2>
 <ul>
 <li>Every 30 minutes our robot reads the RSS feeds of major Indian news websites — national, world, state and district news.</li>
-<li>Google Gemini (AI) — or Mistral (AI) when Gemini is busy — writes the shortest headline for each story and answers 9 questions: what, who, whom, whose, where, when, why, which and how.</li>
+<li>Google Gemini (AI) — or ${backup} (AI) when Gemini is busy — writes the shortest headline for each story, explains it in 3–4 short points and answers 15 questions: what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far and how old. When the original story does not say it, the answer is “Not mentioned”.</li>
 <li>We don't copy the original story. Every story links to the original website, where you can read it in full.</li>
 <li>We don't read pages of websites that ask robots to stay away (robots.txt).</li>
 <li>District and tehsil news for Uttar Pradesh, Bihar, Madhya Pradesh, Rajasthan, Delhi, Haryana, Jharkhand, Uttarakhand, Chhattisgarh and Himachal Pradesh.</li>
@@ -74,7 +78,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
       slug: "editorial-policy",
       title: "Editorial Policy · संपादकीय नीति",
       hi: `<h1>संपादकीय नीति</h1>
-<p><i>आखिरी बदलाव: 17 नवंबर 2026</i></p>
+<p><i>आखिरी बदलाव: 25 दिसंबर 2026</i></p>
 <h2>हम कौन हैं</h2>
 <p><b>The Simplest News</b> (${site.domain})${name ? ` · <b>${titleHi}:</b> ${name}` : ""}। साइट पर छपने वाली हर खबर की ज़िम्मेदारी संपादक की है। संपर्क: ${mail}</p>
 <h2>हम क्या छापते हैं</h2>
@@ -85,10 +89,10 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <ol>
 <li>हर 30 मिनट में हमारा रोबोट नई हेडलाइन इकट्ठा करता है।</li>
 <li>Google Gemini (AI) हर हेडलाइन को हमारे विषयों में बांटता है (Gemini व्यस्त हो तो Cloudflare के मुफ़्त AI); बाकी छोड़ दी जाती हैं।</li>
-<li>Gemini (व्यस्त हो तो Mistral) मूल खबर पढ़कर सबसे छोटा शीर्षक और 9 छोटे जवाब (क्या, कौन, किसे, किसका, कहां, कब, क्यों, कौन-सा, कैसे) हिंदी और अंग्रेज़ी में लिखता है — सिर्फ़ मूल खबर की बातों से।</li>
+<li>Gemini (व्यस्त हो तो ${backup}) मूल खबर पढ़कर सबसे छोटा शीर्षक, 3–4 छोटी बातें और 15 सवालों के छोटे जवाब (क्या, कौन, किसे, किसका, कब, क्यों, कौन-सा, कहां, कैसे, कितने, कितना, कितने समय तक, कितनी बार, कितनी दूर, कितना पुराना) हिंदी और अंग्रेज़ी में लिखता है — सिर्फ़ मूल खबर की बातों से। जो बात मूल खबर में नहीं है, वहां “जानकारी नहीं” लिखा होता है।</li>
 <li>हर खबर के साथ उसका स्रोत और मूल खबर का लिंक होता है।</li>
 </ol>
-<p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की हेडलाइन Google का Gemma AI आसान शब्दों में लिखता है; असली हेडलाइन और खबर उसी वेबसाइट पर है।</p>
+<p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Mistral या Google का Gemma) आसान शब्दों में लिखता है, और खबर खोलने पर उसकी छोटी बातें और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
 <h2>सच्चाई और निष्पक्षता</h2>
 <p>हम अपनी राय नहीं जोड़ते, और वो बात नहीं लिखते जो मूल खबर में नहीं है। राजनीति में हम किसी का पक्ष नहीं लेते। एक ही खबर कई वेबसाइटें छापें, तो हम उन सबके लिंक एक साथ दिखाते हैं।</p>
 <h2>गलती सुधार</h2>
@@ -96,7 +100,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <h2>स्वतंत्रता</h2>
 <p>कोई हमें कोई खबर छापने, बदलने या छिपाने के लिए पैसे नहीं देता। विज्ञापन Google AdSense के होते हैं; उनसे यह तय नहीं होता कि कौन-सी खबर छपेगी।</p>`,
       en: `<h1>Editorial Policy</h1>
-<p><i>Last updated: 17 November 2026</i></p>
+<p><i>Last updated: 25 December 2026</i></p>
 <h2>Who we are</h2>
 <p><b>The Simplest News</b> (${site.domain})${name ? ` · <b>${titleEn}:</b> ${name}` : ""}. The editor is responsible for everything the site publishes. Contact: ${mail}</p>
 <h2>What we publish</h2>
@@ -107,10 +111,10 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <ol>
 <li>Every 30 minutes our robot collects new headlines.</li>
 <li>Google Gemini (AI) sorts each headline into our topics (when Gemini is busy, free AI on Cloudflare does it); the rest is left out.</li>
-<li>Gemini (or Mistral, when Gemini is busy) reads the original article and writes the shortest headline and 9 short answers (what, who, whom, whose, where, when, why, which, how) in Hindi and English — using only facts from the original.</li>
+<li>Gemini (or ${backup}, when Gemini is busy) reads the original article and writes the shortest headline, 3–4 short points and short answers to 15 questions (what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far and how old) in Hindi and English — using only facts from the original. When the original does not say something, the answer is “Not mentioned”.</li>
 <li>Every story shows its source and links to the original article.</li>
 </ol>
-<p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. Under search results, headlines from other websites are written in simpler words by Google's Gemma AI; the original headline and story are on that website.</p>
+<p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Mistral or Google's Gemma) also writes the headlines of other websites' stories in simple words, and their points and answers when you open one; the original headline and the full story are on that website.</p>
 <h2>Accuracy and fairness</h2>
 <p>We add no opinions and nothing that the original story does not say. We don't take sides in politics. When several websites report the same story, we show all their links together.</p>
 <h2>Corrections</h2>
@@ -133,7 +137,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <h2>आपकी पसंद</h2>
 <p>भाषा, लाइट/डार्क, और "आपकी पसंद" क्रम के लिए आपने कौन-सी खबरें खोलीं — यह सब सिर्फ़ आपके ब्राउज़र में रहता है।</p>
 <h2>खोज (Search)</h2>
-<p>आप जो शब्द खोजते हैं, उनसे हमारी अपनी खबरें आपके ब्राउज़र में ही खोजी जाती हैं। दूसरी न्यूज़ वेबसाइटों की खबरें दिखाने के लिए आपके खोजे गए अंग्रेज़ी शब्द GDELT Project (api.gdeltproject.org, एक मुफ़्त और खुला समाचार डेटाबेस) को भी भेजे जाते हैं; हर वेबसाइट की तरह वह आपका इंटरनेट पता (IP) देख सकता है। "Google News पर देखें" दबाने पर वही शब्द Google News पर खुलते हैं। हम आपकी खोजें अपने पास नहीं रखते।</p>
+<p>आप जो शब्द खोजते हैं, उनसे हमारी अपनी खबरें आपके ब्राउज़र में ही खोजी जाती हैं। दूसरी न्यूज़ वेबसाइटों की खबरें दिखाने के लिए आपके खोजे गए अंग्रेज़ी शब्द GDELT Project (api.gdeltproject.org, एक मुफ़्त और खुला समाचार डेटाबेस) को भी भेजे जाते हैं; हर वेबसाइट की तरह वह आपका इंटरनेट पता (IP) देख सकता है। "Google News पर देखें" दबाने पर वही शब्द Google News पर खुलते हैं। हिंदी में खोजे गए शब्द, मिली हुई हेडलाइनें और आप जो खबर खोलें उसका पता Cloudflare पर चलने वाले हमारे अपने छोटे प्रोग्राम को जाते हैं: वह हिंदी शब्दों का अंग्रेज़ी में अनुवाद करता है और AI से हेडलाइन, छोटी बातें और जवाब आसान शब्दों में लिखवाता है। Cloudflare आपका इंटरनेट पता (IP) देख सकता है। हम आपकी खोजें अपने पास नहीं रखते।</p>
 <h2>फ़ोटो</h2>
 <p>खबरों की फ़ोटो मूल समाचार वेबसाइटों की हैं और छोटे आकार में wsrv.nl सेवा से लोड होती हैं। वेबसाइट का फ़ॉन्ट (Mukta) Google Fonts से लोड होता है।</p>
 <h2>विज्ञापन (Google AdSense)</h2>
@@ -156,7 +160,7 @@ ${gaHi}<h2>होस्टिंग</h2>
 <h2>Your preferences</h2>
 <p>Your language, light/dark choice, and the stories you open (used for the "Relevant" order) stay only in your browser.</p>
 <h2>Search</h2>
-<p>The words you search for are looked up in our own news inside your browser. To show news from other news websites, your English search words are also sent to the GDELT Project (api.gdeltproject.org, a free and open news database); like any website, it can see your internet (IP) address. Tapping "See all news … on Google News" opens the same words on Google News. We don't keep your searches.</p>
+<p>The words you search for are looked up in our own news inside your browser. To show news from other news websites, your English search words are also sent to the GDELT Project (api.gdeltproject.org, a free and open news database); like any website, it can see your internet (IP) address. Tapping "See all news … on Google News" opens the same words on Google News. Hindi search words, the headlines that were found and the address of a story you open go to our own small program on Cloudflare: it translates the Hindi words into English and lets AI write the headlines, points and answers in simple words. Cloudflare can see your internet (IP) address. We don't keep your searches.</p>
 <h2>Photos</h2>
 <p>Story photos belong to the original news websites and load in a small size through the wsrv.nl service. The website's font (Mukta) loads from Google Fonts.</p>
 <h2>Advertising (Google AdSense)</h2>
@@ -174,7 +178,7 @@ ${gaEn}<h2>Hosting</h2>
       hi: `<h1>इस्तेमाल की शर्तें</h1>
 <ul>
 <li>यहां हर खबर का छोटा सार AI ने लिखा है। इसमें गलती हो सकती है; पूरी और सही जानकारी के लिए मूल खबर पढ़ें।</li>
-<li>मूल खबरें, फ़ोटो और वीडियो उनके प्रकाशकों के हैं। छोटे सार और 9 जवाब © The Simplest News।</li>
+<li>मूल खबरें, फ़ोटो और वीडियो उनके प्रकाशकों के हैं। छोटे सार और सवालों के जवाब © The Simplest News।</li>
 <li>इस वेबसाइट की सामग्री को बड़ी मात्रा में कॉपी या स्क्रैप करना मना है।</li>
 <li>दूसरी वेबसाइटों के लिंक की सामग्री के लिए हम ज़िम्मेदार नहीं हैं।</li>
 <li>ये शर्तें भारत के कानून के अनुसार हैं।</li>
@@ -182,7 +186,7 @@ ${gaEn}<h2>Hosting</h2>
       en: `<h1>Terms of use</h1>
 <ul>
 <li>Every short summary here is written by AI. It can contain mistakes; read the original story for complete and correct information.</li>
-<li>Original stories, photos and videos belong to their publishers. The short summaries and 9 answers are © The Simplest News.</li>
+<li>Original stories, photos and videos belong to their publishers. The short summaries and the answers are © The Simplest News.</li>
 <li>Copying or scraping this website's content in bulk is not allowed.</li>
 <li>We are not responsible for the content of other websites we link to.</li>
 <li>These terms are governed by the laws of India.</li>
@@ -192,11 +196,11 @@ ${gaEn}<h2>Hosting</h2>
       slug: "disclaimer",
       title: "Disclaimer · अस्वीकरण",
       hi: `<h1>अस्वीकरण</h1>
-<p>The Simplest News पर खबरें दूसरी समाचार वेबसाइटों से ली जाती हैं और AI (Google Gemini, या Gemini व्यस्त हो तो Mistral) उनका छोटा सार लिखता है। हम हर सार की जांच इंसान से नहीं कराते, इसलिए गलती हो सकती है।</p>
+<p>The Simplest News पर खबरें दूसरी समाचार वेबसाइटों से ली जाती हैं और AI (Google Gemini, या Gemini व्यस्त हो तो ${backup}) उनका छोटा सार लिखता है। हम हर सार की जांच इंसान से नहीं कराते, इसलिए गलती हो सकती है।</p>
 <p>शेयर बाज़ार, पैसे या कानून से जुड़ी खबरें सिर्फ़ जानकारी के लिए हैं — यह निवेश या कानूनी सलाह नहीं है।</p>
 <p>कोई खबर गलत लगे या हटवानी हो तो ${mail} पर लिखें।</p>`,
       en: `<h1>Disclaimer</h1>
-<p>News on The Simplest News comes from other news websites, and AI (Google Gemini, or Mistral when Gemini is busy) writes the short summaries. Summaries are not checked by a person, so they can contain mistakes.</p>
+<p>News on The Simplest News comes from other news websites, and AI (Google Gemini, or ${backup} when Gemini is busy) writes the short summaries. Summaries are not checked by a person, so they can contain mistakes.</p>
 <p>Stories about the stock market, money or law are for information only — not investment or legal advice.</p>
 <p>If a story looks wrong or should be removed, write to ${mail}.</p>`,
     },

@@ -1,7 +1,8 @@
 # The Simplest News — TheSimplestNews.com
 
 Every news story in the **shortest, simplest words**, in **Hindi and English**, updated by itself every 30 minutes.
-Each headline opens **9 answers**: what, who, whom, whose, where, when, why, which, how.
+Each headline opens the story in **3–4 short points** (each with its own label: **What happened:** … **Why now:** … **The catch:** …)
+and short answers to **15 questions**: what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far, how old.
 
 It costs nothing to run:
 
@@ -17,7 +18,8 @@ It costs nothing to run:
 | Feature | How it works |
 | --- | --- |
 | News from many websites | 377 free news feeds: national (NDTV, The Hindu, ThePrint, India Today, BBC Hindi, Aaj Tak…), world, the groups, 10 states and **275 districts** (UP, Bihar, MP, Rajasthan, Delhi, Haryana, Jharkhand, Uttarakhand, Chhattisgarh, Himachal). List: `config/sources.json` |
-| Shortest, simplest headline + 9 answers | Gemini reads the full article (only where the website's robots.txt allows) and writes both languages |
+| Shortest headline + 3–4 points + 15 answers | Gemini reads the full article (only where the website's robots.txt allows) and writes both languages. **Points:** one simple sentence each, with a label made for that story and its key names in bold. **Answers:** as few words as possible; what the story does not say is shown as "Not mentioned" / "जानकारी नहीं". **Simple words:** hard words are explained in brackets, and newspaper words that still slip in are swapped for everyday ones (`config/words-en.json`, `config/words-hi.json`). Stories written before 25 December 2026 have the older 9 answers and no points (they leave after 7 days) |
+| Fast on phones | The lists carry only headlines; a tap fetches the story's own small page (about 8 KB), so a list loads in half the data |
 | "Where?" = the complete location | Always `[exact spot,] place (tehsil X, district Y), state, country`, e.g. **Sadar Hospital, Supaul (tehsil Supaul, district Supaul), Bihar, India** — in Hindi **जैदपुर (तहसील नवाबगंज, ज़िला बाराबंकी), उत्तर प्रदेश, भारत**. The website builds it from the place details Gemini gives with every story, so old and new stories look the same. A part that is not known is left out (the tehsil is never guessed). News about a whole state, the whole country or several places keeps Gemini's words (**Bihar, India** · **Bihar and Jharkhand, India**); news from outside India has no tehsil or district (**Paris, France**). Code: `scripts/lib/answers.mjs` |
 | 11 groups — and only these | Scams & Fraud (online, bank and UPI frauds, fake calls, digital arrest, job/loan/investment scams, big money scams and corruption), Startups, AI, Business, Stock Market, Politics, Govt Schemes, Bank & Money, Farming & Mandi, Tech & Mobiles, Science & Space. Every other story (cricket and sports, films, crime, accidents, weather, religion, jobs and exam results, health, schools and colleges, cars and bikes, gold and silver prices…) is left out, so all news fits in Gemini's free limit. **All scam and fraud news is only in Scams & Fraud** (not also in Bank & Money, Business…). List: `config/groups.json` |
 | Sorting | In every run, Gemini first sorts the new headlines into the 11 groups (150 headlines in one request, so it costs little of the free limit), or "other" — those are left out and never written. A leader at a festival, temple or wedding, police raids, fires and accidents, meetings that decide nothing new, wishes and birthdays are "other" too. The 🔥 Trending topics are sorted the same way |
@@ -26,10 +28,10 @@ It costs nothing to run:
 | Stocks | On Stock Market there is one search bar, like on every page: while typing it also suggests stocks (Hindi or English, about 145 big companies, e.g. Reliance = रिलायंस). Tap a suggestion to follow that stock: then only news about the followed stocks shows, from Stock Market and Business (remembered as the reader's watchlist). **Enter** still searches the news |
 | Area tabs on every group | District · State · Country · World. **World shows all news** (India’s and the rest of the world’s). The reader's place comes from **GPS (one tap)**; without GPS it is guessed from their internet connection. A nearly empty tab shows a link like "See 94 stories in Country →" |
 | Search | The search box on Home (and 🔍 in the top bar of every page) looks through every story of the last 7 days, in both languages, with the same tabs, sort and day choices. Spellings are forgiven (janata = janta, bharatiya = bhartiya, हिन्दी = हिंदी, कॉकरोच = कोकरोच) and small typing mistakes too; rare words count most (a common word like "party" may be missing); short forms work both ways (Cockroach Janta Party = CJP). Code: `src/assets/js/search.js` |
-| News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its 9 short answers from the article right then (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
+| News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its points and 15 answers from the article right then: they appear part by part, the first point after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
 | 🔥 Trending | Only on Home, under the search box: what India searches on Google right now (Google Trends' free feed, every 30 minutes; Hindi and English topics, only the ones in our groups). Names are written properly (rajat patidar → **Rajat Patidar**, ben vs mah → **Bengal vs Maharashtra**). One line; **More ▾** shows the rest. Tap a topic to search it |
-| Click a headline | 1st click: the 9 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
-| Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the whole story and all 9 answers |
+| Click a headline | 1st click: the points and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
+| Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the points and all the answers |
 | Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to) |
 | Page width | The news uses the full width. A right-hand column appears only for the side ad, once AdSense is on |
 | Look | Dark by default, **Light** button next to हिंदी / English. The language follows the phone; the reader's choice is remembered |
@@ -137,11 +139,12 @@ GitHub's own timer often starts hours late, or not at all. A free outside timer 
 2. Copy the **Measurement ID** (`G-…`), open `config/site.json` on GitHub (pencil icon) and put it in `"analytics": { "ga4": "G-…" }` → **Commit changes**.
    The Privacy Policy page then explains Google Analytics by itself. Reports: <https://analytics.google.com> → **Reports** (live readers under **Realtime**).
 
-### Step 10 — Simple headlines for "On other news websites" (free Cloudflare Worker)
-The news from other websites under the search results comes with those websites' own long headlines. A small free program on
-Cloudflare (a "Worker", `worker/rewrite.js`) asks Google's free **Gemma** AI to write each one in the shortest, simplest words.
-Gemma has its **own free daily limit** (much bigger than Gemini's), so the stories' summaries are not slowed down. Your Gemini key stays
-secret inside Cloudflare. No card is needed; Cloudflare's free plan allows 100,000 Worker requests a day. The Worker only works for thesimplestnews.com.
+### Step 10 — News from the whole internet in simple words (free Cloudflare Worker)
+News from other websites in the search results comes with those websites' own long headlines. A small free program on
+Cloudflare (a "Worker", `worker/rewrite.js`) lets AI write each headline in the shortest, simplest words, and the story's
+points and 15 answers when a reader opens it. It uses Cloudflare's own free AI, so the site's own stories are not slowed down.
+Your Gemini key stays secret inside Cloudflare. No card is needed; Cloudflare's free plan allows 100,000 Worker requests a day.
+The Worker only works for thesimplestnews.com.
 1. Sign up: <https://dash.cloudflare.com/sign-up> → email + password → confirm the email.
 2. Left menu **Workers & Pages** (it may be under **Compute**) → **Create application** → **Start with Hello World!** → Worker name
    `simple-headlines` → **Deploy**. (The first time, Cloudflare asks you to pick your free `….workers.dev` name.)
@@ -157,10 +160,13 @@ secret inside Cloudflare. No card is needed; Cloudflare's free plan allows 100,0
 6. Put the address in `config/site.json` on GitHub → `"rewrite": { … "url": "https://simple-headlines.yourname.workers.dev" }` →
    **Commit changes**, then run **Update news** once. Search something on the site: the other websites' headlines turn simple after a few seconds.
 
-The Worker asks **Cloudflare's own free AI** first (Workers AI: Mistral Small 3.1 — about 1 second, good Hindi — then other models; a free
-daily allowance of "neurons", enough for a few hundred searches), and **Google's Gemma** only as a backup (on 17 Nov 2026 Google's free
-Gemma 4 models were too busy to use). A model that is busy, fails or takes more than 12 seconds rests for 10 minutes and the next one is
-asked (at most 3 for one search). To choose the models yourself, add plain-text variables in **Settings** → **Variables and Secrets**:
+The Worker asks **Cloudflare's own free AI** first (a free daily allowance of "neurons"), and Google's free **Gemma** only as a backup:
+- **Headlines:** Mistral Small 3.1 (about 1 second), then other models. One that needs more than 12 seconds, is busy or fails rests for
+  10 minutes and the next one is asked (at most 3).
+- **Points and answers of a story:** Google's Gemma 4 26B on Cloudflare (good simple Hindi, about 45 neurons a story), then Mistral Small 3.1,
+  then SEA-LION. The page shows each part as soon as it is written. If nothing comes within 9 seconds, the next model is asked.
+
+To choose the models yourself, add plain-text variables in **Settings** → **Variables and Secrets**:
 `AI_MODEL` (Cloudflare's, e.g. `@cf/meta/llama-4-scout-17b-16e-instruct`) and `GEMMA_MODEL` (Google's) — several separated by commas.
 **When `worker/rewrite.js` changes:** Claude deploys it through Cloudflare's API, with an API token ("Edit Cloudflare Workers",
 saved only in Claude's private environment "The Simplest News"; delete it anytime at <https://dash.cloudflare.com/profile/api-tokens>).
@@ -178,6 +184,7 @@ All settings are plain files in `config/`. Edit them on GitHub (pencil icon) and
 | `config/site.json` | Name, address, email, AdSense ids, Google Analytics id, Search Console code, the simple-headlines Worker's address, IndexNow key, how many days to keep, Gemini settings |
 | `config/groups.json` | The 11 news groups (name in Hindi/English, icon) |
 | `config/words.json` | Clear words that put a story into a group before the AI has written it |
+| `config/words-en.json`, `config/words-hi.json` | Newspaper words and the everyday words the site writes instead (nabbed → caught, सर्वोच्च न्यायालय → सुप्रीम कोर्ट), one pair a line, used from top to bottom |
 | `config/stocks.json` | Companies the Stocks box suggests (Hindi and English names, and the words that find their news) |
 | `config/sources.json` | All news feeds. `level`: country, world, state or district |
 | `config/places.json` | States, and other spellings of district names (e.g. Allahabad = Prayagraj) |
@@ -208,14 +215,16 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
   so every group, every state and every state's districts get some (never more than 4 from one news feed). If Google is
   busy ("high demand"), the robot waits 1, 2 and 3 minutes and tries again; sorting then uses smaller requests
   (50 headlines). If Gemini still doesn't answer, or its free limit for today is used up, **Cloudflare's free AI** helps
-  (through the site's Worker, signed with the Gemini key — no extra key needed): it sorts the headlines, and **Mistral**
-  (the only Cloudflare model whose Hindi is good) writes the stories, 4 a request, at most 4 requests a run. Cloudflare's
+  (through the site's Worker, signed with the Gemini key — no extra key needed): it sorts the headlines, and Google's
+  **Gemma 4** there writes the stories, 2 a request, at most 6 requests a run. Cloudflare's
   free allowance (10,000 "neurons" a day, from 5:30 am India time) is shared with the site's visitors, so the robot uses
-  only **half**, and sorting at most a fifth of that half (about 500 headlines and 60 stories a day; `db.cfUse` counts it).
+  only **half**, and sorting at most a fifth of that half (about 500 headlines and 85 stories a day; `db.cfUse` counts it).
+  Gemini thinks before it writes (`gemini` → `think`): slower, but simpler words, and labels and answers that fit. If Google
+  refuses a request because of one odd story, the robot asks again with half of the stories until it has found that one, and leaves only it out.
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
-- **GitHub Pages limits:** the site must stay under 1 GB (it is about 40–200 MB) and about 100 GB of visits a month.
+- **GitHub Pages limits:** the site must stay under 1 GB (with 7 days of news it is about 520 MB) and about 100 GB of visits a month.
   If the site becomes very popular, move it to **Cloudflare Pages** (also free, no visit limit).
 - **The 30-minute schedule:** cron-job.org (Step 8) starts the update every 30 minutes. GitHub's own timer is only a backup:
   it often starts late, and GitHub pauses it in repositories with no changes for 60 days (**Actions** → **Update news** → **Enable workflow**).
@@ -244,8 +253,8 @@ node scripts/check-feeds.mjs        # check every news feed
 | --- | --- |
 | `scripts/update.mjs` | Reads feeds, reads articles, asks Gemini, keeps 7 days (database: `.data/db.json.gz`, saved in the `data` branch) |
 | `scripts/build.mjs` | Makes every page and the data files the pages load (`/data/{hi,en}/…/{day}.json`) |
-| `scripts/lib/` | Feed reader, article reader (robots.txt), Gemini, the 9 answers (complete "Where?"), places, Google Trends, page templates |
-| `worker/rewrite.js` | The free Cloudflare Worker that writes other websites' headlines in simple words with Gemma (Step 10) |
+| `scripts/lib/` | Feed reader, article reader (robots.txt), Gemini, the answers (complete "Where?"), places, Google Trends, page templates |
+| `worker/rewrite.js` | The free Cloudflare Worker that writes other websites' headlines and stories in simple words (Step 10) |
 | `src/assets/js/app.js` | Everything in the browser: answers, pop-up, hold on phones, sort, days, tabs, GPS, language, light/dark |
 | `src/assets/js/ui.js` | Shared by the build and the browser: labels in both languages and the HTML of a story |
 | `src/assets/css/style.css` | The look (dark and light) |

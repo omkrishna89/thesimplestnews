@@ -5,9 +5,9 @@ import { test } from "node:test";
 
 process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_MODEL = "lite-model,big-model";
-const { requestBody, sortBody, parseAnswer, summarize, sortHeadlines, requestShapes, quotaOf, QuotaError, VARIANTS } = await import("../scripts/lib/gemini.mjs");
+const { requestBody, sortBody, parseAnswer, summarize, sortHeadlines, requestShapes, quotaOf, QUESTIONS, QuotaError, VARIANTS } = await import("../scripts/lib/gemini.mjs");
 
-const story = { sourceName: "Amar Ujala", stateHint: "Uttar Pradesh", districtHint: "barabanki", tehsilHint: "", publishedIST: "3 Nov 2026, 1:42 am", title: "Pond auctioned", text: "The pond was auctioned for 1.53 crore." };
+const story = { sourceName: "Amar Ujala", stateHint: "Uttar Pradesh", districtHint: "barabanki", tehsilHint: "", publishedIST: "3 Nov 2026, 1:42 am", title: "Pond auctioned", text: "The pond was auctioned for 1.53 crore. ".repeat(12) };
 const side = (h) => ({ h, what: "a", who: "b", whom: "c", whose: "d", where: "e", when: "f", why: "g", which: "h", how: "i" });
 const answer = { stories: [{ n: 1, hi: side("तालाब नीलाम"), en: side("Pond auctioned"), groups: ["business"], good: false, importance: 3, scope: "local", country: "India", state: "Uttar Pradesh", district: "Barabanki", tehsil: "", place: "Zaidpur", place_hi: "जैदपुर", district_hi: "बाराबंकी", same_as: 0 }] };
 const ok = (obj) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] }), { status: 200 });
@@ -56,7 +56,7 @@ test("only the site's groups: 'other' means not news for this site", async () =>
   const choices = body.generationConfig.responseSchema.properties.stories.items.properties.groups.items.enum;
   assert.ok(choices.includes("politics") && choices.includes("scams") && choices.includes("other"));
   assert.ok(!choices.includes("cricket") && !choices.includes("movies") && !choices.includes("local"));
-  assert.match(body.systemInstruction.parts[0].text, /give \["other"\]/);
+  assert.match(body.systemInstruction.parts[0].text, /none of the groups[\s\S]*gets \["other"\]/);
   globalThis.fetch = async () => ok({ stories: [{ ...answer.stories[0], groups: ["other"] }] });
   assert.deepEqual((await summarize([story])).results[0].groups, [], "a story Gemini calls 'other' has none of the site's groups");
 });
@@ -98,11 +98,12 @@ test("a per-minute 429 is not the daily free limit", () => {
 });
 
 test("the request shape a model accepts is remembered between runs", () => {
-  assert.equal(requestShapes.get()["lite-model"], 1, "lite-model refused shape 0 earlier in this file");
-  requestShapes.set({ "big-model": 2, "bad-model": 9 });
-  assert.equal(requestShapes.get()["big-model"], 2);
-  assert.equal(requestShapes.get()["bad-model"], undefined, "a shape that doesn't exist is ignored");
-  requestShapes.set({ "big-model": 0 });
+  assert.equal(requestShapes.get()["stories:lite-model"], 1, "lite-model refused shape 0 for writing earlier in this file");
+  requestShapes.set({ "stories:big-model": 2, "stories:bad-model": 9, "big-model": 1 });
+  assert.equal(requestShapes.get()["stories:big-model"], 2);
+  assert.equal(requestShapes.get()["stories:bad-model"], undefined, "a shape that doesn't exist is ignored");
+  assert.equal(requestShapes.get()["big-model"], undefined, "so is one from before writing and sorting had their own");
+  requestShapes.set({ "stories:big-model": 0 });
 });
 
 test("busy (503) -> waits, retries once, then the next model; free limit (429) -> QuotaError", async () => {
@@ -132,16 +133,264 @@ test("writing by another AI (Cloudflare's, when Gemini can't): one plain text, a
   const { writePrompt, readWrite } = await import("../scripts/lib/gemini.mjs");
   const p = writePrompt([story, { ...story, title: "Second story" }]);
   assert.match(p, /editor of "The Simplest News"/, "the same instructions as Gemini gets");
-  assert.match(p, /Reply with JSON only, exactly in this shape/, "the answer's shape spelled out (no answer format setting)");
-  assert.match(p, /### Story 1\nSource: Amar Ujala[\s\S]*### Story 2[\s\S]*Title: Second story/);
+  assert.match(p, /Reply with JSON only, with the same fields as the answer of the example/, "the answer's shape is the example's (no answer format setting)");
+  assert.match(p, /Now the real stories\.[\s\S]*### Story 1\nSource: Amar Ujala[\s\S]*### Story 2[\s\S]*Title: Second story/);
   const half = { ...answer.stories[0], n: 2, en: { h: "" } }; // the English side missing: not usable
-  const r = readWrite(`Here it is:\n\`\`\`json\n${JSON.stringify({ stories: [half, answer.stories[0]] })}\n\`\`\``, 3);
+  const r = readWrite(`Here it is:\n\`\`\`json\n${JSON.stringify({ stories: [half, answer.stories[0]] })}\n\`\`\``, [story, story, story]);
   assert.equal(r.length, 3);
   assert.equal(r[0].en.h, "Pond auctioned");
-  assert.equal(r[0].hi.q.length, 9);
+  assert.equal(r[0].hi.q.length, 15);
   assert.deepEqual(r[0].groups, ["business"]);
   assert.equal(r[0].place.district, "Barabanki");
   assert.equal(r[1], null, "a half answer is not used (written again later)");
   assert.equal(r[2], null, "a story it skipped");
-  assert.deepEqual(readWrite("no json here", 2), [null, null]);
+  assert.deepEqual(readWrite("no json here", [story, story]), [null, null]);
+});
+
+// ---------- the story in short points, and 15 questions ----------
+// (a fresh copy of the module: the tests above have used up the pretend free limit of this one)
+const fresh = await import("../scripts/lib/gemini.mjs?fresh");
+const pt = (label, text) => ({ label, text });
+const one = async (s) => {
+  globalThis.fetch = async () => ok({ stories: [s] });
+  return (await fresh.summarize([story])).results[0];
+};
+
+test("Gemini is asked for the group first, then the points, the headline and the 15 answers in the reader's order", () => {
+  const { properties, propertyOrdering, required } = requestBody([story], 1).generationConfig.responseSchema.properties.stories.items;
+  assert.deepEqual(propertyOrdering.slice(0, 5), ["n", "groups", "day_said", "hi", "en"], "the group decides whether anything is written; then the day, before the text");
+  assert.deepEqual([...required].sort(), Object.keys(properties).sort(), "every field is asked for");
+  const asked = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
+  for (const l of ["hi", "en"]) assert.deepEqual(properties[l].propertyOrdering, ["easy", "points", "h", ...asked], "the hard words right before the text they are kept out of");
+  assert.deepEqual(properties.en.properties.points.items.propertyOrdering, ["text", "label"], "the sentence first, then a label that fits it");
+});
+
+test("the instructions' examples are complete, clean answers in the exact shape that is asked for", () => {
+  for (const v of [0, 1, 2]) assert.match(requestBody([story], v).systemInstruction.parts[0].text, /An example with 4 invented stories[\s\S]*Answer:\n\{"stories"/);
+  const text = requestBody([story], 2).systemInstruction.parts[0].text;
+  const examples = JSON.parse(text.slice(text.lastIndexOf('{"stories"'))).stories;
+  const shape = requestBody([story], 1).generationConfig.responseSchema.properties.stories.items;
+  assert.equal(examples.length, 4, "two from English newspapers, two from Hindi ones");
+  // Cloudflare's AI gets two of them: every word of the request counts against its free daily allowance
+  const short = fresh.writePrompt([story]);
+  const two = JSON.parse(/^Answer:\n(\{"stories".*)$/m.exec(short)[1]).stories;
+  assert.deepEqual([two.map((s) => s.n), two.map((s) => s.en.h)], [[1, 2], [examples[1].en.h, examples[2].en.h]]);
+  assert.match(short, /Now the real stories\. [\s\S]*Now write its entry \("n": 1, "left": 0\)/);
+  assert.deepEqual([examples.map((s) => s.left), two.map((s) => s.left)], [[3, 2, 1, 0], [1, 0]], "the countdown");
+  const labels = [];
+  const question = { en: /^(?:What|Who|Whom|Whose|When|Why|Which|Where|How)\b/, hi: /क्या|कौन|किस|क्यों|कैसे|कितन|कब|कहां/ };
+  for (const example of examples) {
+    assert.deepEqual(Object.keys(example), shape.propertyOrdering);
+    for (const l of ["hi", "en"]) assert.deepEqual(Object.keys(example[l]), shape.properties[l].propertyOrdering);
+    const r = fresh.clean(example, { published: Date.parse("2026-03-05T03:40:00Z") }); // the checks for Gemini's answers change nothing in it
+    assert.deepEqual(r.groups, example.groups);
+    for (const l of ["hi", "en"]) {
+      assert.deepEqual(r[l].p, example[l].points.map((x) => [x.label, x.text]));
+      assert.equal(r[l].h, example[l].h);
+      assert.ok(r[l].h.split(/\s+/).length <= (l === "hi" ? 10 : 8), "it keeps to the rules itself: the headline");
+      for (const [, t] of r[l].p) assert.ok(t.split(/\s+/).length >= 10 && t.split(/\s+/).length <= 25, `one sentence of 10 to 25 words: ${t}`);
+      for (const k of QUESTIONS) assert.ok(String(example[l][k]).split(/\s+/).length <= 12, "at most 12 words an answer");
+      assert.equal(r[l].q[QUESTIONS.indexOf("when")], example[l].when || (l === "hi" ? "जानकारी नहीं" : "Not mentioned"));
+      labels.push(...r[l].p.slice(1).map(([a]) => a));
+      for (const [a] of r[l].p) assert.match(a, question[l], "a label is the reader's question");
+      // the hard words of its own list do not come back in the text
+      const written = [...r[l].p.flat(), r[l].h, ...r[l].q].join(" ").toLowerCase();
+      for (const e of example[l].easy) assert.ok(!written.includes(e.split(" = ")[0].toLowerCase()) || /अध्यादेश/.test(e), `${e}: only the right side is used`);
+    }
+  }
+  assert.equal(new Set(labels).size, labels.length, "only the first label repeats: a small AI copies labels it sees twice");
+});
+
+test("'When?' is answered only when the text itself tells the day, and always with the date", async () => {
+  const s = answer.stories[0];
+  const published = Date.parse("2026-12-24T20:12:00Z"); // Friday 25 December, 1:42 am in India
+  const when = async (o) => {
+    globalThis.fetch = async () => ok({ stories: [{ ...s, ...o }] });
+    const r = (await fresh.summarize([{ ...story, published }])).results[0];
+    return [r.hi.q[QUESTIONS.indexOf("when")], r.en.q[QUESTIONS.indexOf("when")]];
+  };
+  const say = (hi, en) => ({ hi: { ...s.hi, when: hi }, en: { ...s.en, when: en } });
+  assert.deepEqual(await when({ ...say("गुरुवार को", "On Thursday"), day_said: "गुरुवार को" }), ["गुरुवार, 24 दिसंबर को", "On Thursday, 24 December"]);
+  assert.deepEqual(await when({ ...say("24 दिसंबर 2026", "Thursday, 24 December 2026"), day_said: "" }), ["जानकारी नहीं", "Not mentioned"], "the website's own date is not the day of the event");
+  assert.deepEqual(await when({ ...say("24 दिसंबर", "24 December"), day_said: "Updated Thu, 24 Dec 2026 10:42 PM IST" }), ["जानकारी नहीं", "Not mentioned"], "nor is its time stamp");
+  assert.deepEqual(await when(say("24 दिसंबर", "24 December")), ["24 दिसंबर", "24 December"], "without the field the answer stays");
+});
+
+test("the days around the stories are given, so 'on Tuesday' gets its right date", () => {
+  const text = (list) => requestBody(list, 1).contents[0].parts[0].text;
+  const at = Date.parse("2026-12-24T20:12:00Z"); // 25 December, 1:42 am in India
+  assert.match(text([{ ...story, published: at - 86400e3 }, { ...story, published: at }]), /^Calendar: Thu 17 Dec, Fri 18 Dec, [\s\S]*Tue 22 Dec, Wed 23 Dec, Thu 24 Dec, Fri 25 Dec, [\s\S]*Fri 1 Jan\n\n### Story 1/);
+  assert.match(text([story]), /^### Story 1/, "without the time there is no calendar");
+});
+
+test("Hindi answers: '₹5 crore' in Hindi words, and an age stands under 'How old?'", async () => {
+  const s = answer.stories[0];
+  const r = await one({ ...s, hi: { ...s.hi, h: "5 crore का तालाब", points: [pt("पैसा", "तालाब **₹1.53 crore** में बिका, 20 percent ज़्यादा।")], how_much: "₹2.5 lakh", how_long: "100 साल पुराना" }, en: { ...s.en, how_much: "₹2.5 lakh", how_long: "a 100-year-old pond", how_old: "100 years" } });
+  const at = (k) => QUESTIONS.indexOf(k);
+  assert.equal(r.hi.h, "5 करोड़ का तालाब");
+  assert.deepEqual(r.hi.p, [["पैसा", "तालाब **₹1.53 करोड़** में बिका, 20 प्रतिशत ज़्यादा।"]]);
+  assert.equal(r.hi.q[at("how_much")], "₹2.5 लाख");
+  assert.equal(r.en.q[at("how_much")], "₹2.5 lakh", "English stays as it is");
+  assert.deepEqual([r.hi.q[at("how_long")], r.hi.q[at("how_old")]], ["जानकारी नहीं", "100 साल पुराना"]);
+  assert.deepEqual([r.en.q[at("how_long")], r.en.q[at("how_old")]], ["Not mentioned", "100 years"], "an answer that is there stays");
+});
+
+test("answers in the wrong language: one is left out, a side full of them is written again", async () => {
+  const s = answer.stories[0];
+  const hi = { ...s.hi, which: "The town council's own fish pond", who: "OpenAI", how_many: "39" };
+  const r = await one({ ...s, hi });
+  assert.equal(r.hi.q[QUESTIONS.indexOf("which")], "जानकारी नहीं");
+  assert.equal(r.hi.q[1], "OpenAI", "a name may stay in English letters");
+  assert.equal(r.hi.q[QUESTIONS.indexOf("how_many")], "39");
+  assert.equal(await one({ ...s, hi: { ...hi, what: "The pond was sold at an auction", why: "To pay for the new roads" } }), null);
+  assert.equal((await one({ ...s, en: { ...s.en, why: "सड़कों के लिए" } })).en.q[QUESTIONS.indexOf("why")], "Not mentioned");
+});
+
+test("small slips in an answer cost no facts", async () => {
+  const s = answer.stories[0];
+  const at = (k) => QUESTIONS.indexOf(k);
+  const label = async (l, lang = "en") => (await one({ ...s, [lang]: { ...s[lang], points: [pt("x".repeat(3), lang === "hi" ? "यह पहली बात है, जो हुई।" : "This is the first point of it."), pt(l, lang === "hi" ? "यह दूसरी बात है, जो हुई।" : "This is the second point of it.")] } }))[lang].p[1][0];
+  assert.equal(await label("5G in villages"), "5G in villages", "a number that belongs to the label stays");
+  assert.equal(await label("2) What next"), "What next");
+  assert.equal(await label("Apply until when", "hi"), "खास बात", "a Hindi sentence under an English label is kept");
+  assert.equal(await label("UPI", "hi"), "UPI");
+  const h = async (x) => (await one({ ...s, en: { ...s.en, h: x } })).en.h;
+  assert.equal(await h("'Traitor' word: Rahul stands firm"), "'Traitor' word: Rahul stands firm");
+  assert.equal(await h('"Pond auctioned"'), "Pond auctioned");
+  const r = await one({ ...s, groups: "business", en: { ...s.en, points: [pt("What happened", "The plot of 30*40 feet was sold for *Rs 5 lakh*."), pt("Odd", { en: "no text" })], how_long: "3 years in jail in a 10-year-old case", how_old: "52 years old" } });
+  assert.deepEqual(r.groups, ["business"], "one group without its list");
+  assert.deepEqual(r.en.p, [["What happened", "The plot of 30*40 feet was sold for Rs 5 lakh."]]);
+  assert.deepEqual([r.en.q[at("how_long")], r.en.q[at("how_old")]], ["3 years in jail in a 10-year-old case", "52 years old"]);
+});
+
+test("an answer without any news in it is not a story", async () => {
+  const s = answer.stories[0];
+  const nothing = (h, no) => ({ points: [], h, ...Object.fromEntries(QUESTIONS.map((k) => [k, no])) });
+  assert.equal(await one({ ...s, hi: nothing("जानकारी नहीं", "जानकारी नहीं"), en: nothing("Not mentioned", "Not mentioned") }), null);
+  assert.equal(await one({ ...s, hi: nothing("तालाब नीलाम", ""), en: nothing("Pond auctioned", "No information") }), null, "a headline alone is none either");
+  assert.deepEqual(await one({ ...s, groups: ["other"], hi: nothing("जानकारी नहीं", ""), en: nothing("No information", "") }), { other: true });
+});
+
+test("Google refuses a request, or the answer is broken: the robot is told, and no other try is spent on the same request", async () => {
+  const load = async (name) => import(`../scripts/lib/gemini.mjs?${name}`);
+  const count = (reply) => {
+    let n = 0;
+    globalThis.fetch = async () => (n++, new Response(JSON.stringify(reply), { status: 200 }));
+    return () => n;
+  };
+  const a = await load("refused");
+  let n = count({ promptFeedback: { blockReason: "PROHIBITED_CONTENT" } });
+  const refused = await a.summarize([story, story]).catch((e) => e);
+  assert.match(refused.message, /refused this request \(PROHIBITED_CONTENT\)/);
+  assert.equal(refused.unreadable, true);
+  assert.equal(n(), 1);
+  const b = await load("late");
+  n = count({});
+  b.setDeadline(Date.now() + 5000);
+  await assert.rejects(() => b.summarize([story]), /no time left/);
+  assert.equal(n(), 0, "no request that could not end in time");
+});
+
+test("the points are tidied: labels, bold marks, language, repeats, at most 4", async () => {
+  const s = answer.stories[0];
+  const en = {
+    ...s.en,
+    points: [
+      pt("1. **What happened:**", "The pond in **Zaidpur** was sold for ** ₹1.53 crore**."),
+      pt("The money", "**The money:** It goes to the *town council* for new **roads."), // the label again, a single *, a ** without its partner
+      pt("The money", "A second point with the same label is still news."),
+      pt("", "A point without a label is left out."),
+      pt("Hindi", "यह अंग्रेज़ी में नहीं है, इसलिए नहीं दिखेगा।"),
+      pt("Why now", "Not mentioned"),
+      pt("Who gains", "Fish farmers get the pond for ten years."),
+      pt("Too many", "A fifth good point is one too many for a short story."),
+    ],
+    h: "**Pond** auctioned",
+    who: "**Town** council",
+    how_much: "₹1.53 crore",
+    how_old: "",
+  };
+  const hi = { ...s.hi, points: [pt("क्या हुआ:", "**जैदपुर** का तालाब 1.53 करोड़ में नीलाम हुआ।"), pt("What happened", "This one is not in Hindi at all.")] };
+  const r = await one({ ...s, hi, en });
+  assert.deepEqual(r.en.p, [
+    ["What happened", "The pond in **Zaidpur** was sold for **₹1.53 crore**."],
+    ["The money", "It goes to the town council for new roads."],
+    ["Also", "A second point with the same label is still news."],
+    ["Who gains", "Fish farmers get the pond for ten years."],
+  ]);
+  assert.deepEqual(r.hi.p, [["क्या हुआ", "**जैदपुर** का तालाब 1.53 करोड़ में नीलाम हुआ।"]]);
+  assert.equal(r.en.h, "Pond auctioned", "no bold marks in the headline…");
+  assert.equal(r.en.q[1], "Town council", "…or in the answers");
+  assert.equal(r.en.q[QUESTIONS.indexOf("how_much")], "₹1.53 crore");
+  assert.equal(r.en.q[QUESTIONS.indexOf("how_old")], "Not mentioned", "an empty answer");
+  assert.equal(r.hi.q[QUESTIONS.indexOf("how_old")], "जानकारी नहीं");
+  const spaces = await one({ ...s, en: { ...s.en, points: [pt("What happened", "The **Sonapur **government will give** 40,000 farmers** a pump for **₹20,000 **.")] } });
+  assert.equal(spaces.en.p[0][1], "The **Sonapur** government will give **40,000 farmers** a pump for **₹20,000**.", "a space inside a mark is not lost");
+  const without = await one({ ...s, en: { ...s.en, points: "none" } });
+  assert.ok(without.en.q.length === 15 && !("p" in without.en), "a story without points is still a story");
+});
+
+const reply = (stories) => async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ stories }) }] } }] }), { status: 200 });
+test("a story of which only the headline or a sentence or two is known gets no invented points", async () => {
+  const s = { ...answer.stories[0], en: { ...answer.stories[0].en, points: [1, 2, 3, 4].map((n) => pt("The money", `Sentence number ${n} about the pond in Zaidpur.`)) } };
+  const points = async (text) => {
+    globalThis.fetch = reply([s]);
+    return (await fresh.summarize([{ ...story, text }])).results[0].en.p.map(([label]) => label);
+  };
+  assert.deepEqual(await points("Pond auctioned"), ["The money", "Also"]);
+  assert.equal((await points("The pond in Zaidpur was auctioned for 1.53 crore. ".repeat(5))).length, 3);
+  assert.deepEqual(await points("The pond in Zaidpur was auctioned for 1.53 crore. ".repeat(12)), ["The money", "Also", "Good to know", "And"], "the same label again and again: every sentence stays");
+});
+
+test("How many? counts people or things, never days or a 216th meeting; How old? is not How long? once more", async () => {
+  const s = answer.stories[0];
+  const of = async (k, en, hi = "", more = {}) => {
+    const r = await one({ ...s, en: { ...s.en, ...more, [k]: en }, hi: { ...s.hi, [k]: hi } });
+    return [r.en.q[QUESTIONS.indexOf(k)], r.hi.q[QUESTIONS.indexOf(k)]];
+  };
+  assert.deepEqual(await of("how_many", "5 days remand", "5 दिन की रिमांड"), ["Not mentioned", "जानकारी नहीं"]);
+  assert.deepEqual(await of("how_many", "216th Board meeting", "216वीं बोर्ड बैठक"), ["Not mentioned", "जानकारी नहीं"]);
+  assert.deepEqual(await of("how_many", "3 people for 5 days", "2 लोग पकड़े गए"), ["3 people for 5 days", "2 लोग पकड़े गए"]);
+  assert.deepEqual(await of("how_many", "Dozens of villages", "दर्जनों गांव"), ["Dozens of villages", "दर्जनों गांव"], "a count in words stays");
+  assert.equal((await of("how_old", "30 years", "", { how_long: "30 years" }))[0], "Not mentioned");
+  assert.equal((await of("how_old", "68 years old", "", { how_long: "3 days" }))[0], "68 years old");
+});
+
+test("a place in English is in English letters, or left out", async () => {
+  const r = await one({ ...answer.stories[0], spot: "सदर अस्पताल", spot_hi: "सदर अस्पताल", place: "Zaidpur" });
+  assert.deepEqual([r.place.spot, r.place.spot_hi, r.place.local], ["", "सदर अस्पताल", "Zaidpur"]);
+});
+
+test("an answer that stops too early: the robot is told how many stories got no entry", async () => {
+  const s = answer.stories[0];
+  const asked = async (list, n) => {
+    globalThis.fetch = reply(list);
+    const r = await fresh.summarize(Array(n).fill(story));
+    return [r.results.map(Boolean), r.unwritten];
+  };
+  assert.deepEqual(await asked([s], 4), [[true, false, false, false], 3]);
+  assert.deepEqual(await asked([s, { ...s, n: 3 }], 3), [[true, false, true], 0], "one left out in the middle is that story's own fault");
+});
+
+test("news for none of the site's groups: Gemini writes nothing, and the robot is told so", async () => {
+  const none = { points: [], ...Object.fromEntries(["h", ...QUESTIONS].map((k) => [k, ""])) };
+  const empty = { ...answer.stories[0], hi: none, en: none, importance: 0 };
+  assert.deepEqual(await one({ ...empty, groups: ["other"] }), { other: true });
+  assert.equal(await one({ ...empty, groups: ["politics"] }), null, "a story of ours without its text is written again later");
+  assert.equal(await one({ ...empty, groups: [] }), null);
+  // a story from the news feed of one of the site's groups stays on the site in any case, so it is always written
+  const user = (s) => requestBody([s], 1).contents[0].parts[0].text;
+  assert.match(user({ ...story, always: true }), /Always write: yes/);
+  assert.doesNotMatch(user(story), /Always write/);
+});
+
+test("an answer cut off in the middle: the complete stories are used, the rest is written later", async () => {
+  const s = answer.stories[0];
+  const whole = JSON.stringify({ stories: [{ ...s, en: { ...s.en, h: 'A "quoted" {headline}' } }, { ...s, n: 2 }, { ...s, n: 3 }] });
+  const cut = whole.slice(0, whole.indexOf('{"n":3') + 60);
+  assert.deepEqual(parseAnswer(cut).stories.map((x) => x.n), [1, 2]);
+  globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: cut }] }, finishReason: "MAX_TOKENS" }] }), { status: 200 });
+  const r = await fresh.summarize([story, story, story]);
+  assert.deepEqual(r.results.map((x) => x?.en.h || null), ['A "quoted" {headline}', "Pond auctioned", null]);
+  assert.throws(() => parseAnswer('{"stories":[{"n":1,"hi"'), "nothing complete in it");
 });

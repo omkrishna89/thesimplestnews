@@ -1,5 +1,6 @@
 // HTML of the website's pages (header, footer, group pages, story pages, place pages, help pages).
-import { T, TABS, PLACE_TABS, esc, itemHTML, qaHTML, clock, thumb } from "../../src/assets/js/ui.js";
+import { T, TABS, PLACE_TABS, esc, itemHTML, storyHTML, unbold, clock, thumb } from "../../src/assets/js/ui.js";
+import { backupWriter } from "./help-pages.mjs";
 
 // Text in both languages; the page shows one of them (html[data-lang]).
 export const bi = (hi, en, tag = "span", attrs = "") =>
@@ -101,8 +102,8 @@ ${groups.map((g) => chip(g.slug, g.icon, g.nav_hi || g.hi, g.nav_en || g.en)).jo
 <p class="ft__brand"><b>The Simplest News</b> · ${bi(esc(site.tagline.hi), esc(site.tagline.en))}</p>
 <p class="ft__links">${link("/about/", "हमारे बारे में", "About")} · ${link("/editorial-policy/", "संपादकीय नीति", "Editorial Policy")} · ${link("/contact/", "संपर्क", "Contact")} · ${link("/privacy/", "प्राइवेसी पॉलिसी", "Privacy Policy")} · ${link("/terms/", "शर्तें", "Terms")} · ${link("/disclaimer/", "अस्वीकरण", "Disclaimer")}</p>
 <p class="ft__note">${bi(
-      "हर खबर का छोटा सार और 9 जवाब AI (Google Gemini, या Gemini व्यस्त हो तो Mistral) ने मूल खबर से लिखे हैं; हर खबर के साथ मूल वेबसाइट का लिंक है। गलती दिखे तो हमें बताएं।",
-      "Each short summary and its 9 answers are written by AI (Google Gemini, or Mistral when Gemini is busy) from the original story, which is always linked. Spotted a mistake? Tell us.",
+      `हर खबर का छोटा सार और सवालों के जवाब AI (Google Gemini, या Gemini व्यस्त हो तो ${backupWriter(site)}) ने मूल खबर से लिखे हैं; हर खबर के साथ मूल वेबसाइट का लिंक है। गलती दिखे तो हमें बताएं।`,
+      `Each short summary and its answers are written by AI (Google Gemini, or ${backupWriter(site)} when Gemini is busy) from the original story, which is always linked. Spotted a mistake? Tell us.`,
     )}</p>
 <p class="ft__note">© ${new Date().getFullYear()} The Simplest News · ${esc(site.domain)}</p>
 </div></footer>`;
@@ -212,7 +213,7 @@ ${sidebar()}
 <div class="st__groups">${groupsLine}</div>
 ${["hi", "en"].map((lang) => `<div class="l-${lang}" lang="${lang}">${head1(lang)}${meta(lang)}</div>`).join("")}
 ${fix}
-${["hi", "en"].map((lang) => `<div class="l-${lang}" lang="${lang}">${qaHTML(L(lang), lang)}</div>`).join("")}
+${["hi", "en"].map((lang) => `<div class="st__ans l-${lang}" lang="${lang}">${storyHTML(L(lang), lang)}</div>`).join("")}
 ${photo}
 <section class="st__src"><h2>${biT("sources")}</h2><ul>${sources}</ul></section>
 ${share}
@@ -222,11 +223,14 @@ ${rel("hi")}${rel("en")}
 </div>
 ${sidebar()}
 </main>`;
+    // what happened, in one sentence (the first point; the first answer of a story written before the points)
+    const gist = (lang) => unbold(L(lang).b?.[0]?.[1] || L(lang).q?.[0] || "");
     const jsonld = {
       "@context": "https://schema.org",
       "@type": "NewsArticle",
       headline: s.en.h,
       alternativeHeadline: s.hi.h,
+      description: gist("en") || undefined,
       inLanguage: ["hi", "en"],
       datePublished: new Date(s.t * 1000).toISOString(),
       dateModified: new Date((s.at || s.t * 1000)).toISOString(),
@@ -238,7 +242,7 @@ ${sidebar()}
       mainEntityOfPage: shareUrl,
     };
     return page(
-      { title: `${s.hi.h} | ${s.en.h} — The Simplest News`, description: `${s.hi.q?.[0] || ""} ${s.en.q?.[0] || ""}`.trim().slice(0, 300), path: `/story/${s.i}/`, image: s.img || undefined, jsonld, type: "article", kind: "story", data: { keys } },
+      { title: `${s.hi.h} | ${s.en.h} — The Simplest News`, description: `${gist("hi").slice(0, 200)} ${gist("en").slice(0, 200)}`.trim(), path: `/story/${s.i}/`, image: s.img || undefined, jsonld, type: "article", kind: "story", data: { keys } },
       body,
       s.g[0],
     );

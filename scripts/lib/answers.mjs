@@ -1,4 +1,4 @@
-// The 9 answers as the website shows them.
+// The answers to the 15 questions as the website shows them.
 //
 // "Where?" is always the complete location, built here from the place details Gemini gives with every story
 // (and the news feed's own state and district), so it is the same for every story, old or new, in Hindi and English:
@@ -12,8 +12,11 @@
 // than one town ("Bihar", "Worldwide"), its words stay and only the missing country is added: "Bihar and Jharkhand, India".
 import { foldText } from "../../src/assets/js/search.js";
 
-export const QUESTIONS = ["what", "who", "whom", "whose", "where", "when", "why", "which", "how"];
+// In the order the database keeps them: the first 9 have been there from the start, so a story written before the other
+// 6 were added has only those 9. The website shows them in its own order (Q_ORDER in src/assets/js/ui.js).
+export const QUESTIONS = ["what", "who", "whom", "whose", "where", "when", "why", "which", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
 export const WHERE = QUESTIONS.indexOf("where");
+export const WHEN = QUESTIONS.indexOf("when");
 export const NOT_SAID = { en: "Not mentioned", hi: "जानकारी नहीं" };
 
 const LABEL = { en: { tehsil: "tehsil", district: "district" }, hi: { tehsil: "तहसील", district: "ज़िला" } };
@@ -21,9 +24,59 @@ const INDIA = { en: "India", hi: "भारत" };
 
 // "Not mentioned" in either language (Gemini sometimes writes the English words inside its Hindi answers,
 // and sometimes writes them where a place's name should be)
-const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)|n\/?a|none|unknown|जानकारी नहीं|ज्ञात नहीं|उल्लेख नहीं)[.।!]*$/i;
+const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|n\/?a|none|unknown|(?:कोई |इसकी )?जानकारी नहीं(?: है| दी गई(?: है)?)?|ज्ञात नहीं|उल्लेख नहीं(?: है)?)[.।!]*$/i;
 export const isNotSaid = (answer) => !String(answer ?? "").trim() || NOT_RE.test(String(answer).trim());
 export const fixNotSaid = (answers, lang) => answers.map((a) => (isNotSaid(a) ? NOT_SAID[lang] : a));
+
+// "When?" always names the date: "On Thursday" -> "On Thursday, 24 December", counted from the day the story came out
+// (published, ms). The AI mostly does it itself; this adds the date it left out, and takes away the year of the story.
+const MONTHS = {
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  hi: ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
+};
+const WEEKDAYS = {
+  en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+  hi: ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"],
+};
+// "Friday, 25 December" inside a Hindi text -> "शुक्रवार, 25 दिसंबर"
+const EN_MONTH = MONTHS.en.join("|");
+export function hindiDates(s) {
+  const month = (m) => MONTHS.hi[MONTHS.en.findIndex((x) => x.toLowerCase() === m.toLowerCase())];
+  return String(s)
+    .replace(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH})\\b`, "gi"), (_, d, m) => `${d} ${month(m)}`)
+    .replace(new RegExp(`\\b(${EN_MONTH}) (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, "gi"), (_, m, d) => `${d} ${month(m)}`)
+    .replace(new RegExp(`\\b(${EN_MONTH})(?=,? \\d{4}(?!\\d))`, "gi"), (m) => month(m))
+    .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAYS.hi[WEEKDAYS.en.indexOf(d)]);
+}
+const MONTH_RE = /\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b|(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\u0900-\u097f])/;
+const DAY_RE = /\b(?:sun|mon|tues|wednes|thurs|fri|satur)day\b|रविवार|इतवार|सोमवार|मंगलवार|बुधवार|गुरुवार|गुरूवार|बृहस्पतिवार|वीरवार|शुक्रवार|शनिवार/i;
+const DAY_ALIAS = { इतवार: 0, गुरूवार: 4, बृहस्पतिवार: 4, वीरवार: 4 };
+const REPEATS = /\b(?:every|each)\b|\b(?:sun|mon|tues|wednes|thurs|fri|satur)days\b|हर |प्रत्येक/i;
+const AHEAD = /\b(?:will|to be|next|coming|upcoming|by|until|till|from)\b|अगले|आगामी|आने वाले|तक(?=\s|$)|(?:ेगा|ेगी|ेंगे|ेंगी|होगा|होगी|होंगे)(?=[\s।,.]|$)/i;
+const DAY_MS = 86400e3;
+const istDate = (ms) => new Date(ms + 5.5 * 3600e3); // read with getUTC…
+export function withDate(answer, lang, published, what = "") {
+  let s = String(answer ?? "");
+  if (isNotSaid(s) || !(published > 0)) return s;
+  const out = istDate(published);
+  const name = (d) => `${WEEKDAYS[lang][d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[lang][d.getUTCMonth()]}`;
+  // "December 24" -> "24 December"; "24 December 2026" -> "24 December"
+  s = s.replace(new RegExp(`\\b(${MONTHS.en.join("|")}) (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, "gi"), "$2 $1");
+  s = s.replace(new RegExp(`(\\d{1,2} (?:${[...MONTHS.en, ...MONTHS.hi].join("|")})),? ${out.getUTCFullYear()}(?!\\d)`, "gi"), "$1");
+  if (MONTH_RE.test(s) || REPEATS.test(s)) return s;
+  s = s.replace(/^today(?=\W|$)|^आज(?=\s|$)/i, () => name(out));
+  if (MONTH_RE.test(s)) return s;
+  const said = DAY_RE.exec(s)?.[0];
+  if (!said) return s;
+  const day = DAY_ALIAS[said] ?? Math.max(WEEKDAYS.en.findIndex((w) => w.toLowerCase() === said.toLowerCase()), WEEKDAYS.hi.indexOf(said));
+  const back = (out.getUTCDay() - day + 7) % 7;
+  // the day the story came out or the day before: surely that one. Earlier in the week: only when nothing points ahead
+  if (back > 1 && AHEAD.test(`${s} ${what}`)) return s;
+  const dated = name(istDate(published - back * DAY_MS));
+  const [weekday, date] = dated.split(", ");
+  // "Late Wednesday night" -> "Late Wednesday night, 23 December"
+  return s.replace(new RegExp(`${said}( (?:morning|afternoon|evening|night)\\b)?`), (_, part) => (part ? `${weekday}${part}, ${date}` : dated));
+}
 
 const DEVA = /[ऀ-ॿ]/;
 const said = (x) => (isNotSaid(x) ? "" : String(x).trim()); // a name, or "" when it says nothing
@@ -222,7 +275,7 @@ export function fullWhere({ answer, answerEn = answer, place = {}, loc = {}, lan
   return compose(p, spotOf(place, own, p, lang), lang);
 }
 
-// A story's 9 answers for the website: "not mentioned" in the reader's language, and the complete "Where?"
+// A story's answers for the website: "not mentioned" in the reader's language, and the complete "Where?"
 export function siteAnswers(story, lang, { states, names, countries }) {
   const q = fixNotSaid(story.a[lang].q, lang);
   q[WHERE] = fullWhere({ answer: q[WHERE], answerEn: story.a.en.q[WHERE], place: story.a.place, loc: story.loc, lang, states, names, countries });

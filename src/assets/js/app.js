@@ -1,5 +1,5 @@
 // The Simplest News — everything that happens in the browser. Small and without frameworks, so it stays fast.
-import { T, TABS, PLACE_TABS, ago, esc, istDay, itemHTML, qaHTML, slug, stockFile, thumb } from "./ui.js";
+import { T, TABS, PLACE_TABS, ago, esc, istDay, itemHTML, slug, stockFile, storyHTML, thumb } from "./ui.js";
 import { foldText, gdeltItems, gdeltQuery, gdeltUrl, googleNewsUrl, parseQuery, rank } from "./search.js";
 
 const D = document;
@@ -210,7 +210,7 @@ async function showPlace() {
 }
 
 // ---------- lists: which stories, in what order ----------
-const list = { ready: false, dynamic: false, loading: 0, tab: view?.tab, groups: [], q: "", query: null, rank: null, sort: store.get("sort", "newest"), day: "all", date: "", from: "", to: "", keys: [], loaded: [], ids: new Set(), days: [], next: 0, shown: 30, items: [] };
+const list = { ready: false, dynamic: false, loading: 0, tab: view?.tab, groups: [], q: "", query: null, rank: null, sort: store.get("sort", "newest"), day: "all", date: "", from: "", to: "", keys: [], loaded: [], ids: new Set(), ofStock: new Set(), days: [], next: 0, shown: 30, items: [] };
 const PLACE_KEY_TABS = new Set(["district"]); // this tab reads the district's list and filters it here
 
 // The groups shown: one or more, picked with the group buttons (remembered on this phone). None = all news.
@@ -283,23 +283,21 @@ function keep(it) {
   } else if (PLACE_KEY_TABS.has(tab)) {
     if (!inGroups(it)) return false;
   }
-  return !watching() || matchesWatch(it);
+  return !watching() || list.ofStock.has(it.i) || matchesWatch(it);
 }
 
-// All news about the reader's stocks at once: one small file per listed company (made by the build), and for names
-// typed by the reader that aren't in the list, the day files of all groups, India and world.
-const WIDE = ["all", "stock-market", "business", "tech", "ai", "startup", "money"];
+// All news about the reader's stocks at once: one small file per listed company (made by the build from every word of
+// the stories), and for names typed by the reader that aren't in the list, the search files (all stories of a day).
 async function loadWatch() {
   const idx = await index();
-  Object.assign(list, { keys: [], loaded: [], ids: new Set(), next: 0, days: [] });
+  Object.assign(list, { keys: [], loaded: [], ids: new Set(), ofStock: new Set(), next: 0, days: [] });
   if (!idx) return;
   const have = idx.stocks?.[lang] || {};
-  const jobs = watch.filter((w) => w.s && have[w.s]).map((w) => getJSON(`/data/${lang}/stock/${stockFile(w.s)}.json`));
-  if (watch.some((w) => !w.s)) {
-    for (const k of WIDE.flatMap((g) => [`in/${g}`, `world/${g}`])) for (const d of (idx.days[k] || []).filter(dayWanted)) jobs.push(getJSON(`/data/${lang}/${k}/${d}.json`));
-  }
-  for (const f of await Promise.all(jobs)) {
+  const listed = watch.filter((w) => w.s && have[w.s]).map((w) => getJSON(`/data/${lang}/stock/${stockFile(w.s)}.json`));
+  const typed = watch.some((w) => !w.s) ? (idx.days.search || []).filter(dayWanted).map((d) => getJSON(`/data/${lang}/search/${d}.json`)) : [];
+  for (const [i, f] of (await Promise.all([...listed, ...typed])).entries()) {
     for (const it of f || []) {
+      if (i < listed.length) list.ofStock.add(it.i);
       if (list.ids.has(it.i)) continue;
       list.ids.add(it.i);
       list.loaded.push(it);
@@ -333,7 +331,7 @@ async function watchEntries() {
 }
 let watchTests = [];
 const matchesWatch = (it) => {
-  const text = [it.h, it.x || "", ...(it.q || [])].join(" \n ");
+  const text = [it.h, it.x || "", it.s || ""].join(" \n ");
   return watchTests.some((r) => r.test(text));
 };
 
@@ -596,7 +594,16 @@ async function more() {
     list.items.push(...arrange(list.loaded.filter((it) => !known.has(it.i) && keep(it))));
   }
   list.shown += 30;
+  redraw();
+}
+// the list drawn again, with its open stories still open (so nothing on the screen jumps)
+function redraw() {
+  const open = $$(".it.is-open").map((a) => a.dataset.id);
   render();
+  for (const id of open) {
+    const art = $$(".it").find((a) => a.dataset.id === id);
+    if (art) openItem(art, false);
+  }
 }
 let busy = false;
 async function onMore() {
@@ -606,7 +613,7 @@ async function onMore() {
     // the page's own list becomes a list drawn from the data files, then grows
     list.items = arrange(list.loaded.filter(keep));
     list.shown = 30;
-    render();
+    redraw();
   }
   await more();
   busy = false;
@@ -1083,18 +1090,53 @@ async function englishFor(q) {
     return "";
   }
 }
-// A story from the internet: its 9 short answers, written by the free AI from the article when it is opened
-const webAnswers = new Map(store.get("oxStory", []).filter((e) => Array.isArray(e) && Date.now() - e[2] < 3 * 86400e3).map(([k, v, t]) => [k, [v, t]]));
-async function webStory(it) {
+// A story from the internet: its points and short answers, written by the free AI from the article when it is opened
+const webAnswers = new Map(store.get("oxStory2", []).filter((e) => Array.isArray(e) && Date.now() - e[2] < 3 * 86400e3).map(([k, v, t]) => [k, [v, t]]));
+// Being written just now: show(part) is called with every part that is ready, and a second look at the same story
+// follows the same answer
+const webAsked = new Map();
+function webStory(it, show) {
   const k = `${lang}|${it.u}`;
   if (webAnswers.has(k)) return webAnswers.get(k)[0];
   if (!REWRITE) return null;
+  let w = webAsked.get(k);
+  if (!w) {
+    webAsked.set(k, (w = { see: [] }));
+    w.job = askStory(it, k, (part) => {
+      w.part = part;
+      w.see.forEach((f) => f(part));
+    }).finally(() => webAsked.delete(k));
+  }
+  w.see.push(show);
+  if (w.part) show(w.part);
+  return w.job;
+}
+// The Worker's answer: one line of JSON for each part of the story while it is written; the last line is the whole story
+async function readLines(r, onPart) {
+  if (!r.body?.getReader || !/ndjson/.test(r.headers.get("content-type") || "")) return r.json().catch(() => null);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let rest = "";
+  let data = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    rest += done ? "" : dec.decode(value, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop();
+    for (const line of lines) {
+      data = JSON.parse(line);
+      if (data.part) onPart(data.part);
+    }
+    if (done) return rest.trim() ? JSON.parse(rest) : data; // (the last line may come without its end)
+  }
+}
+async function askStory(it, k, onPart) {
   try {
-    const r = await fetch(REWRITE, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ mode: "story", lang, url: it.u, title: it.h0 }), signal: AbortSignal.timeout?.(30000) });
-    const data = await r.json().catch(() => null);
+    const r = await fetch(REWRITE, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ mode: "story", v: 2, s: 1, lang, url: it.u, title: it.h0, ...(it.t0 ? { t: it.t0 } : {}) }), signal: AbortSignal.timeout?.(45000) });
+    const data = await readLines(r, onPart);
     if (!r.ok || !Array.isArray(data?.story?.q)) return null;
     webAnswers.set(k, [data.story, Date.now()]);
-    store.set("oxStory", [...webAnswers].slice(-150).map(([key, [v, t]]) => [key, v, t]));
+    store.set("oxStory2", [...webAnswers].slice(-150).map(([key, [v, t]]) => [key, v, t]));
     return data.story;
   } catch {
     return null;
@@ -1108,12 +1150,16 @@ async function openWeb(art) {
   a?.setAttribute("aria-expanded", "true");
   const box = D.createElement("div");
   box.className = "it__qa";
-  box.innerHTML = `<p class="qa__wait">${esc(L.webWriting)}</p>`;
+  const wait = `<p class="qa__wait">${esc(L.webWriting)}</p>`;
+  box.innerHTML = wait;
+  box.setAttribute("aria-busy", "true");
   art.append(box);
-  const st = it && (await webStory(it));
+  // the parts that are ready are shown while the rest is still being written
+  const st = it && (await webStory(it, (part) => (box.innerHTML = storyHTML({ b: part.p, q: part.q }, lang) + wait)));
+  box.removeAttribute("aria-busy");
   if (!box.isConnected) return; // closed again meanwhile
   const go = `<div class="it__go"><a class="btn btn--go" href="${esc(it?.u || a?.href)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)}${it?.src ? ` ${esc(it.src)}` : ""} ↗</a></div>`;
-  box.innerHTML = st ? `${qaHTML({ q: st.q }, lang)}<p class="ox__credit">${esc(L.webNote)}</p>${go}` : `<p class="qa__coming">${esc(L.webFail)}</p>${go}`;
+  box.innerHTML = st ? `${storyHTML({ b: st.p, q: st.q }, lang)}<p class="ox__credit">${esc(L.webNote)}</p>${go}` : `<p class="qa__coming">${esc(L.webFail)}</p>${go}`;
 }
 function oxBox() {
   let el = $("[data-ox]");
@@ -1222,7 +1268,7 @@ function extItems() {
     const t = n.t || now; // Google Trends' news is about now
     if (!dayWanted(istDay(t * 1000))) continue;
     const s = simpleOf(n.h); // the headline in simple words (the website's own one is the tooltip)
-    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
+    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t, t0: n.t || 0, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
   }
   return out;
 }
@@ -1236,12 +1282,7 @@ function refreshList() {
   const sig = sigOf(items);
   if (sig === listSig) return;
   listSig = sig;
-  const open = $$(".it.is-open").map((a) => a.dataset.id);
-  render();
-  for (const id of open) {
-    const art = $$(".it").find((a) => a.dataset.id === id);
-    if (art) openItem(art, false);
-  }
+  redraw();
 }
 function drawOx() {
   const box = oxBox();
@@ -1271,39 +1312,64 @@ ${shown.some((it) => !it.tr) ? `<p class="ox__credit">${L.oxCredit('<a href="htt
 }
 D.addEventListener("click", (e) => e.target.closest("[data-ox-retry]") && outside(true));
 
-// ---------- one story: data for the answers ----------
-async function findItem(id, el) {
-  let it = list.loaded.find((x) => x.i === id);
-  // a search result written by the AI carries no answers: they are in the story's own lists
-  if (it && (it.q || !it.k)) return it;
-  const found = it;
-  const art = el?.closest("[data-id]");
-  const dt = art && $("time", art)?.getAttribute("datetime");
-  const day = found ? istDay(found.t * 1000) : dt ? istDay(Date.parse(dt)) : today();
-  const [st, dist] = found?.p || [];
-  const own = found ? ["in/all", "world/all", st && `s-${st}/all`, st && dist && `d/${st}/${dist}`, ...(found.g || []).flatMap((g) => [`in/${g}`, `world/${g}`, st && `s-${st}/${g}`])] : [];
-  const idx = await index();
-  const keys = [...new Set([...own, ...keysFor(list.tab), ...(view?.keys || []), "in/all", "world/all"].filter((k) => k && k !== "search"))];
-  for (const k of keys) {
-    for (const d of [day, shiftDay(day, -1), shiftDay(day, 1)]) {
-      if (idx && !idx.days[k]?.includes(d)) continue;
-      const f = await getJSON(`/data/${lang}/${k}/${d}.json`);
-      it = f?.find((x) => x.i === id);
-      if (it) return it;
-    }
+// ---------- one story: its points and answers ----------
+// A story the AI has written: they are on its own page, in both languages (the lists carry only what a list shows).
+// Returns { hi, en: the page's HTML of them, u, src: { hi, en }: the original website }, or null when it can't be read.
+const ownPage = (art) => $(".it__link", art)?.getAttribute("href") === `${base}/story/${art.dataset.id}/`;
+const storyPages = new Map();
+function storyOf(id) {
+  if (!storyPages.has(id)) {
+    const read = async (opt) => {
+      const r = await fetch(`${base}/story/${id}/`, { signal: AbortSignal.timeout?.(20000), ...opt });
+      const doc = new DOMParser().parseFromString(r.ok ? await r.text() : "", "text/html");
+      const part = (l) => $(`.st__ans.l-${l}`, doc)?.innerHTML || "";
+      const fix = (l) => $(`.st__fix.l-${l}`, doc)?.outerHTML || ""; // the editor's correction, if there is one
+      const a = $(".st__src a", doc);
+      const src = (l) => $(`.l-${l}`, a || doc)?.textContent || "";
+      const g = $$(".st__groups a", doc).map((x) => x.getAttribute("href").split("/").filter(Boolean).pop());
+      return part("hi") && part("en") && a ? { hi: fix("hi") + part("hi"), en: fix("en") + part("en"), u: a.getAttribute("href"), src: { hi: src("hi"), en: src("en") }, g } : null;
+    };
+    // (the browser may still have the page as it was before an update: then it is asked for a new copy)
+    const job = read()
+      .then((st) => st || read({ cache: "reload" }))
+      .catch(() => null)
+      .then((st) => {
+        if (!st) storyPages.delete(id); // (no internet just now: asked again next time)
+        return st;
+      });
+    storyPages.set(id, job);
   }
-  return found || null;
+  return storyPages.get(id);
+}
+// (on a place's or a story's page there are no lists loaded: what "Relevant" learns from is on the page itself)
+const fromPage = (art, st) => st && { h: $(".it__h", art)?.textContent || "", g: st.g };
+// A story the AI has not written yet: its first words are in the lists
+async function findItem(id, art) {
+  let it = list.loaded.find((x) => x.i === id);
+  if (it) return it;
+  const dt = art && $("time", art)?.getAttribute("datetime");
+  const day = dt ? istDay(Date.parse(dt)) : today();
+  const idx = await index();
+  const keys = [...new Set([...keysFor(list.tab), ...(view?.keys || []), "in/all", "world/all"].filter((k) => k && k !== "search"))];
+  for (const k of keys) {
+    if (idx && !idx.days[k]?.includes(day)) continue;
+    const f = await getJSON(`/data/${lang}/${k}/${day}.json`);
+    it = f?.find((x) => x.i === id);
+    if (it) return it;
+  }
+  return null;
 }
 
-// ---------- a click on a headline opens its answers in the list; another click closes them again ----------
-// The button at the bottom of the open story goes to its news page (or to the news website, while Gemini hasn't
+// ---------- a click on a headline opens the story in the list; another click closes it again ----------
+// The button at the bottom of the open story goes to its news page (or to the news website, while the AI hasn't
 // written it yet). Ctrl/⌘-click on a headline still opens that page in a new tab.
-function goHTML(it, href) {
+const siteBtn = (u, src) => `<div class="it__go"><a class="btn btn--go" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(T[lang].readAt)}${src ? ` ${esc(src)}` : ""} ↗</a></div>`;
+// (the link to the original comes from the story's page, or, when that can't be read just now, from the list)
+function pageBtn(id, st, it) {
   const L = T[lang];
-  const site = (u, src) => `<a class="btn btn--go" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)}${src ? ` ${esc(src)}` : ""} ↗</a>`;
-  if (!it) return `<div class="it__go">${site(href, "")}</div>`;
-  if (!it.q) return `<div class="it__go">${site(it.u, it.src)}</div>`;
-  return `<div class="it__go"><a class="btn btn--go" href="${base}/story/${it.i}/">${esc(L.openPage)} →</a><a class="it__src" href="${esc(it.u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(it.src)} ↗</a></div>`;
+  const [u, name] = st ? [st.u, st.src[lang]] : [it?.u, it?.src];
+  const src = u ? `<a class="it__src" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(name)} ↗</a>` : "";
+  return `<div class="it__go"><a class="btn btn--go" href="${base}/story/${id}/">${esc(L.openPage)} →</a>${src}</div>`;
 }
 let suppressClick = null;
 D.addEventListener("click", async (e) => {
@@ -1326,20 +1392,37 @@ D.addEventListener("click", async (e) => {
   closePop();
   openItem(art, true);
 });
-// the answers of one story, under its headline (again after the list was drawn anew: learn = false)
+// one story, under its headline (again after the list was drawn anew: learnIt = false)
 async function openItem(art, learnIt) {
   if (art.hasAttribute("data-web")) return openWeb(art);
   const a = $(".it__link", art);
+  const id = art.dataset.id;
   art.classList.add("is-open");
   a?.setAttribute("aria-expanded", "true");
   const box = D.createElement("div");
   box.className = "it__qa";
   box.innerHTML = `<p class="qa__wait">${esc(T[lang].loading)}</p>`;
   art.append(box);
-  const it = await findItem(art.dataset.id, a);
+  const written = ownPage(art);
+  const known = list.loaded.find((x) => x.i === id);
+  // a slow connection: after 3 seconds the buttons are there while the story is still loading
+  const slow = written && setTimeout(() => box.insertAdjacentHTML("beforeend", pageBtn(id, null, known)), 3000);
+  const st = written ? await storyOf(id) : null;
+  const it = written ? known : await findItem(id, art);
+  clearTimeout(slow);
   if (!box.isConnected) return; // closed again while it was loading
-  if (learnIt) learn(it);
-  box.innerHTML = `${it ? qaHTML(it, lang) : `<p class="qa__coming">${esc(T[lang].coming)}</p>`}${goHTML(it, a?.href)}`;
+  if (learnIt) learn(it || fromPage(art, st));
+  if (written) box.innerHTML = `${st ? st[lang] : `<p class="qa__coming">${esc(T[lang].openFail)}</p>`}${pageBtn(id, st, it)}`;
+  else box.innerHTML = `${it ? storyHTML(it, lang) : `<p class="qa__coming">${esc(T[lang].coming)}</p>`}${siteBtn(it?.u || a?.href, it?.src)}`;
+}
+// a computer: the mouse rests on a headline for a moment → its page is fetched, so a click opens the story at once
+if (fine) {
+  let near = 0;
+  D.addEventListener("mouseover", (e) => {
+    const art = e.target.closest(".it:not([data-web])");
+    clearTimeout(near);
+    if (art && ownPage(art)) near = setTimeout(() => storyOf(art.dataset.id), 120);
+  });
 }
 
 // ---------- pop-up box: hover 1 second (computer) or hold 1 second (phone) ----------
@@ -1348,8 +1431,10 @@ let popFor = null;
 let hoverTimer = 0;
 let leaveTimer = 0;
 let backdrop = null;
+let popAsk = 0; // on a slow connection the story comes later: only the newest hold (or hover) may still open the box
 
 function closePop() {
+  popAsk++;
   if (!pop || pop.hidden) return;
   pop.hidden = true;
   pop.classList.remove("pop--sheet");
@@ -1360,19 +1445,45 @@ function closePop() {
 
 async function openPop(art, sheet) {
   const id = art.dataset.id;
-  const it = await findItem(id, art);
-  if (!it || (fine && !sheet && (art.classList.contains("is-open") || !art.matches(":hover")))) return;
-  learn(it);
+  const written = ownPage(art);
+  const known = list.loaded.find((x) => x.i === id);
+  const my = ++popAsk;
+  // held on a phone with a slow connection: the box opens at once and says that the story is loading
+  const slow = sheet && written && setTimeout(() => my === popAsk && drawPop(art, sheet, null, known, true), 400);
+  const st = written ? await storyOf(id) : null;
+  const it = known || (written ? null : await findItem(id, art));
+  clearTimeout(slow);
+  if (my !== popAsk) return; // closed again, or another headline was held meanwhile
+  // (held on a phone without internet: the box says so)
+  if ((written ? !st && !sheet : !it) || (fine && !sheet && (art.classList.contains("is-open") || !art.matches(":hover")))) return;
+  if (st || !written) learn(it || fromPage(art, st));
+  drawPop(art, sheet, st, it);
+}
+// st: the story from its page (null = not there), it: the story in the list, wait: st is still loading
+function drawPop(art, sheet, st, it, wait) {
+  const id = art.dataset.id;
+  const written = ownPage(art);
   const L = T[lang];
-  const img = it.img ? `<img class="pop__img" src="${esc(thumb(it.img, 640, 360, PROXY.replace("&a=attention", "")))}" alt="" width="640" height="360">` : "";
+  // the photo, headline, source, time and place: from the list, or (its data not loaded yet) from the page itself
+  const photo = it ? it.img : $(".it__img", art)?.dataset.full;
+  const head = $(".it__h", art).cloneNode(true);
+  $(".badge", head)?.remove();
+  const meta = $(".it__meta", art).cloneNode(true);
+  $$(".badge", meta).forEach((b) => b.remove());
+  const img = photo ? `<img class="pop__img" src="${esc(thumb(photo, 640, 360, PROXY.replace("&a=attention", "")))}" alt="" width="640" height="360">` : "";
+  const [u, src] = st ? [st.u, st.src[lang]] : [it?.u, it?.src];
+  const link = u ? `<a href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(src)} ↗</a>` : "";
   pop.innerHTML = `<button type="button" class="pop__x" data-close aria-label="${esc(L.close)}">✕</button>
-${img}<h3 class="pop__h">${esc(it.h)}</h3>
-<p class="pop__meta">${esc(it.src)} · ${esc(ago(it.t, lang))}${it.pn ? ` · ${esc(it.pn)}` : ""}</p>
-${qaHTML(it, lang)}
-<p class="it__links">${it.q ? `<a href="${base}/story/${it.i}/">${esc(L.sources)}${it.n ? ` (${it.n + 1})` : ""} →</a> · ` : ""}<a href="${esc(it.u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(it.src)} ↗</a></p>`;
+${img}<h3 class="pop__h">${esc(head.textContent)}</h3>
+<p class="pop__meta">${esc(meta.textContent.replace(/\s+/g, " ").trim())}</p>
+${st ? st[lang] : wait ? `<p class="qa__wait">${esc(L.loading)}</p>` : written ? `<p class="qa__coming">${esc(L.openFail)}</p>` : storyHTML(it, lang)}
+<p class="it__links">${written ? `<a href="${base}/story/${id}/">${esc(st ? L.sources : L.openPage)} →</a>${link ? " · " : ""}` : ""}${link}</p>`;
   pop.lang = lang;
   popFor = art;
   pop.hidden = false;
+  pop.scrollTop = 0; // (not where the last story was left)
+  backdrop?.remove();
+  backdrop = null;
   if (sheet) {
     pop.classList.add("pop--sheet");
     pop.style.left = pop.style.top = "";
@@ -1425,6 +1536,7 @@ if (pop) {
       const a = e.target.closest(".it__link");
       if (!a || a.closest("[data-web]")) return;
       start = { x: e.touches[0].clientX, y: e.touches[0].clientY, a };
+      popAsk++; // (a box still waiting for its story must not open over this one)
       pressTimer = setTimeout(() => {
         suppressClick = a;
         navigator.vibrate?.(15);
@@ -1435,7 +1547,10 @@ if (pop) {
   );
   const cancel = () => clearTimeout(pressTimer);
   D.addEventListener("touchmove", (e) => start && (Math.abs(e.touches[0].clientX - start.x) > 10 || Math.abs(e.touches[0].clientY - start.y) > 10) && cancel(), { passive: true });
-  D.addEventListener("touchend", cancel, { passive: true });
+  D.addEventListener("touchend", () => {
+    cancel();
+    if (suppressClick) setTimeout(() => (suppressClick = null), 400); // (only the click that belongs to the hold is ignored)
+  }, { passive: true });
   D.addEventListener("touchcancel", cancel, { passive: true });
   D.addEventListener("contextmenu", (e) => e.target.closest(".it__link") && e.preventDefault());
 }
@@ -1445,9 +1560,9 @@ D.addEventListener("click", (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) {
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
-      const old = c.textContent;
+      const old = (c.dataset.label ??= c.innerHTML); // (both languages; also after two quick taps)
       c.textContent = T[lang].copied;
-      setTimeout(() => (c.textContent = old), 1500);
+      setTimeout(() => (c.innerHTML = old), 1500);
     });
   }
 });
