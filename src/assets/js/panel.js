@@ -24,10 +24,12 @@ export function placeText(loc, lang, P) {
   return { short: bar[0] || "", bar: bar.join(", "), line: line.join(", ") };
 }
 
-// "३०२ ०२९" -> "302029"; "" when something else than digits is typed
+// The PIN code in the typed text: "३०२ ०२९" -> "302029", "PIN 302029" or "Sanganer, Jaipur 302029" -> "302029";
+// "3020" and "PIN 3020" -> "3020" (not all of it is typed yet); "" when there is none
 export function pinDigits(text) {
-  const t = text.replace(/[\s-]/g, "").replace(/[०-९]/g, (c) => c.charCodeAt(0) - 0x966);
-  return /^\d+$/.test(t) ? t : "";
+  const t = text.replace(/[०-९]/g, (c) => c.charCodeAt(0) - 0x966).replace(/^\s*(pin|पिन)\s*(code|कोड)?(?=[\s\d:.-]*\d)/i, "");
+  const all = t.replace(/[\s:.-]/g, "");
+  return /^\d+$/.test(all) ? all : (/(?:^|\D)([1-9]\d\d) ?(\d{3})(?!\d)/.exec(t) || []).slice(1).join("");
 }
 
 // A name with the typed letters in colour
@@ -62,6 +64,11 @@ export function placePanel(app) {
   let answer = null; // what it answered (place.js > findMe)
   let guessNo = false; // the guess is wrong, the reader says
 
+  // Some people tap everything twice: the second tap must not close or choose what the first one has opened …
+  let taps = []; // (the last two)
+  D.addEventListener("click", (e) => (taps = [taps[1] || e, e]), true);
+  const twice = ([a, b] = taps) => a !== b && b.timeStamp - a.timeStamp < 350 && Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) < 30;
+
   const btn = (does, text, cls = "btn") => `<button type="button" class="${cls}" data-pl="${does}">${esc(text)}</button>`;
 
   function open(from, reloaded = false) {
@@ -74,7 +81,7 @@ export function placePanel(app) {
     guessNo = false;
     const bg = D.createElement("div");
     bg.className = "pop-bg";
-    bg.addEventListener("click", close);
+    bg.addEventListener("click", () => twice() || close());
     bg.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false }); // (older iPhones would scroll the page behind)
     box = D.createElement("div");
     box.className = "pop pop--place";
@@ -135,6 +142,8 @@ export function placePanel(app) {
     box = null;
     for (const el of D.body.children) el.inert = false;
     D.documentElement.classList.remove("is-fixed");
+    // (… nor open the story that is now below the finger)
+    D.addEventListener("click", (e) => twice() && (e.preventDefault(), e.stopPropagation()), { capture: true, once: true });
     (opener?.isConnected ? opener : D.querySelector("[data-loc-chip]"))?.focus({ preventScroll: true });
   }
 
@@ -260,7 +269,8 @@ ${near.length ? `<p>${esc(L.near)}</p><div class="pl__btns">${near.map((n, i) =>
       return { note: !entries.length ? L.pinNone : guess ? L.pinNear : "", items: entries };
     }
     const items = await m.suggest(text, lang);
-    return items.length ? { items } : text.length < 2 ? here() : { note: L.notFound };
+    if (items.length) return { items, note: items[0].like && text.length > 3 ? L.alike : "" };
+    return text.length < 2 ? here() : { note: L.notFound };
   }
 
   // the open list once more, after place.js was asked for again
@@ -336,7 +346,7 @@ ${note ? `<p class="pl__note">${esc(note)} ${retry ? btn("retry", T[lang].retry)
   };
   function tapped(e) {
     const b = e.target.closest("button");
-    if (!b) return;
+    if (!b || twice()) return;
     const r = rows[b.dataset.row];
     if (r?.loc) choose(r.loc);
     else if (r) {

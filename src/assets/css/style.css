@@ -130,6 +130,11 @@ b, strong { font-weight: 600; }
   .logo__t, .hd__loc { font-size: .82rem; }
   .seg button, .theme { padding: 4px 5px; }
 }
+/* very big letters, or a phone that is zoomed (300 px): only the logo's picture, or the place button would be off the screen */
+@media (max-width: 18.75em) {
+  .logo__t { display: none; }
+  .hd__loc { max-width: 50vw; }
+}
 
 /* group buttons: all of them, on rows (no sideways scrolling) */
 .gnav { border-bottom: 1px solid var(--line); }
@@ -311,7 +316,7 @@ html.is-fixed body { padding-right: var(--bar, 0); }
 .pl__ok { font-weight: 600; font-size: 1.05rem; }
 .pl__ok span { color: var(--up); }
 .pl__btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.pl__link { border: 0; background: none; color: var(--accent); padding: 4px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.pl__link { border: 0; background: none; color: var(--accent); padding: 8px 6px; margin: -4px 0; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .pl__or { display: flex; align-items: center; gap: 10px; padding: 12px 0 8px; font-size: .9rem; color: var(--muted); }
 .pl__or::before, .pl__or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 /* the box stays at the top while its list is scrolled */

@@ -139,9 +139,11 @@ function guessFromInternet() {
   })());
 }
 
-// place.js: names, PIN codes and maps. Loaded only when it is needed; null when it can't be (asked for again next time)
+// place.js: names, PIN codes and maps. Loaded only when it is needed; null when it can't be. Then it is asked for again the
+// next time, with "#1", "#2" …, because some browsers remember that an address did not work
 let placeJob = null;
-const placeModule = () => (placeJob ||= import("./place.js").catch(() => (placeJob = null)));
+let placeTries = 0;
+const placeModule = () => (placeJob ||= import("./place.js" + (placeTries ? `#${placeTries}` : "")).catch(() => (placeTries++, (placeJob = null))));
 
 function setPlace(l) {
   store.set("loc", (loc = own = { ...l, approx: false, at: Date.now(), v: PLACE_V }));

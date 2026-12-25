@@ -215,8 +215,8 @@ A tap on 📍 in the top bar opens the panel **Your place**. There are three way
   edge also the next one). They know today's districts and about 6,000 tehsils. When the position is rough or near a border,
   the neighbouring districts are offered too ("Or here?").
 - **Typing:** a few letters of a town, tehsil, district or state in Hindi or English, also misspelled or an old name
-  (Allahabad → Prayagraj), or a PIN code. The lists know 9,500 tehsils and towns and 19,572 PIN codes
-  (`names/`: one file for each first letter, `pin/`: one for each first digit, 2–18 KB).
+  (Allahabad → Prayagraj), or a PIN code. The lists know 9,900 tehsils and towns and 19,572 PIN codes
+  (`names/`: one file for each first letter, `pin/`: one for each first digit, 1–19 KB).
 - **Lists to tap:** state → district → town.
 
 Until the reader has set a place, their town is guessed from their internet address (BigDataCloud; no position is sent) and shown
@@ -230,6 +230,7 @@ already saved are put right by themselves, and the old page address leads to the
 **When a new district comes, or once or twice a year:**
 1. Add it to `districts` in `config/places.json` (and, under `moved`, the tehsils it got from an old district).
 2. Download the free lists and maps named at the top of `scripts/tools/geo.mjs` (about 500 MB, no account; not into this repository).
+   Put the robot's database (branch `data`, file `db.json.gz`) into the folder `.data`: hundreds of Hindi names come from it.
 3. `node scripts/tools/geo.mjs <folder with the downloads>` (Node.js 22.15 or newer, about 6 GB of memory, 2 minutes).
    It stops and names the districts it does not know yet.
 4. `npm test`, then commit `src/assets/geo/`.

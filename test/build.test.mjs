@@ -180,7 +180,7 @@ test("the website builds and has the key pages", () => {
   const ui = /from "\.\/ui\.js\?v=[0-9a-f]{10}"/;
   assert.match(app, ui);
   assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in all of them, so ui.js is loaded once");
-  assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"\)/, "loaded only when it is needed");
+  assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"/, "loaded only when it is needed");
   assert.equal(ui.exec(read("assets/js/place.js"))[0], ui.exec(app)[0]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

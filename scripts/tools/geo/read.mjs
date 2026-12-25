@@ -36,6 +36,8 @@ const number = (s) => (Number.isFinite(parseFloat(s)) ? String(Math.round(parseF
 const text = (s) => (s || "").replace(/\s+/g, " ").trim();
 
 // lgd(folder).districts / .tehsils / .towns / .cover (which district and tehsil the wards of a town are in) / .villages
+// The copy ends every list after 65,535 lines: some states have only a part of their wards, Uttar Pradesh only half of its
+// villages. Its list of village councils is complete: .councils
 export function lgd(folder) {
   const rows = (name) =>
     Object.entries(LGD_STATE).flatMap(([dir, st]) =>
@@ -43,12 +45,15 @@ export function lgd(folder) {
         .filter((r) => /^\d+(\.0)?$/.test((r[0] || "").trim()))
         .map((r) => [st, ...r]),
     );
+  const councils = new Map(rows("pri-local-bodies").map((r) => [number(r[4]), { st: r[0], type: r[2], en: text(r[6]), over: number(r[8]) }]));
+  const top = (c) => (councils.has(c.over) ? top(councils.get(c.over)) : c);
   return {
     districts: rows("districts").map((r) => ({ st: r[0], code: number(r[2]), en: text(r[4]), own: text(r[5]) })),
     tehsils: rows("subdistricts").map((r) => ({ st: r[0], district: number(r[2]), code: number(r[4]), en: text(r[6]), own: text(r[7]) })),
-    towns: rows("urban-local-bodies").map((r) => ({ st: r[0], code: number(r[4]), en: text(r[6]), own: text(r[7]) })),
+    towns: rows("urban-local-bodies").map((r) => ({ st: r[0], code: number(r[4]), en: text(r[6]), own: text(r[7]), census: +number(r[8]) })),
     cover: rows("urban-wards-with-coverage").map((r) => ({ town: number(r[2]), district: number(r[7]), tehsil: number(r[9]) })),
     villages: rows("villages").map((r) => ({ st: r[0], district: number(r[2]), en: text(r[8]), own: text(r[9]) })),
+    councils: [...councils.values()].filter((c) => c.st === "up" && c.type === "3").map((c) => ({ st: c.st, district: top(c).en, en: c.en })),
   };
 }
 

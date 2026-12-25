@@ -119,6 +119,7 @@ export const T = {
       // typing
       found: (n) => `${n} ${n === 1 ? "जगह मिली" : "जगहें मिलीं"}`,
       notFound: "यह नाम हमारी सूची में नहीं है। अपना पिन कोड, पास का शहर या अपना जिला लिखें।",
+      alike: "क्या इनमें से कोई है? नहीं तो अपना पिन कोड या जिला लिखें।",
       pinSix: "पिन कोड में 6 अंक होते हैं।",
       pinNear: "यह पिन कोड हमारी सूची में नहीं है। आसपास की जगहें:",
       pinNone: "यह पिन कोड हमें नहीं मिला। अपने शहर या जिले का नाम लिखें।",
@@ -252,6 +253,7 @@ export const T = {
       whichTown: (p) => `${p}: which town or tehsil?`,
       found: (n) => `${n} ${n === 1 ? "place" : "places"} found`,
       notFound: "Not in our list. Type your PIN code, or the nearest town or your district.",
+      alike: "Is it one of these? If not, type your PIN code or your district.",
       pinSix: "A PIN code has 6 digits.",
       pinNear: "This PIN code is not in our list. Nearby:",
       pinNone: "We don't know this PIN code. Type your town or district.",

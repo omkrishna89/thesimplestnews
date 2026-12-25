@@ -17,7 +17,8 @@
 //                          https://raw.githubusercontent.com/dr5hn/countrystatecity-npm/main/packages/countries-browser/src/data/cities/IN-RJ.json
 //   pins/                  PIN codes with their post offices: India Post, data.gov.in (GODL-India). npm pack india-pincode, unpacked
 //
-// The Hindi names that the news robot has learned come from its database (DATA_DIR, see scripts/lib/db.mjs).
+// It also needs the news robot's database, for the Hindi names that the robot has learned: the file db.json.gz of the
+// branch "data", in the folder .data (or in DATA_DIR).
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -33,6 +34,8 @@ import { lgd, osmDistricts, parquet, polygons, towns } from "./geo/read.mjs";
 const IN = path.resolve(process.argv[2] || "");
 const OUT = path.join(ROOT, "src/assets/geo");
 if (!process.argv[2] || !fs.existsSync(path.join(IN, "lgd"))) throw new Error("say the folder with the downloads (see the top of this file)");
+const learned = loadDB().names;
+if (!Object.keys(learned).length) throw new Error("the robot's database is missing (see the top of this file)");
 const log = (...a) => console.log(...a);
 const OSM = `Contains information from OpenStreetMap (the borders of the districts), which is made available here under the
 Open Database License (ODbL) 1.0. © OpenStreetMap contributors
@@ -63,8 +66,9 @@ Made by scripts/tools/geo.mjs.
 Names, districts and numbers of people:
 ${NAMES}
 
-Where the list of the government does not say the district of a town, it comes from the town's position in the files of
-../map and from the list of post offices (India Post, https://www.data.gov.in, Government Open Data License - India).
+Where the list of the government does not say the district of a town, it comes from the towns before and after it in that list,
+from the town's position in the files of ../map and from the list of post offices (India Post, https://www.data.gov.in,
+Government Open Data License - India).
 ${OSM}
 
 ${ODBL}
@@ -128,7 +132,6 @@ const official = new Set(districtOf.values());
 for (const s in DISTRICTS) for (const d in DISTRICTS[s]) if (!official.has(`${s}/${d}`)) log(`not in the official list any more: ${s}/${d}`);
 
 // ---------- names of tehsils ----------
-const learned = loadDB().names;
 const villages = new Map(); // Hindi names of villages: help for towns of the same name in the district …
 const usual = new Map(); // … and how a name is written in Hindi most often: "rampur" -> { "रामपुर": 1200, "रमपुर": 3 }
 for (const v of list.villages) {
@@ -168,7 +171,8 @@ const inDistrict = new Map(); // "rj/jaipur/<sound>" -> tehsil, for tehsils whos
 for (const p of new Set(tehsilByCode.values())) if (p) inDistrict.set(`${p.s}/${p.d}/${sound(p.en)}`, p);
 const units = where.map((w) => w.key.split("/"));
 const map = squares(tehsils, where, units, 100);
-write("map", map); // (once without the names of the tehsils: the towns below need the map)
+const writeMap = () => write("map", new Map([...map, ["squares", [...map.keys()]]]));
+writeMap(); // (once without the names of the tehsils: the towns below need the map)
 
 // ---------- towns ----------
 // Positions with names: a district for towns where the official list does not say it, how big a town is, and Hindi names
@@ -192,28 +196,45 @@ const group = (list, key) => {
   }
   return m;
 };
-// The official list says for 3,600 of its 5,100 towns in which district their wards are. For the others: a big town of this name
-// on the map, a post office of this name, a tehsil of this name. Taken only when all of them agree.
+// The official list says for most towns in which district their wards are. For the others: the district in the name ("Pali
+// (Hardoi)"), or a big town of this name on the map, a post office, a tehsil of this name. Taken only when all of them agree.
 const ways = [
   [points, (p) => p.key.slice(0, 2), (p) => p.key],
   [offices.filter((o) => o.type !== "BO" && o.d && o.s !== "cg"), (o) => o.s, (o) => `${o.s}/${o.d}`], // (all of Chhattisgarh is "Raipur" there)
   [list.tehsils.map((t) => ({ ...t, en: nice(t.en) })), (t) => t.st, (t) => districtOf.get(t.district)],
 ].map(([l, state, key]) => ({ name: group(l, (x) => `${state(x)}/${slug(x.en)}`), sound: group(l, (x) => `${state(x)}/${sound(x.en)}`), key }));
 const cover = group(list.cover, (c) => c.town);
-const how = { "wards in the official list": 0, "found by name": 0, "left out": 0 };
+const how = { "wards in the official list": 0, "found by name": 0, "found by number": 0 };
 for (const t of list.towns) {
   const en = nice(t.en);
-  const wards = [...group(cover.get(t.code) || [], (c) => today.get(c.tehsil) || districtOf.get(c.district))].sort((a, b) => b[1].length - a[1].length);
+  const wards = [...group(cover.get(t.code) || [], (c) => today.get(c.tehsil) || districtOf.get(c.district))].filter(([key]) => key).sort((a, b) => b[1].length - a[1].length);
   const same = ways.map((w) => new Set((w.name.get(`${t.st}/${slug(en)}`) || []).map(w.key))); // the same letters …
   const like = ways.map((w, i) => (same[i].size ? same[i] : new Set((w.sound.get(`${t.st}/${sound(en)}`) || []).map(w.key)))); // … or the same sound
   const all = new Set(like.flatMap((x) => [...x]));
   const sure = all.size === 1 && (same.some((x) => x.size) || like.filter((x) => x.size).length > 1);
   const both = same[0].size === 1 && [...same[0]][0] === [...same[1]][0] && same[1].size === 1; // map and post office agree: stronger than a tehsil
-  const key = wards[0]?.[0] || townByHand(t.st, newName(t.st, en)) || (both ? [...same[0]][0] : sure ? [...all][0] : "");
-  how[wards.length ? "wards in the official list" : key ? "found by name" : "left out"]++;
-  if (key) add(key, en, 2, t.own);
+  const said = districtSlug(t.st, /\(([^)]+)/.exec(t.en)?.[1] || "");
+  t.key = wards[0]?.[0] || townByHand(t.st, newName(t.st, en)) || (said ? `${t.st}/${said}` : both ? [...same[0]][0] : sure ? [...all][0] : "");
+  t.maybe = [...same[0], ...like[2]];
+  if (t.key) how[wards.length ? "wards in the official list" : "found by name"]++;
 }
+// The census of 2011 has numbered the towns of a state district by district: a town between two towns of one district is in it,
+// too, or in a newer district that was made from it
+const from = new Map(); // newer district -> the districts that its tehsils were in before
+tehsils.forEach((t, i) => t.old && t.old !== where[i].key && from.set(where[i].key, (from.get(where[i].key) || new Set()).add(t.old)));
+for (const l of group(list.towns.filter((t) => t.census > 1e5), (t) => t.st).values()) {
+  const keys = l.sort((a, b) => a.census - b.census).map((t) => t.key);
+  l.forEach((t, i) => {
+    const key = keys.slice(0, i).findLast(Boolean);
+    if (t.key || !key || key !== keys.slice(i).find(Boolean)) return;
+    t.key = t.maybe.includes(key) ? key : t.maybe.find((k) => from.get(k)?.has(key)) || key;
+    how["found by number"]++;
+  });
+}
+for (const t of list.towns) if (t.key) add(t.key, nice(t.en), 2, t.own);
 log("where the district of a town comes from:", how);
+const left = list.towns.filter((t) => !t.key).map((t) => `${t.st}: ${nice(t.en)}`);
+log(`${left.length} towns have no district and are left out (see "districts" in geo/by-hand.json):`, left.join(", "));
 for (const t of townsByHand) add(t.key, t.en, 2, "");
 
 // People and Hindi names from the points, and towns that the official list does not have (Noida, Greater Noida, Rohini …)
@@ -296,7 +317,7 @@ for (const p of points) {
   else p.town = { en: p.en, hi: own || bestHindi(p.en, [[2, p.named && districtName(p.s, p.named, "hi")], [1.5, hindi(p.own)], [1, twin?.hi], [0.5, usualHindi(p.en)]]) };
 }
 addTowns(map, points.filter((p) => good.has(p) && p.town).map((p) => ({ ...p, en: p.town.en, hi: p.town.hi || "", km: townSize(p.s, p.en) })));
-write("map", map);
+writeMap();
 
 // ---------- names, for typing and for the lists ----------
 const collator = new Intl.Collator("en");
@@ -337,11 +358,14 @@ for (const o of real) {
   if (spots[0]?.d && (o.d ? spots[0].s === o.s : usualState(o, spots[0].s))) o.at = `${spots[0].s}/${spots[0].d}`;
 }
 const known = new Set(); // districts that India Post's list knows: most offices inside them have their name
+const young = new Set(); // districts whose name is not, or nearly not, in the list
+const inList = group(real.filter((o) => o.d), (o) => `${o.s}/${o.d}`);
 const later = new Map(); // district -> districts that have got tehsils from it: Jodhpur -> Phalodi
 const moved = (from, to) => from !== to && later.set(from, (later.get(from) || new Set()).add(to));
 tehsils.forEach((t, i) => t.old && moved(t.old, where[i].key));
 for (const [k, l] of group(real.filter((o) => o.at && o.d), (o) => o.at)) {
   const names = group(l, (o) => `${o.s}/${o.d}`);
+  if ((inList.get(k)?.length || 0) < l.length / 5) young.add(k);
   if ((names.get(k)?.length || 0) > l.length * 0.6) known.add(k);
   else for (const [from, m] of names) if (m.length > l.length / 5) moved(from, k);
 }
@@ -350,8 +374,14 @@ const villageIn = new Map(); // "rj/<name>" and "rj/~<sound>" -> the districts a
 const village = (s, en, key) => {
   if (parts.has(key)) for (const k of [`${s}/${slug(en)}`, `${s}/~${sound(en)}`]) villageIn.set(k, (villageIn.get(k) || new Set()).add(key));
 };
-for (const v of list.villages) village(v.st, nice(v.en), districtOf.get(v.district));
+for (const v of list.villages) if (v.st !== "up") village(v.st, nice(v.en), districtOf.get(v.district));
+for (const c of list.councils) village(c.st, nice(c.en), `${c.st}/${districtSlug(c.st, c.district)}`);
 for (const p of places.list) village(p.s, p.en, `${p.s}/${p.d}`);
+const around = new Map(); // district -> all districts on the same squares of the map
+for (const { u } of map.values()) {
+  const keys = new Set(u.map(([s, d]) => `${s}/${d}`));
+  for (const k of keys) around.set(k, new Set([...(around.get(k) || []), ...keys]));
+}
 
 const pins = {};
 const pinHow = { "district of the list": 0, "a newer district": 0, "only a position": 0, "nothing": 0 };
@@ -361,20 +391,23 @@ for (const [pin, l] of [...group(real, (o) => String(o.pin))].sort((a, b) => a[0
   const named = new Set(l.filter((o) => o.d).map((o) => `${o.s}/${o.d}`));
   const can = new Set([...named].flatMap((k) => [k, ...(later.get(k) || [])]));
   const spots = new Map(l.filter((o) => o.at && (!named.size || can.has(o.at))).map((o) => [`${o.lat.toFixed(2)},${o.lon.toFixed(2)}`, o.at])); // (many offices have the same position)
+  // a main office lies in the district that the list says: then a village of the same name in another one means nothing
+  const sure = new Set(l.filter((o) => o.type !== "BO" && o.d && o.at === `${o.s}/${o.d}`).map((o) => o.at));
   const weight = (k) => (known.has(k) && !named.has(k) ? 0.5 : 1); // (the list knows this district, but does not say it)
   for (const k of spots.values()) vote(k, weight(k));
   for (const k of named) vote(k, 1); // (one wrong position is not enough against the list)
   for (const o of l) {
     if (o.d) vote(`${o.s}/${o.d}`, 0.25);
     if (can.size < 2) continue;
-    // the same letters, or else the same sound; the main office (not a village's "B.O") counts three times
+    // the same letters (then the main office, not a village's "B.O", counts three times), or else the same sound
     const [same, like] = [slug(o.en), `~${sound(o.en)}`].map((x) => [...(villageIn.get(`${o.s}/${x}`) || [])].filter((k) => can.has(k)));
-    const here = same.length ? same : like;
-    if (here.length === 1) vote(here[0], weight(here[0]) * (o.type === "BO" ? 1 : 3));
+    const here = same.length ? same : sound(o.en).length > 2 ? like : [];
+    if (here.length !== 1 || (sure.size && !sure.has(here[0]) && !young.has(here[0]))) continue;
+    vote(here[0], weight(here[0]) * (same.length && o.type !== "BO" ? 3 : 1));
   }
   const found = [...votes].sort((a, b) => b[1] - a[1]);
   const total = found.reduce((sum, [, n]) => sum + n, 0);
-  const keys = found.filter(([, n], i) => !i || (n >= 1 && n >= total / 4)).slice(0, 3).map(([k]) => k);
+  const keys = found.filter(([k, n], i) => !i || (n >= 1 && n >= total / 4 && around.get(found[0][0])?.has(k))).slice(0, 3).map(([k]) => k);
   pinHow[!keys.length ? "nothing" : !named.size ? "only a position" : named.has(keys[0]) ? "district of the list" : "a newer district"]++;
   if (!keys.length) continue;
   const f = (pins[pin[0]] ||= { d: [], p: [], last: 0 });

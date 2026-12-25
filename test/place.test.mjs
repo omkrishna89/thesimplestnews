@@ -20,11 +20,13 @@ const readJSON = (rel) => JSON.parse(fs.readFileSync(path.join(GEO, rel), "utf8"
 
 let asked = []; // every address that the module asked for
 let offline = false;
+let gone = ""; // a file that is missing on the server
 let dataFile = ""; // the built site has its own list of districts
 globalThis.fetch = async (url) => {
   asked.push(String(url));
   if (offline) throw new TypeError("fetch failed");
   const file = fileURLToPath(String(url).split("?")[0]);
+  if (path.basename(file) === gone) return new Response("", { status: 404 });
   if (file.endsWith(path.join("data", "districts.json")) && file !== dataFile) return Response.json(P);
   return fs.existsSync(file) ? new Response(fs.readFileSync(file)) : new Response("", { status: 404 });
 };
@@ -32,7 +34,9 @@ globalThis.fetch = async (url) => {
 // ---------- data files ----------
 test("place data: the map, the names and the PIN codes only use the site's own district keys", () => {
   const onMap = new Set();
-  for (const f of fs.readdirSync(path.join(GEO, "map")).filter((x) => x.endsWith(".json"))) {
+  const squares = readJSON("map/squares.json").map((x) => `${x}.json`);
+  assert.deepEqual(fs.readdirSync(path.join(GEO, "map")).sort(), [...squares, "squares.json", "LICENSE.txt"].sort());
+  for (const f of squares) {
     const m = readJSON(`map/${f}`);
     assert.match(f, /^\d+_\d+\.json$/);
     assert.equal(m.u.length, m.p.length, f);
@@ -202,9 +206,35 @@ test("place: every way in which the GPS button can fail", async () => {
     assert.deepEqual(await why({}, (b) => b.at(21.1458, 79.0882)), ["nomap", "ask", "place"]);
     offline = false;
     assert.equal((await tap({}, (b) => b.at(21.1458, 79.0882))).loc.d, "nagpur");
+    // a map file is missing on the server: that is not “outside India”
+    gone = "80_13.json";
+    assert.deepEqual(await why({}, (b) => b.at(13.0827, 80.2707)), ["nomap", "ask", "place"]);
+    gone = "";
+    assert.equal((await tap({}, (b) => b.at(13.0827, 80.2707))).loc.d, "chennai");
   } finally {
     offline = false;
+    gone = "";
     mock.timers.reset();
+  }
+});
+
+test("place: a file that can't be loaded is asked for again the next time", async () => {
+  const fresh = await import("../src/assets/js/place.js?fresh"); // (one that has loaded nothing yet)
+  const ask = {
+    "districts.json": () => fresh.states("en"),
+    "s.json": () => fresh.suggest("sanganer"),
+    "3.json": async () => (await fresh.byPin("302029")).entries,
+    "state-rj.json": () => fresh.places("rj", "jaipur"),
+  };
+  try {
+    for (const [file, does] of Object.entries(ask)) {
+      gone = file;
+      await assert.rejects(does, (e) => e.message.includes(file));
+      gone = "";
+      assert.ok((await does()).length > 0, file);
+    }
+  } finally {
+    gone = "";
   }
 });
 
@@ -238,6 +268,18 @@ vaishali nagar, jaipur, rajasthan = Jaipur rj/jaipur/; delhi = Delhi dl/delhi/; 
   assert.deepEqual((await where("औरंगाबाद", "hi")).slice(0, 3), ["br/aurangabad/", "mh/chhatrapati-sambhajinagar/aurangabad", "up/bulandshahr/aurangabad"]);
   assert.deepEqual((await where("प्रतापगढ़", "hi")).slice(0, 3), ["up/pratapgarh/", "rj/pratapgarh/", "rj/alwar/pratapgarh"]);
   assert.deepEqual((await suggest("aurangabad bihar")).map((x) => x.loc.s), ["br"], "the last word says where");
+  // a side of a town ("West" was the name of a district in Sikkim), or the town's district is the next one
+  const parts = { "andheri west": "mh/mumbai-suburban/andheri", "अंधेरी वेस्ट": "mh/mumbai-suburban/andheri", "andheri, mumbai": "mh/mumbai-suburban/andheri", "greater noida west": "up/gautam-buddh-nagar/greater-noida", "sector 5 bhilai": "cg/durg/bhilai", "west sikkim": "sk/gyalshing/", "vaishali nagar jaipur": "rj/jaipur/" };
+  for (const [typed, want] of Object.entries(parts)) assert.equal((await where(typed))[0], want, typed);
+  // heard and written differently: a dot, a sign or a letter is missing or too much. Big places come first
+  const heard = `राची jh/ranchi/; झासी up/jhansi/; छपड़ा br/saran/chapra; चित्तोड़गढ़ rj/chittorgarh/; मोठ up/jhansi/moth; indaur mp/indore/; devriya up/deoria/; dharmsala hp/kangra/dharamshala;
+तहसील फागी rj/jaipur/phagi; chittod rj/chittorgarh/; laxmangarh sikar rj/sikar/laxmangarh; jp nagar up/amroha/`;
+  for (const [, typed, want] of heard.matchAll(/\s*(.+?) (\w\w\/[\w-]*\/[\w-]*)(?:;|$)/g)) assert.equal((await where(typed, "hi"))[0], want, typed);
+  // towns for which the official list says no district, or a wrong one
+  const small = { banki: "up/barabanki", kachhauna: "up/hardoi", pipiganj: "up/gorakhpur", mandrela: "rj/jhunjhunu", "madhusudangarh": "mp/guna", jamhor: "br/aurangabad", nowrozabad: "mp/umaria" };
+  for (const [typed, want] of Object.entries(small)) assert.equal((await where(typed))[0], `${want}/${typed}`);
+  // "like": no place has this name, these only sound like it or have a part of it (the page says so)
+  for (const [typed, like] of [["masauli", true], ["gomti nagar", true], ["barabanki", undefined], ["barab", undefined], ["sultanpur", undefined], ["sector 62 noida", undefined]]) assert.equal((await suggest(typed))[0].like, like, typed);
   // nothing typed, nothing found, no internet
   for (const typed of ["", "  ", "x", "12", "qqqqqqqq", "<b>"]) assert.ok(Array.isArray(await suggest(typed)), typed);
   assert.deepEqual([await suggest(""), await suggest("qwrtpsdfgh")], [[], []]);
@@ -250,9 +292,10 @@ test("place: PIN codes", async () => {
   const pin = async (n, lang) => (({ entries, guess }) => [guess, ...entries.map((e) => `${e.name}, ${e.sub}`)])(await byPin(n, lang));
   assert.deepEqual(await pin("302029"), [false, "Jaipur, district, Rajasthan"]);
   assert.deepEqual(await pin("२२५ ००१", "hi"), [false, "बाराबंकी, जिला, उत्तर प्रदेश"], "Hindi digits and spaces");
-  const known = { 110001: "dl/delhi", 400001: "mh/mumbai", 700001: "wb/kolkata", 160017: "ch/chandigarh", 560001: "ka/bengaluru-urban", 834001: "jh/ranchi", 122001: "hr/gurugram", 201301: "up/gautam-buddh-nagar", 342303: "rj/jodhpur", 480334: "mp/pandhurna", 125033: "hr/hansi", 744101: "an/south-andaman" };
+  const known = { 110001: "dl/delhi", 400001: "mh/mumbai", 700001: "wb/kolkata", 160017: "ch/chandigarh", 560001: "ka/bengaluru-urban", 834001: "jh/ranchi", 122001: "hr/gurugram", 201301: "up/gautam-buddh-nagar", 342303: "rj/jodhpur", 480334: "mp/pandhurna", 125033: "hr/hansi", 744101: "an/south-andaman", 800025: "br/patna", 492012: "cg/raipur", 205265: "up/mainpuri" };
   for (const [n, want] of Object.entries(known)) assert.equal((({ loc }) => `${loc.s}/${loc.d}`)((await byPin(n)).entries[0]), want, n);
   assert.equal((await byPin("302029")).entries[0].loc.by, "hand");
+  assert.deepEqual((await byPin("205268")).entries.map((e) => e.loc.d), ["mainpuri", "firozabad"], "a PIN code of two districts: only neighbours");
   // not in the list: the districts of its neighbours, as a guess; no Indian PIN code
   assert.deepEqual(await pin("302099"), [true, "Jaipur, district, Rajasthan"]);
   for (const n of ["", "12345", "012345", "900001", "abcdef", "3020291"]) assert.deepEqual(await byPin(n), { entries: [], guess: false }, n);

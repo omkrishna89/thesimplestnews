@@ -36,6 +36,10 @@ test("PIN codes: Hindi digits, spaces and hyphens are fine; a name is not a PIN 
   assert.equal(pinDigits(" 302-029 "), "302029");
   assert.equal(pinDigits("3020"), "3020");
   assert.equal(pinDigits("sector 62"), "");
+  // with words around it, as on a letter
+  for (const text of ["PIN 560034", "पिन कोड: ५६००३४", "Koramangala 560034", "Bengaluru-560034.", "sector 5, 560 034"]) assert.equal(pinDigits(text), "560034", text);
+  assert.equal(pinDigits("PIN 3020"), "3020");
+  assert.equal(pinDigits("pinjore"), "");
   assert.equal(pinDigits(""), "");
 });
 
