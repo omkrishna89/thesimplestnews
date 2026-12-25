@@ -634,10 +634,11 @@ async function writeStories(maxRequests, geminiOff = false) {
 }
 
 // ---------- texts with letters of the wrong language ----------
-// (scripts/lib/letters.mjs) The new stories' texts are written again at once. Older stories wait for the last three hours
-// of Cloudflare's day (it ends at midnight UTC, 5:30 in India): what is then left of the robot's part would be lost.
-const LETTERS_BATCH = 40; // texts a request: about 40 neurons
-const LETTERS_MAX = 5; // requests a run
+// (scripts/lib/letters.mjs) The new stories' texts are written again at once. Older stories wait for the last hour of
+// Cloudflare's day (it ends at midnight UTC, 5:30 in India): what is then left of the robot's part would be lost.
+const LETTERS_BATCH = 40; // texts a request: about 35 neurons
+const LETTERS_MAX = 15; // requests a run
+const LETTERS_SPARE = 600; // neurons that older stories leave for writing the new ones (13 stories)
 async function fixLetters() {
   for (const s of db.stories) fixDates(s.a);
   if (MOCK || !workerReady()) return;
@@ -646,14 +647,15 @@ async function fixLetters() {
     if (s.s !== "ok" || !s.a || s.a.lt >= 2) continue; // (lt: how often its texts were asked for already)
     for (const x of wrongTexts(s.a)) (s.a.at > now - 3 * 3600e3 ? fresh : older).push({ s, x });
   }
-  const list = [...fresh, ...(new Date(now).getUTCHours() >= 21 ? older.sort((a, b) => b.s.p - a.s.p) : [])].slice(0, LETTERS_MAX * LETTERS_BATCH);
+  const list = [...fresh, ...(new Date(now).getUTCHours() === 23 ? older.sort((a, b) => b.s.p - a.s.p) : [])].slice(0, LETTERS_MAX * LETTERS_BATCH);
   const asked = new Set();
   let good = 0;
   for (let i = 0; i < list.length; i += LETTERS_BATCH) {
     const part = list.slice(i, i + LETTERS_BATCH);
     const texts = part.map(({ x }) => x);
     const prompt = lettersPrompt(texts);
-    if (Date.now() - started > RUN_BUDGET_MS - 60e3 || cfLeft(db, "write") < neuronsOf({ model: CF_WRITER, usage: { completion_tokens: 30 * part.length } }, prompt)) break;
+    const spare = i < fresh.length ? 0 : LETTERS_SPARE;
+    if (Date.now() - started > RUN_BUDGET_MS - 60e3 || cfLeft(db, "write") - spare < neuronsOf({ model: CF_WRITER, usage: { completion_tokens: 30 * part.length } }, prompt)) break;
     try {
       const out = await workerAI(prompt, 80 * part.length + 300, { models: [CF_WRITER], timeoutMs: 80000 });
       cfUse(db).write += neuronsOf(out, prompt);

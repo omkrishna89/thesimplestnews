@@ -48,6 +48,9 @@ test("the AI's lines are read by their numbers, checked, and put in their places
   got.forEach((t, i) => t && putText(a, items[i], t));
   assert.equal(a.hi.q[1], "कांग्रेस नेता राहुल गांधी");
   assert.deepEqual(wrongTexts(a).map((x) => x.at), [["q", 9]]);
+  // the English name behind the Hindi one is left out, a short form stays
+  const bank = [{ lang: "hi", at: ["q", 1], kind: "", text: "Yes Bank", twin: "" }, { lang: "hi", at: ["q", 7], kind: "", text: "Bharatiya Janata Party (BJP)", twin: "" }, { lang: "hi", at: ["q", 7], kind: "", text: "Indian Oil", twin: "" }];
+  assert.deepEqual(readLetters("1. यस बैंक (Yes Bank)\n2. भारतीय जनता पार्टी (BJP)\n3. इंडियन ऑयल (IOC)", bank), ["यस बैंक", "भारतीय जनता पार्टी (BJP)", "इंडियन ऑयल (IOC)"]);
   assert.deepEqual(readLetters("", items), [null, null, null, null]);
   assert.deepEqual(readLetters(undefined, items), [null, null, null, null]);
 });

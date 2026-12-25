@@ -260,6 +260,10 @@ The borders are only good for finding a district's name: never draw them as a ma
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
+- **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
+  or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again
+  (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons). A new text is taken only when its letters, length, numbers and names
+  fit. Stories written earlier are repaired in the last hour of Cloudflare's day (4:30–5:30 am India time), with what is left.
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
   more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.

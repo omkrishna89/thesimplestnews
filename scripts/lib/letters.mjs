@@ -85,6 +85,7 @@ export function readLetters(text, items) {
     let s = lines.get(i + 1) || "";
     // (the words in front of the text, or the help behind it, written again)
     s = s.replace(/^(?:Hindi|English), (?:headline|short heading|sentence|answer to "[^"]*"): */i, "").replace(/ *\| *Same text in the other language:.*$/i, "").replace(/^(["“])(.*)(["”])$/, "$2");
+    if (x.lang === "hi" && !x.text.includes("(")) s = s.replace(/\s*\([^()]*[a-z]{2}[^()]*\)$/, ""); // "यस बैंक (Yes Bank)"
     return goodText(s, x) ? s : null;
   });
 }
