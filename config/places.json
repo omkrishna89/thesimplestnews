@@ -1220,7 +1220,16 @@
       "फैजाबाद": "ayodhya",
       "नोएडा": "gautam-buddh-nagar",
       "लखीमपुर": "lakhimpur-kheri",
-      "new-delhi": ""
+      "new-delhi": "",
+      "lakhnau": "lucknow",
+      "lakhnaw": "lucknow",
+      "lakhnaoo": "lucknow",
+      "cawnpore": "kanpur-nagar",
+      "kanpoor": "kanpur-nagar",
+      "vanarasi": "varanasi",
+      "merath": "meerut",
+      "bareli": "bareilly",
+      "muradabad": "moradabad"
     },
     "br": {
       "kosi": "saharsa",
@@ -1260,7 +1269,8 @@
       "सासाराम": "rohtas",
       "बिहारशरीफ": "nalanda",
       "भभुआ": "kaimur",
-      "गयाजी": "gaya"
+      "गयाजी": "gaya",
+      "patana": "patna"
     },
     "mp": {
       "hoshangabad": "narmadapuram",
@@ -1287,7 +1297,8 @@
       "narsimhapur": "narsinghpur",
       "neemach": "neemuch",
       "raise": "raisen",
-      "होशंगाबाद": "narmadapuram"
+      "होशंगाबाद": "narmadapuram",
+      "jubbulpore": "jabalpur"
     },
     "rj": {
       "kishangarh": "ajmer",
@@ -1327,10 +1338,19 @@
       "salumbar": "salumber",
       "sanchor": "jalore",
       "anoopgarh": "sri-ganganagar",
-      "gangapurcity": "sawai-madhopur"
+      "gangapurcity": "sawai-madhopur",
+      "jaypur": "jaipur",
+      "udaypur": "udaipur"
     },
     "dl": {
-      "*": "delhi"
+      "*": "delhi",
+      "dilli": "delhi",
+      "dehli": "delhi",
+      "nayi-dilli": "delhi",
+      "nai-dilli": "delhi",
+      "delhi-ncr": "delhi",
+      "नयी-दिल्ली": "delhi",
+      "देहली": "delhi"
     },
     "hr": {
       "gurgaon": "gurugram",
@@ -1346,7 +1366,8 @@
       "sonepat": "sonipat",
       "मेवात": "nuh",
       "गुड़गांव": "gurugram",
-      "chandigarh": ""
+      "chandigarh": "",
+      "gudgaon": "gurugram"
     },
     "jh": {
       "chaibasa": "west-singhbhum",
@@ -1465,7 +1486,8 @@
       "मोहाली": "sahibzada-ajit-singh-nagar",
       "नवांशहर": "shahid-bhagat-singh-nagar",
       "रोपड़": "rupnagar",
-      "chandigarh": ""
+      "chandigarh": "",
+      "jullundur": "jalandhar"
     },
     "jk": {
       "badgam": "budgam",
@@ -1524,7 +1546,8 @@
       "उस्मानाबाद": "dharashiv"
     },
     "ga": {
-      "panaji": "north-goa"
+      "panaji": "north-goa",
+      "panjim": "north-goa"
     },
     "ka": {
       "bagalkote": "bagalkot",
@@ -1721,7 +1744,8 @@
       "dinajpur-uttar": "uttar-dinajpur",
       "dinajpur-dakshin": "dakshin-dinajpur",
       "कलकत्ता": "kolkata",
-      "बर्दवान": "purba-bardhaman"
+      "बर्दवान": "purba-bardhaman",
+      "haora": "howrah"
     },
     "as": {
       "bishwanath": "biswanath",
@@ -1774,6 +1798,9 @@
       "north-sikkim": "mangan",
       "south": "namchi",
       "south-sikkim": "namchi"
+    },
+    "ch": {
+      "chandigadh": "chandigarh"
     }
   },
   "towns": {
@@ -1786,7 +1813,7 @@
     "jh/east-singhbhum/jamshedpur": "जमशेदपुर", "uk/nainital/haldwani": "हल्द्वानी", "uk/haridwar/roorkee": "रुड़की", "uk/udham-singh-nagar/rudrapur": "रुद्रपुर",
     "uk/udham-singh-nagar/kashipur": "काशीपुर", "uk/dehradun/rishikesh": "ऋषिकेश", "uk/pauri-garhwal/kotdwar": "कोटद्वार", "cg/durg/bhilai": "भिलाई",
     "cg/surguja/ambikapur": "अंबिकापुर", "cg/bastar/jagdalpur": "जगदलपुर", "hp/kangra/dharamshala": "धर्मशाला", "mh/mumbai-suburban/mumbai": "मुंबई",
-    "mh/mumbai-city/mumbai": "मुंबई", "mh/thane/navi-mumbai": "नवी मुंबई", "mh/thane/kalyan": "कल्याण", "mh/pune/pimpri": "पिंपरी",
+    "mh/thane/navi-mumbai": "नवी मुंबई", "mh/thane/kalyan": "कल्याण", "mh/pune/pimpri": "पिंपरी",
     "ka/bengaluru-urban/bengaluru": "बेंगलुरु", "ka/dharwad/hubballi": "हुबली", "kl/ernakulam/kochi": "कोच्चि", "ap/ntr/vijayawada": "विजयवाड़ा",
     "tg/hyderabad/secunderabad": "सिकंदराबाद", "od/khordha/bhubaneswar": "भुवनेश्वर", "as/kamrup-metropolitan/guwahati": "गुवाहाटी", "wb/darjeeling/siliguri": "सिलीगुड़ी",
     "wb/paschim-bardhaman/asansol": "आसनसोल", "wb/paschim-bardhaman/durgapur": "दुर्गापुर", "ga/north-goa/panaji": "पणजी"

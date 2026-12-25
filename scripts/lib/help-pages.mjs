@@ -19,12 +19,14 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
   // who made the maps, names and PIN codes with which a reader's place is found (src/assets/js/place.js)
   const link = (address, text) => `<a href="${address}" rel="noopener">${text}</a>`;
   const odbl = link("https://opendatacommons.org/licenses/odbl/", "ODbL");
+  const godl = link("https://www.data.gov.in/Godl", "GODL-India");
+  const ours = `<a href="${base}/assets/geo/map/LICENSE.txt">/assets/geo/map/</a>`;
   const credits = `<ul>
-<li>${link("https://lgdirectory.gov.in/", "Local Government Directory")}, Government of India</li>
+<li>${link("https://lgdirectory.gov.in/", "Local Government Directory")}, Government of India (${godl})</li>
 <li>© ${link("https://www.openstreetmap.org/copyright", "OpenStreetMap contributors")} (${odbl})</li>
 <li>${link("https://www.geonames.org/", "GeoNames")} (${link("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0")})</li>
-<li>${link("https://www.indiapost.gov.in/", "India Post")}, Government of India</li>
-<li>${link("https://datameet.org/", "DataMeet")}</li>
+<li>${link("https://www.indiapost.gov.in/", "India Post")}, Government of India (${godl})</li>
+<li>${link("https://datameet.org/", "DataMeet")} (CC0)</li>
 <li>dr5hn, ${link("https://github.com/dr5hn/countries-states-cities-database", "Countries States Cities Database")} (${odbl})</li>
 </ul>`;
   // only when Google Analytics is switched on in config/site.json
@@ -56,6 +58,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <p>अपने ज़िले और राज्य की खबरों के लिए ऊपर 📍 दबाएं। फिर GPS से अपनी जगह ढूंढें, या अपने शहर, तहसील, ज़िले का नाम या पिन कोड लिखें। आपका फ़ोन जगह का नाम खुद ढूंढता है, हमारी अपनी साइट की नक्शा फ़ाइलों से। आपकी सही जगह किसी को नहीं भेजी जाती और कहीं सेव नहीं होती (<a href="${base}/privacy/">प्राइवेसी पॉलिसी</a>)।</p>
 <p>नक्शे, जगहों के नाम और पिन कोड हमने इनसे बनाए हैं (फ़ोन के लिए छोटा करके और जोड़कर)। इन सबका धन्यवाद:</p>
 ${credits}
+<p>हमारी नक्शा फ़ाइलें (${ours}) कोई भी इसी लाइसेंस (ODbL) के साथ इस्तेमाल कर सकता है।</p>
 <p>AI से गलती हो सकती है। ज़रूरी फ़ैसले से पहले मूल खबर ज़रूर पढ़ें। गलती दिखे तो ${mail} पर बताएं।</p>
 <h2>कौन चलाता है</h2>
 <p>${name ? `<b>${titleHi}:</b> ${name}। ` : ""}साइट पर छपने वाली हर खबर की ज़िम्मेदारी संपादक की है। खबरें कैसे चुनी और लिखी जाती हैं, यह हमारी <a href="${policy}">संपादकीय नीति</a> में है।</p>`,
@@ -73,6 +76,7 @@ ${credits}
 <p>For the news of your district and state, tap 📍 at the top. Then find your place with GPS, or type the name of your town, tehsil or district, or your PIN code. Your phone finds the name of the place by itself, with map files from our own site. Your exact position is not sent to anybody and is not stored (<a href="${base}/privacy/">Privacy Policy</a>).</p>
 <p>We made the maps, names of places and PIN codes from these sources (joined, and made smaller for phones). Thanks to all of them:</p>
 ${credits}
+<p>Anybody may use our own map files (${ours}) under the same licence (ODbL).</p>
 <p>AI can make mistakes. Please read the original story before any important decision. Found a mistake? Write to ${mail}.</p>
 <h2>Who runs it</h2>
 <p>${name ? `<b>${titleEn}:</b> ${name}. ` : ""}The editor is responsible for everything the site publishes. How stories are chosen and written: our <a href="${policy}">Editorial Policy</a>.</p>`,

@@ -258,7 +258,7 @@ writeJSON("data/index.json", index);
 const trends = (db.trends?.list || []).filter((t) => now - t.p < 12 * 3600e3 && t.g?.some((g) => SLUGS.has(g))).map(({ q, n, news }) => ({ q, t: display(q, news.map((x) => x.h)), n, news }));
 writeJSON("data/trends.json", trends);
 writeJSON("data/districts.json", districtsForBrowser()); // for the start of every page and for assets/js/place.js
-writeJSON("data/places.json", placesForBrowser(db.names)); // (15 times bigger: for pages that were opened before districts.json came)
+if (OLD_PAGES) writeJSON("data/places.json", placesForBrowser(db.names)); // (15 times bigger: only for pages opened before districts.json came)
 writeJSON("data/stocks.json", config("stocks.json")?.list || []); // names for the Stocks box
 log(`[build] ${lists.size} lists, ${(jsonBytes / 1e6).toFixed(1)} MB of data files`);
 

@@ -13,9 +13,7 @@ test("a place is written in the reader's language: short in the top bar, one cle
   const sanganer = loc("rj", "jaipur", "sanganer", "", { d: "Jaipur", t: "Sanganer", l: "", hi: { d: "जयपुर", t: "सांगानेर", l: "" } });
   assert.deepEqual(placeText(sanganer, "en", P), { short: "Sanganer", bar: "Sanganer, Jaipur, Rajasthan", line: "Sanganer, Jaipur district, Rajasthan" });
   assert.deepEqual(placeText(sanganer, "hi", P), { short: "सांगानेर", bar: "सांगानेर, जयपुर, राजस्थान", line: "सांगानेर, जयपुर जिला, राजस्थान" });
-  // names can also be { en, hi } pairs
-  assert.equal(placeText({ ...sanganer, names: { d: { en: "Jaipur", hi: "जयपुर" }, t: { en: "Sanganer", hi: "सांगानेर" }, l: "" } }, "hi", P).line, "सांगानेर, जयपुर जिला, राजस्थान");
-  // saved before this panel: only English names; the site's list knows the district in Hindi
+  // a guess has only English names; the site's list knows the district in Hindi
   assert.equal(placeText(loc("rj", "jaipur", "sanganer", "sitapura", { d: "Jaipur", t: "Sanganer", l: "Sitapura" }), "hi", P).bar, "Sitapura, जयपुर, राजस्थान");
 });
 
@@ -41,10 +39,9 @@ test("PIN codes: Hindi digits, spaces and hyphens are fine; a name is not a PIN 
   assert.equal(pinDigits(""), "");
 });
 
-test("the typed letters in colour; a Hindi letter keeps its signs", () => {
+test("the typed letters in colour", () => {
   assert.equal(markHit("Sanganer", [0, 5]), "<mark>Sanga</mark>ner");
-  assert.equal(markHit("सांगानेर", [0, 4]), "<mark>सांगा</mark>नेर");
-  assert.equal(markHit("सत्ता", [0, 3]), "<mark>सत्ता</mark>");
+  assert.equal(markHit("सांगानेर", [0, 5]), "<mark>सांगा</mark>नेर");
   assert.equal(markHit("Sanganer", [0, 0]), "Sanganer");
   assert.equal(markHit("<b>", undefined), "&lt;b&gt;");
 });

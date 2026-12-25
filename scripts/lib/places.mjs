@@ -93,7 +93,7 @@ export function repairPlaces(db) {
   return stories;
 }
 
-// What the browser needs to turn a GPS answer into the same slugs (written to /data/places.json)
+// The list with all Hindi names that the robot has learned (written to /data/places.json for pages from before)
 export function placesForBrowser(names = {}) {
   const iso = {};
   const st = {};

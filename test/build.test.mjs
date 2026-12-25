@@ -58,7 +58,7 @@ test("the website builds and has the key pages", () => {
   assert.match(home, /English headline/);
   assert.match(home, /href="\/thesimplestnews\/story\/aaa111\/"/, "links carry the GitHub Pages path");
   assert.match(home, /<link rel="canonical" href="https:\/\/omkrishna89.github.io\/thesimplestnews\/">/);
-  for (const p of ["politics/index.html", "politics/world/index.html", "politics/district/index.html", "story/aaa111/index.html", "place/up/barabanki/index.html", "privacy/index.html", "about/index.html", "contact/index.html", "terms/index.html", "disclaimer/index.html", "404.html", "robots.txt", "sitemap.xml", "news-sitemap.xml", "data/index.json", "data/places.json", "manifest.webmanifest"]) {
+  for (const p of ["politics/index.html", "politics/world/index.html", "politics/district/index.html", "story/aaa111/index.html", "place/up/barabanki/index.html", "privacy/index.html", "about/index.html", "contact/index.html", "terms/index.html", "disclaimer/index.html", "404.html", "robots.txt", "sitemap.xml", "news-sitemap.xml", "data/index.json", "data/districts.json", "manifest.webmanifest"]) {
     assert.ok(fs.existsSync(path.join(out, p)), `${p} exists`);
   }
   const storyPage = read("story/aaa111/index.html");
@@ -179,7 +179,8 @@ test("the website builds and has the key pages", () => {
   assert.match(app, /from "\.\/panel\.js\?v=[0-9a-f]{10}"/);
   const ui = /from "\.\/ui\.js\?v=[0-9a-f]{10}"/;
   assert.match(app, ui);
-  assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in both, so ui.js is loaded once");
-  if (fs.existsSync(path.join(out, "assets/js/place.js"))) assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"\)/);
+  assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in all of them, so ui.js is loaded once");
+  assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"\)/, "loaded only when it is needed");
+  assert.equal(ui.exec(read("assets/js/place.js"))[0], ui.exec(app)[0]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

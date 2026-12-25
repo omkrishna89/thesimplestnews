@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { ALIASES, COVERED, DISTRICTS, STATES, districtName, districtSlug, repairPlaces, stateCode } from "../scripts/lib/places.mjs";
-import { slug } from "../src/assets/js/ui.js";
+import { ALIASES, COVERED, DISTRICTS, STATES, districtName, districtSlug, districtsForBrowser, repairPlaces, stateCode } from "../scripts/lib/places.mjs";
+import { districtKey, slug } from "../src/assets/js/ui.js";
 
 test("state names and codes", () => {
   assert.equal(stateCode("IN-UP"), "up");
@@ -40,6 +40,11 @@ test("the list of districts: clean keys, and every other spelling leads to one o
       assert.ok(d === "" || DISTRICTS[s][d], `${s}/${k} -> ${d}`);
     }
   assert.ok(COVERED.every((s) => DISTRICTS[s]));
+  const P = districtsForBrowser();
+  for (const k of Object.keys(P.names)) assert.ok(DISTRICTS[k.split("/")[0]][k.split("/")[1]], `${k}: a big town of a district of today`);
+  for (const [s, list] of Object.entries(P.moved)) for (const [k, d] of Object.entries(list)) assert.ok(DISTRICTS[s][d] && DISTRICTS[s][k.split("/")[0]], `${s}/${k} -> ${d}`);
+  // the page finds the same keys for the reader's place ("" for a district that is not in this state)
+  for (const [s, name, d] of [["up", "Kanpur Nagar", "kanpur-nagar"], ["up", "Allahabad", "prayagraj"], ["dl", "South Delhi", "delhi"], ["hr", "Chandigarh", ""], ["up", "New Delhi", ""], ["up", undefined, ""]]) assert.equal(districtKey(P, s, name), d, name);
   const { feeds } = JSON.parse(fs.readFileSync(new URL("../config/sources.json", import.meta.url), "utf8"));
   assert.deepEqual(feeds.filter((f) => f.district && !DISTRICTS[f.state]?.[f.district]).map((f) => f.id), [], "the news feeds of districts use these keys too");
   assert.deepEqual([districtName("up", "maharajganj", "hi"), districtName("up", "raebareli", "en"), districtName("up", "x", "en")], ["महराजगंज", "Rae Bareli", ""]);

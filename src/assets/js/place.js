@@ -2,7 +2,7 @@
 // Loaded by app.js only when it is needed. No texts for readers in here and nothing of the page is touched.
 // The exact position never leaves the phone: it is looked up in the site's own small map files.
 // The data files are made by scripts/tools/geo.mjs.
-import { slug } from "./ui.js";
+import { districtKey, slug } from "./ui.js";
 
 // build.mjs writes the version of each data set in here, so that a phone never keeps old files
 const VERSION = { map: "", names: "", pin: "" };
@@ -33,12 +33,6 @@ function districtName(P, s, d, lang) {
 }
 // ["up/agra", …] (names has some big towns, too: "up/kanpur-nagar/kanpur")
 const allDistricts = (P) => Object.keys(P.names).filter((k) => k.split("/").length === 2);
-// any spelling of a district -> today's key, "" when this state has no such district
-function districtKey(P, s, d) {
-  const alias = P.alias[s] || {};
-  const k = alias["*"] || alias[d] || d;
-  return P.names[`${s}/${k}`] ? k : "";
-}
 
 // The reader's place as the page keeps it (localStorage "loc"): s, d, t, l = keys of state, district, tehsil, town;
 // names = the same in English, names.hi = in Hindi. tehsil, town = [English name, Hindi name] or null
@@ -50,15 +44,19 @@ function locOf(P, s, d = "", tehsil = null, town = null, by = "hand") {
 // A place from the lists: [English name, Hindi name, 1 tehsil + 2 town]. It is always shown as "the town", also when it is a tehsil
 const chosen = (P, s, d, place) => locOf(P, s, d, place[2] & 1 ? place : null, place);
 
-// Repairs a place that was saved before: another spelling of the district -> today's key, a district that is not in the state -> none
+// Repairs a place that was saved before: another spelling of the district -> today's key, a district that is not in the state
+// -> none. Its town and tehsil had only English names: they get their Hindi ones
 export async function fixLoc(loc) {
   if (loc?.c !== "in" || !loc.d) return loc;
   const P = await base();
   const key = districtKey(P, loc.s, loc.d);
   const d = P.moved[loc.s]?.[`${key}/${loc.t || loc.l}`] || key; // (Hansi was a tehsil of Hisar, now it is a district)
-  if (d === loc.d) return loc;
+  const list = (!loc.names?.hi && (loc.t || loc.l) && (await placeList(loc.s))[d]) || [];
+  const hindi = (k) => (k && list.find(([en]) => slug(en) === k)?.[1]) || "";
+  const [t, l] = [hindi(loc.t), hindi(loc.l)];
+  if (d === loc.d && !t && !l) return loc;
   const names = { ...loc.names, d: d && districtName(P, loc.s, d, "en") };
-  if (names.hi) names.hi = { ...names.hi, d: d && districtName(P, loc.s, d, "hi") };
+  names.hi = { t, l, ...names.hi, d: d && districtName(P, loc.s, d, "hi") };
   return { ...loc, d, names };
 }
 
@@ -161,6 +159,7 @@ function askPosition(onStep, signal) {
     };
     const allowed = () => {
       if (over || slow) return;
+      onStep("find");
       clearTimeout(stop);
       slow = setTimeout(() => onStep("slow"), SLOW);
       stop = setTimeout(() => end({ why: "nopos" }), GIVE_UP);
@@ -187,7 +186,8 @@ function askPosition(onStep, signal) {
   });
 }
 
-// The GPS button. onStep: "ask" the browser's question is open, "slow" still searching, "place" position found, asking the map.
+// The GPS button. onStep: "ask" the browser's question is open, "find" the reader has allowed it, "slow" still searching,
+// "place" position found, asking the map.
 // -> { ok: true, loc, near: [other districts it can be], acc } or { ok: false, why }:
 //    off       location is off on the phone, or not allowed for this browser or site
 //    dismissed the question was closed without an answer; asking again works
@@ -441,6 +441,8 @@ export async function byPin(pin, lang = "en") {
 }
 
 // ---------- lists, for choosing without typing ----------
+// The tehsils and towns of a state: { district: [[English name, Hindi name, 1 tehsil + 2 town], …] }
+const placeList = async (s) => (await get(`../geo/names/state-${s}.json`)) || {};
 // sorted by name; in Hindi the names that are only known in English come last
 const sorted = (list, lang) => {
   const c = new Intl.Collator(lang);
@@ -457,6 +459,6 @@ export async function districts(s, lang = "en") {
   return sorted(keys.map((d) => ({ d, name: districtName(P, s, d, lang), loc: locOf(P, s, d) })), lang);
 }
 export async function places(s, d, lang = "en") {
-  const [P, list] = await Promise.all([base(), get(`../geo/names/state-${s}.json`)]);
-  return sorted((list?.[d] || []).map((p) => ({ name: (lang === "hi" && p[1]) || p[0], loc: chosen(P, s, d, p) })), lang);
+  const [P, list] = await Promise.all([base(), placeList(s)]);
+  return sorted((list[d] || []).map((p) => ({ name: (lang === "hi" && p[1]) || p[0], loc: chosen(P, s, d, p) })), lang);
 }

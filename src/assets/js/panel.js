@@ -5,17 +5,15 @@ import { T, esc } from "./ui.js";
 const D = globalThis.document; // (the tests run without a browser)
 
 // ---------- how a place is written (the top bar needs this too) ----------
-// loc.names = { d, t, l } in English and names.hi = the same in Hindi (or each name is { hi, en }). Places saved before
-// have only the English names; the site's own list may know the Hindi ones.
-const say = (name, lang, hi) => (name && typeof name === "object" ? name[lang] || name.en || name.hi : (lang === "hi" && hi) || name) || "";
 const uniq = (list) => [...new Set(list.filter(Boolean))];
-
-// The names of a place in the reader's language, each only once. P = the site's list of states and Hindi names
+// The names of a place in the reader's language, each only once:
 //   short: "Sanganer" · bar: "Sanganer, Jaipur, Rajasthan" · line: "Sanganer, Jaipur district, Rajasthan"
+// loc.names = { d, t, l } in English and names.hi = the same in Hindi. A guess from the internet address has only English
+// names: P, the site's own list, knows the Hindi ones of the districts and the biggest towns.
 export function placeText(loc, lang, P) {
   const L = T[lang].place;
   const names = loc.names || {};
-  const name = (k, ...keys) => say(names[k], lang, names.hi?.[k] || P?.names?.[[loc.s, loc.d, ...keys].join("/")]);
+  const name = (k, ...keys) => (lang === "hi" && (names.hi?.[k] || P?.names?.[[loc.s, loc.d, ...keys].join("/")])) || names[k] || "";
   const state = P?.states?.[loc.s]?.[lang] || "";
   const district = loc.d ? name("d") : "";
   // (a town with the name of its district: the district's name is known in both languages)
@@ -32,12 +30,8 @@ export function pinDigits(text) {
   return /^\d+$/.test(t) ? t : "";
 }
 
-// The typed letters in colour. A Hindi letter keeps its signs: typing "सांग" colours the whole "सांगा" of सांगानेर
-export function markHit(name, [from, to] = [0, 0]) {
-  if (!(to > from)) return esc(name);
-  while (/[\p{M}\u200c\u200d]/u.test(name[to] || "") || (name[to - 1] === "्" && name[to])) to++;
-  return `${esc(name.slice(0, from))}<mark>${esc(name.slice(from, to))}</mark>${esc(name.slice(to))}`;
-}
+// A name with the typed letters in colour
+export const markHit = (name, [from, to] = [0, 0]) => (to > from ? `${esc(name.slice(0, from))}<mark>${esc(name.slice(from, to))}</mark>${esc(name.slice(to))}` : esc(name));
 
 // A whole state as the reader's place
 export const wholeState = (s) => ({ c: "in", s, d: "", t: "", l: "", approx: false, by: "hand", names: { d: "", t: "", l: "" }, at: Date.now() });

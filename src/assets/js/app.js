@@ -1,5 +1,5 @@
 // The Simplest News — everything that happens in the browser. Small and without frameworks, so it stays fast.
-import { T, TABS, PLACE_TABS, ago, esc, istDay, itemHTML, slug, stockFile, storyHTML, thumb } from "./ui.js";
+import { T, TABS, PLACE_TABS, ago, districtKey, esc, istDay, itemHTML, slug, stockFile, storyHTML, thumb } from "./ui.js";
 import { foldText, gdeltItems, gdeltQuery, gdeltUrl, googleNewsUrl, parseQuery, rank } from "./search.js";
 import { placePanel, placeText } from "./panel.js";
 
@@ -24,7 +24,7 @@ const getJSON = (p) => {
   return jsonCache.get(p);
 };
 const index = () => getJSON("/data/index.json");
-const placesData = () => getJSON("/data/places.json");
+const placesData = () => getJSON("/data/districts.json");
 const icons = {};
 $$(".gnav .chip").forEach((a) => {
   const m = /\/([a-z-]+)\/$/.exec(a.getAttribute("href") || "");
@@ -93,23 +93,12 @@ refreshTimes();
 const PLACE_V = 2; // the version of a saved place: one from before is repaired once
 const DAY = 86400e3;
 let own = store.get("loc", null);
+if (own?.approx) store.set("loc", (own = null)); // (before, a guess was kept there for ever: now it is asked for again)
 let guess = store.get("locGuess", null);
-if (own?.approx) {
-  // (before, a guess was saved like the reader's own place)
-  store.set("locGuess", (guess ||= own));
-  store.set("loc", (own = null));
-}
 const guessDays = () => (Date.now() - (guess?.at || 0)) / DAY;
 let loc = own || (guessDays() < 7 ? guess : null);
 const placeKey = (l) => [l?.c, l?.s, l?.d, l?.t, l?.l].join("/");
 
-async function canon(s, name) {
-  const P = await placesData();
-  const a = P?.alias?.[s] || {};
-  if (a["*"]) return a["*"];
-  const k = slug(name);
-  return a[k] || k;
-}
 const clean = (n = "") => String(n).replace(/\b(district|tehsil|block|taluk|taluka|subdivision)\b/gi, "").replace(/\s+/g, " ").trim();
 
 // BigDataCloud's answer for an internet address -> a place like the ones of place.js
@@ -127,7 +116,7 @@ async function fromBDC(d) {
   return {
     c: "in",
     s,
-    d: dist ? await canon(s, dist.name) : "",
+    d: districtKey(P, s, dist?.name) || districtKey(P, s, town), // (its answer for Kolkata names no district)
     t: teh ? slug(teh.name) : "",
     l: town ? slug(town) : "",
     approx: true,
@@ -190,8 +179,9 @@ const panel = placePanel({
   save: setPlace,
   news(l) {
     const tab = l.d ? "district" : "state";
-    if (!view?.tab) location.href = `${base}/all/${tab}/`;
-    else if (list.tab !== tab) setTab(tab);
+    if (!view?.tab) return (location.href = `${base}/all/${tab}/`);
+    runSearch(""); // (a search ends: all news from there)
+    if (list.tab !== tab) setTab(tab);
   },
 });
 D.addEventListener("click", (e) => {

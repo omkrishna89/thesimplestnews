@@ -188,7 +188,7 @@ All settings are plain files in `config/`. Edit them on GitHub (pencil icon) and
 | `config/words-en.json`, `config/words-hi.json` | Newspaper words and the everyday words the site writes instead (nabbed → caught, सर्वोच्च न्यायालय → सुप्रीम कोर्ट), one pair a line, used from top to bottom |
 | `config/stocks.json` | Companies the Stocks box suggests (Hindi and English names, and the words that find their news) |
 | `config/sources.json` | All news feeds. `level`: country, world, state or district |
-| `config/places.json` | States, and other spellings of district names (e.g. Allahabad = Prayagraj) |
+| `config/places.json` | States, all districts (Hindi and English names) and their other spellings (e.g. Allahabad = Prayagraj) |
 | `config/countries.json` | Hindi names of countries, for the "Where?" answer of news from outside India |
 | `config/corrections.json` | Wrong stories: removed, or with a correction note (see below) |
 
@@ -207,6 +207,37 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
 
 Both also work for stories that are more than 7 days old (their address looks like `https://thesimplestnews.com/old/?s=96665c1da439`).
 An older story that was removed is gone for good: taking the line out again does not bring it back.
+
+### Where the reader is
+A tap on 📍 in the top bar opens the panel **Your place**. There are three ways, and none of them sends a position anywhere:
+- **GPS:** the browser asks once for permission. The phone then looks up its position itself, in small map files of our own site
+  (`src/assets/geo/map/`: one file for each square of about 100 km, about 7 KB; a phone loads only the square it is in, near its
+  edge also the next one). They know today's districts and about 6,000 tehsils. When the position is rough or near a border,
+  the neighbouring districts are offered too ("Or here?").
+- **Typing:** a few letters of a town, tehsil, district or state in Hindi or English, also misspelled or an old name
+  (Allahabad → Prayagraj), or a PIN code. The lists know 9,500 tehsils and towns and 19,572 PIN codes
+  (`names/`: one file for each first letter, `pin/`: one for each first digit, 2–18 KB).
+- **Lists to tap:** state → district → town.
+
+Until the reader has set a place, their town is guessed from their internet address (BigDataCloud; no position is sent) and shown
+as a question ("Jaipur?"). Only the names of state, district and town are kept, on the reader's own phone.
+
+**One list of districts:** `config/places.json` → `districts` holds all districts of today. Its short names (`gautam-buddh-nagar`)
+are used for the news, the page addresses and the reader's place, so never change one; the Hindi and English names beside it can be
+changed. `districtAlias` holds other spellings and old names. A district shows up under two names? Add a line there: the stories
+already saved are put right by themselves, and the old page address leads to the new page.
+
+**When a new district comes, or once or twice a year:**
+1. Add it to `districts` in `config/places.json` (and, under `moved`, the tehsils it got from an old district).
+2. Download the free lists and maps named at the top of `scripts/tools/geo.mjs` (about 500 MB, no account; not into this repository).
+3. `node scripts/tools/geo.mjs <folder with the downloads>` (Node.js 22.15 or newer, about 6 GB of memory, 2 minutes).
+   It stops and names the districts it does not know yet.
+4. `npm test`, then commit `src/assets/geo/`.
+
+A wrong or missing name of a town: `scripts/tools/geo/by-hand.json`, then steps 2 to 4.
+
+The sources must be named (page "About us" and `src/assets/geo/*/LICENSE.txt`); our files made from them are under the ODbL too.
+The borders are only good for finding a district's name: never draw them as a map.
 
 ---
 
@@ -271,6 +302,9 @@ node scripts/check-feeds.mjs        # check every news feed
 | `worker/rewrite.js` | The free Cloudflare Worker that writes other websites' headlines and stories in simple words (Step 10) |
 | `src/assets/js/app.js` | Everything in the browser: answers, pop-up, hold on phones, sort, days, tabs, language, light/dark |
 | `src/assets/js/panel.js` | The panel "Your place" (GPS, typing, PIN code, lists to tap) |
+| `src/assets/js/place.js` | Finds the reader's place: GPS position, typed names, PIN codes, lists to tap |
+| `src/assets/geo/` | The data for it: map squares, names, PIN codes |
+| `scripts/tools/geo.mjs` | Makes `src/assets/geo/` from free lists and maps (once or twice a year) |
 | `src/assets/js/ui.js` | Shared by the build and the browser: labels in both languages and the HTML of a story |
 | `src/assets/js/old.js` | Reads the older days in the browser (lists, search, stocks, one story); `old-page.js` shows an older story from its link (`404.html`) |
 | `src/assets/css/style.css` | The look (dark and light) |

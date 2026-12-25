@@ -173,19 +173,19 @@ test("place: every way in which the GPS button can fail", async () => {
     assert.deepEqual(await why({ desktop: true }, (b) => b.fails(1)), ["dismissed", "ask"]);
     assert.deepEqual(await why({ desktop: true }, (b) => (b.say("denied"), b.fails(1))), ["off", "ask"]);
     // allowed, but the phone finds nothing
-    for (const code of [2, 3]) assert.deepEqual(await why({ state: "granted" }, (b) => b.fails(code)), ["nopos"]);
-    assert.deepEqual(await why({ state: "granted" }, () => mock.timers.tick(40000)), ["nopos", "slow"]);
+    for (const code of [2, 3]) assert.deepEqual(await why({ state: "granted" }, (b) => b.fails(code)), ["nopos", "find"]);
+    assert.deepEqual(await why({ state: "granted" }, () => mock.timers.tick(40000)), ["nopos", "find", "slow"]);
     // the question stays open for a minute, then the reader allows it: it still works, and our clock starts only then
     const late = await tap({}, async (b, steps) => {
       mock.timers.tick(60000);
       b.say("granted");
       mock.timers.tick(9000);
-      assert.deepEqual(steps, ["ask"]);
+      assert.deepEqual(steps, ["ask", "find"]);
       mock.timers.tick(1000);
-      assert.deepEqual(steps, ["ask", "slow"]);
+      assert.deepEqual(steps, ["ask", "find", "slow"]);
       b.at(26.8136, 75.7977);
     });
-    assert.deepEqual([late.ok, late.loc.d, late.steps], [true, "jaipur", ["ask", "slow", "place"]]);
+    assert.deepEqual([late.ok, late.loc.d, late.steps], [true, "jaipur", ["ask", "find", "slow", "place"]]);
     // nothing comes back at all, for example inside another app
     assert.deepEqual(await why({}, () => mock.timers.tick(120000)), ["noanswer", "ask"]);
     // no location in this browser, or a page without https
@@ -273,11 +273,16 @@ test("place: lists for choosing by tapping", async () => {
 
 test("place: a place saved earlier is put right, and stays as it is when nothing is wrong", async () => {
   const saved = (s, d, more = {}) => ({ c: "in", s, d, t: "", l: "", approx: false, names: { d: "Old", t: "", l: "" }, at: 5, ...more });
-  assert.deepEqual(await fixLoc(saved("up", "gautam-buddha-nagar", { l: "noida" })), saved("up", "gautam-buddh-nagar", { l: "noida", names: { d: "Gautam Buddha Nagar", t: "", l: "" } }));
-  assert.deepEqual(await fixLoc(saved("dl", "south-delhi")), saved("dl", "delhi", { names: { d: "Delhi", t: "", l: "" } }));
+  const hi = (d = "", t = "", l = "") => ({ hi: { d, t, l } });
+  assert.deepEqual(await fixLoc(saved("up", "gautam-buddha-nagar")), saved("up", "gautam-buddh-nagar", { names: { d: "Gautam Buddha Nagar", t: "", l: "", ...hi("गौतम बुद्ध नगर") } }));
+  assert.deepEqual(await fixLoc(saved("dl", "south-delhi")), saved("dl", "delhi", { names: { d: "Delhi", t: "", l: "", ...hi("दिल्ली") } }));
+  // before, the Hindi names were not saved: they come from the lists (a village is not in them)
+  const old = (t, l) => saved("rj", "jaipur", { t: slug(t), l: slug(l), names: { d: "Jaipur", t, l } });
+  assert.deepEqual((await fixLoc(old("Chaksu", "Sanganer"))).names, { d: "Jaipur", t: "Chaksu", l: "Sanganer", ...hi("जयपुर", "चाकसू", "सांगानेर") });
+  assert.deepEqual((await fixLoc(old("Chaksu", "Some Village"))).names, { d: "Jaipur", t: "Chaksu", l: "Some Village", ...hi("जयपुर", "चाकसू") });
   assert.deepEqual((await fixLoc(saved("hr", "hisar", { t: "hansi" }))).d, "hansi", "a new district");
   assert.deepEqual(await fixLoc(saved("hr", "chandigarh", { names: { d: "Chandigarh", t: "", l: "", hi: { d: "चंडीगढ़", t: "", l: "" } } })), saved("hr", "", { names: { d: "", t: "", l: "", hi: { d: "", t: "", l: "" } } }), "no such district there: only the state");
-  for (const ok of [saved("rj", "jaipur"), saved("rj", ""), { c: "world" }, null, undefined]) assert.equal(await fixLoc(ok), ok);
+  for (const ok of [saved("rj", "jaipur"), saved("rj", ""), old("", "Some Village"), (await suggest("sanganer"))[0].loc, { c: "world" }, null, undefined]) assert.equal(await fixLoc(ok), ok);
 });
 
 // ---------- the build ----------

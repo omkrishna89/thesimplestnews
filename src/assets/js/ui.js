@@ -144,7 +144,6 @@ export const T = {
     close: "बंद करें",
     loading: "लोड हो रहा है…",
     groups: "खबरों के समूह",
-    placeNews: (p) => `${p} की खबरें`,
     menu: "मेन्यू",
     photo: "फ़ोटो",
     adLabel: "विज्ञापन",
@@ -277,7 +276,6 @@ export const T = {
     close: "Close",
     loading: "Loading…",
     groups: "News groups",
-    placeNews: (p) => `${p} news`,
     menu: "Menu",
     photo: "Photo",
     adLabel: "Advertisement",
@@ -294,6 +292,13 @@ export function slug(s = "") {
     .replace(/\b(district|distt|dist|tehsil|tahsil|taluka|taluk|subdivision|sub-division|block|division|city|nagar nigam|municipal corporation)\b/g, " ")
     .replace(/[^a-z0-9\u0900-\u097f]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+// Any spelling of a district -> its key in the site's list (P = /data/districts.json); "" when the state has no such district
+export function districtKey(P, s, name) {
+  const alias = P.alias[s] || {};
+  const k = alias["*"] ?? alias[slug(name)] ?? slug(name);
+  return P.names[`${s}/${k}`] ? k : "";
 }
 
 // The file with the news about one company: "M&M" -> "m-m" (build and browser must agree)
