@@ -10,7 +10,7 @@ import { test } from "node:test";
 test("the website builds and has the key pages", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-"));
   const now = Date.now();
-  // 9 answers; the 5th is "where" (Gemini's own short answer: the website completes it)
+  // a story from before the points: 9 answers; the 5th is "where" (Gemini's own short answer: the website completes it)
   const nine = (p, where) => Array.from({ length: 9 }, (_, i) => (i === 4 && where ? where : `${p} ${i}`));
   const story = (id, extra) => ({ id, u: `https://news.example/${id}`, src: "f", pub: { en: "Amar Ujala", hi: "अमर उजाला" }, l: "hi", t: `Title ${id}`, img: "", p: now - 3600e3, f: now, lv: "district", st: "up", d: "barabanki", pr: 4, s: "new", tr: 0, loc: { c: "in", s: "up", d: "barabanki" }, sc: "district", ...extra });
   const db = {
@@ -34,6 +34,15 @@ test("the website builds and has the key pages", () => {
       story("iii999", { s: "ok", a: { hi: { h: "हटाई गई खबर", q: nine("x") }, en: { h: "Removed story", q: nine("x") }, g: ["politics"], imp: 9, scope: "country", place: {}, at: now - 60e3 }, sc: "country" }), // removed by the editor
       story("fff666", { s: "skip", a: { hi: { h: "क्रिकेट", q: nine("x") }, en: { h: "Cricket match", q: nine("x") }, g: [], imp: 5, scope: "country", place: {}, at: now - 60e3 } }),
       story("ggg777"),
+      // the new format: 3-4 points, and answers to 15 questions
+      story("jjj000", {
+        s: "ok", p: now - 90 * 60e3, st: "", d: "", sc: "world", loc: { c: "world" },
+        a: {
+          hi: { h: "नई पार्टी बनी", p: [["क्या हुआ", "पेरिस में **नई पार्टी (NP)** बनी।"], ["आगे क्या", "मार्च में **पहला चुनाव** होगा।"]], q: [...nine("जवाब", "पेरिस"), "40 लोग", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं"] },
+          en: { h: "New party starts", p: [["What happened", "A **New Party (NP)** started in Paris."], ["What's next", "Its **first election** is in March."]], q: [...nine("answer", "Paris"), "40 people", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned"] },
+          g: ["politics"], imp: 7, scope: "world", place: { country: "France", local: "Paris", local_hi: "पेरिस", country_hi: "फ़्रांस" }, at: now - 30 * 60e3,
+        },
+      }),
       story("hhh888", { t: "UPI से 2 लाख की ठगी", sg: ["scams", "money"] }), // scam news: only in Scams & Fraud
     ],
   };
@@ -43,13 +52,13 @@ test("the website builds and has the key pages", () => {
   const indexNowOut = path.join(tmp, "indexnow.json");
   const corrections = path.join(tmp, "corrections.json");
   fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "https://thesimplestnews.com/story/iii999/", remove: true }, { story: "aaa111", note_en: "The district was wrong.", note_hi: "ज़िला गलत था।", date: "17 Nov 2026" }] }));
-  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, PATH_PREFIX: "/thesimplestnews", SITE_URL: "https://omkrishna89.github.io", INDEXNOW_OUT: indexNowOut, CORRECTIONS_FILE: corrections }, stdio: "pipe" });
+  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), PATH_PREFIX: "/thesimplestnews", SITE_URL: "https://omkrishna89.github.io", INDEXNOW_OUT: indexNowOut, CORRECTIONS_FILE: corrections }, stdio: "pipe" });
   const read = (p) => fs.readFileSync(path.join(out, p), "utf8");
   const home = read("index.html");
   assert.match(home, /English headline/);
   assert.match(home, /href="\/thesimplestnews\/story\/aaa111\/"/, "links carry the GitHub Pages path");
   assert.match(home, /<link rel="canonical" href="https:\/\/omkrishna89.github.io\/thesimplestnews\/">/);
-  for (const p of ["politics/index.html", "politics/world/index.html", "politics/district/index.html", "story/aaa111/index.html", "place/up/barabanki/index.html", "privacy/index.html", "about/index.html", "contact/index.html", "terms/index.html", "disclaimer/index.html", "404.html", "robots.txt", "sitemap.xml", "news-sitemap.xml", "data/index.json", "data/places.json", "manifest.webmanifest"]) {
+  for (const p of ["politics/index.html", "politics/world/index.html", "politics/district/index.html", "story/aaa111/index.html", "place/up/barabanki/index.html", "privacy/index.html", "about/index.html", "contact/index.html", "terms/index.html", "disclaimer/index.html", "404.html", "robots.txt", "sitemap.xml", "news-sitemap.xml", "data/index.json", "data/districts.json", "manifest.webmanifest"]) {
     assert.ok(fs.existsSync(path.join(out, p)), `${p} exists`);
   }
   const storyPage = read("story/aaa111/index.html");
@@ -58,6 +67,18 @@ test("the website builds and has the key pages", () => {
   // "Where?" is the complete location, in both languages (the district's Hindi name was learned from an earlier story)
   assert.match(storyPage, /<dd>Zaidpur \(district Barabanki\), Uttar Pradesh, India<\/dd>/);
   assert.match(storyPage, /<dd>जैदपुर \(ज़िला बाराबंकी\), उत्तर प्रदेश, भारत<\/dd>/);
+  assert.equal((storyPage.match(/<dt>/g) || []).length, 18, "9 questions in each language");
+  // the new format on the story's page: the points and all 15 questions, in both languages
+  const newPage = read("story/jjj000/index.html");
+  assert.match(newPage, /<div class="st__ans l-en" lang="en"><ul class="pts"><li><b class="pts__t">What happened:<\/b> A <b>New Party \(NP\)<\/b> started in Paris\.<\/li>/);
+  assert.match(newPage, /<div class="st__ans l-hi" lang="hi"><ul class="pts"><li><b class="pts__t">क्या हुआ:<\/b> पेरिस में <b>नई पार्टी \(NP\)<\/b> बनी।<\/li>/);
+  assert.equal((newPage.match(/<dt>/g) || []).length, 30, "15 questions in each language");
+  assert.match(newPage, /<dt>How many\?<\/dt><dd>40 people<\/dd>/);
+  assert.equal((newPage.match(/<dd>Not mentioned<\/dd>/g) || []).length, 5);
+  assert.match(newPage, /<dd>Paris, France<\/dd>/);
+  assert.match(newPage, /"description":"A New Party \(NP\) started in Paris\."/, "search engines get the first point…");
+  assert.match(newPage, /<meta name="description" content="पेरिस में नई पार्टी \(NP\) बनी। A New Party \(NP\) started in Paris\.">/);
+  assert.doesNotMatch(newPage, /\*\*/, "…without the marks for bold");
   assert.match(read("politics/district/index.html"), /noindex/, "personal tabs are not for Google");
   // only the site's 15 groups: no pages, buttons or sitemap entries for the others, and no Local button
   for (const p of ["cricket/index.html", "movies/index.html", "local/index.html", "story/fff666/index.html", "politics/local/index.html", "all/tehsil/index.html"]) assert.ok(!fs.existsSync(path.join(out, p)), `${p} is gone`);
@@ -79,18 +100,30 @@ test("the website builds and has the key pages", () => {
   // the Stocks box: one file per company, found from any group
   assert.deepEqual(JSON.parse(read("data/hi/stock/reliance.json")).map((s) => s.i), ["ddd444"]);
   assert.deepEqual(JSON.parse(read("data/hi/stock/tcs.json")).map((s) => s.i), ["ddd444"]);
+  // the lists carry what a list shows; a story's points and answers are on its own page (k = it has one)
+  const oldPages = Date.now() < Date.parse("2027-01-03T00:00:00+05:30"); // (until then for pages opened before the points came)
+  for (const l of ["hi", "en"]) {
+    for (const f of [`${l}/world/all`, `${l}/in/politics`, `${l}/d/up/barabanki`, `${l}/search`]) {
+      for (const s of JSON.parse(read(`data/${f}/${day}.json`))) {
+        assert.ok(!("b" in s), `no points in ${f}`);
+        assert.equal(s.q?.length, oldPages && s.k && !f.endsWith("/search") ? 9 : undefined, `no answers in ${f}`);
+        assert.equal(s.k, ["aaa111", "jjj000"].includes(s.i) ? 1 : undefined, `${s.i} in ${f}`);
+      }
+    }
+  }
   assert.equal(idx.stocks.hi.RELIANCE, 1);
   assert.equal(idx.stocks.en.RELIANCE, undefined, "a Hindi story without its summary yet is not in the English files");
-  assert.ok(idx.span >= 1, "how many days of news the site has");
+  assert.ok(idx.days.search.length >= 1 && Array.isArray(idx.old), "the days of news the site has");
   // search: every story of the day in a small form; a written story carries "k" and the other language's words
   assert.ok(idx.days.search.includes(day));
   const sHi = JSON.parse(read(`data/hi/search/${day}.json`));
-  assert.deepEqual(sHi.map((s) => s.i).sort(), ["aaa111", "bbb222", "ccc333", "ddd444", "hhh888"]);
+  assert.deepEqual(sHi.map((s) => s.i).sort(), ["aaa111", "bbb222", "ccc333", "ddd444", "hhh888", "jjj000"]);
+  assert.match(sHi.find((s) => s.i === "jjj000").s, /New Party \(NP\).*first election/, "the names in bold are found too, in both languages");
   const written = sHi.find((s) => s.i === "aaa111");
   assert.equal(written.k, 1);
   assert.equal(written.q, undefined, "no answers in the search file (they load when a result is opened)");
   assert.match(written.s, /English headline/, "an English search also finds the Hindi version");
-  assert.deepEqual(JSON.parse(read(`data/en/search/${day}.json`)).map((s) => s.i), ["aaa111"], "English: only stories that have English");
+  assert.deepEqual(JSON.parse(read(`data/en/search/${day}.json`)).map((s) => s.i), ["aaa111", "jjj000"], "English: only stories that have English");
   assert.ok(idx.days["s-up/stock-market"], "a headline with सेंसेक्स puts the story into Stock Market before the AI has written it");
   assert.deepEqual(JSON.parse(read(`data/hi/s-up/stock-market/${day}.json`)).map((s) => s.i).sort(), ["ccc333", "ddd444"], "by clear words (ccc333) or Gemini's sorting (ddd444)");
   assert.ok(JSON.parse(read("data/stocks.json")).some((s) => s.s === "RELIANCE"), "names for the Stocks box");
@@ -99,7 +132,7 @@ test("the website builds and has the key pages", () => {
   assert.equal(read(`${site.indexNow.key}.txt`), site.indexNow.key);
   const indexNow = JSON.parse(fs.readFileSync(indexNowOut, "utf8"));
   assert.equal(indexNow.host, "omkrishna89.github.io");
-  assert.deepEqual(indexNow.urlList, ["https://omkrishna89.github.io/thesimplestnews/story/aaa111/"]);
+  assert.deepEqual(indexNow.urlList, ["https://omkrishna89.github.io/thesimplestnews/story/aaa111/", "https://omkrishna89.github.io/thesimplestnews/story/jjj000/"]);
   assert.equal(indexNow.keyLocation, `https://omkrishna89.github.io/thesimplestnews/${site.indexNow.key}.txt`);
   if (!site.analytics?.ga4) assert.doesNotMatch(home, /googletagmanager/, "no Google Analytics without a Measurement ID");
   if (site.adsense?.client) {
@@ -126,7 +159,7 @@ test("the website builds and has the key pages", () => {
   assert.deepEqual(JSON.parse(read(`data/hi/s-up/scams/${day}.json`)).map((s) => s.i), ["hhh888"], "scam news is in Scams & Fraud…");
   assert.ok(!fs.existsSync(path.join(out, `data/hi/s-up/money/${day}.json`)), "…and only there");
   for (const p of ["jobs/index.html", "gold-silver/index.html", "auto/index.html", "health/index.html", "education/index.html"]) assert.ok(!fs.existsSync(path.join(out, p)), `${p} is gone`);
-  assert.deepEqual(JSON.parse(read(`data/hi/world/all/${day}.json`)).map((s) => s.i), ["aaa111"], "World holds India's news too");
+  assert.deepEqual(JSON.parse(read(`data/hi/world/all/${day}.json`)).map((s) => s.i), ["aaa111", "jjj000"], "World holds India's news too");
   // Home, the groups and story pages have nothing but the (empty) ad spot on the right
   for (const page of ["index.html", "all/world/index.html", "business/index.html", "story/aaa111/index.html"]) {
     const html = read(page);
@@ -140,8 +173,14 @@ test("the website builds and has the key pages", () => {
   assert.doesNotMatch(home, /Hardik Pandya|Not sorted yet/, "only topics Gemini sorted into the site's groups");
   assert.doesNotMatch(read("business/index.html"), /data-trends/, "only on Home");
   assert.deepEqual(JSON.parse(read("data/trends.json")).map((t) => t.q), ["cockroach janta party"]);
-  // app.js loads ui.js and search.js with their versions, so a phone never mixes new and old files
-  assert.match(read("assets/js/app.js"), /from "\.\/ui\.js\?v=[0-9a-f]{10}"/);
-  assert.match(read("assets/js/app.js"), /from "\.\/search\.js\?v=[0-9a-f]{10}"/);
+  // app.js loads its other files with their versions, so a phone never mixes new and old files
+  const app = read("assets/js/app.js");
+  assert.match(app, /from "\.\/search\.js\?v=[0-9a-f]{10}"/);
+  assert.match(app, /from "\.\/panel\.js\?v=[0-9a-f]{10}"/);
+  const ui = /from "\.\/ui\.js\?v=[0-9a-f]{10}"/;
+  assert.match(app, ui);
+  assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in all of them, so ui.js is loaded once");
+  assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"/, "loaded only when it is needed");
+  assert.equal(ui.exec(read("assets/js/place.js"))[0], ui.exec(app)[0]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

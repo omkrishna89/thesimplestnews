@@ -9,11 +9,12 @@ const CF = site.rewrite || {};
 const URL = process.env.REWRITE_URL || CF.url; // (another address for testing)
 export const workerReady = () => !!(URL && process.env.GEMINI_API_KEY);
 export const sign = (key, ts) => crypto.createHmac("sha256", key).update(`ai|${ts}`).digest("hex");
-// The model that writes stories (only this one: its Hindi is the best of Cloudflare's models)
-export const CF_WRITER = CF.writer || "@cf/mistralai/mistral-small-3.1-24b-instruct";
+// The model that writes stories (only this one: the simplest and most natural Hindi of Cloudflare's models, for about a
+// third of what the others use of the free allowance)
+export const CF_WRITER = CF.writer || "@cf/google/gemma-4-26b-a4b-it";
 
 // models: ask only these of Cloudflare's models. Returns { text, model, usage } (usage = the tokens, when Cloudflare says)
-export async function workerAI(prompt, max = 3000, { timeoutMs = 75000, models } = {}) {
+export async function workerAI(prompt, max = 3000, { timeoutMs = 100000, models } = {}) {
   const ts = Date.now();
   const r = await fetch(URL, {
     method: "POST",
@@ -33,6 +34,8 @@ export async function workerAI(prompt, max = 3000, { timeoutMs = 75000, models }
 // Neurons per million tokens, from Cloudflare's price list: [what is sent, the answer]
 const NEURONS = {
   "@cf/mistralai/mistral-small-3.1-24b-instruct": [31876, 50488],
+  "@cf/google/gemma-4-26b-a4b-it": [9091, 27273],
+  "@cf/aisingapore/gemma-sea-lion-v4-27b-it": [31909, 50455],
   "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273],
   "@cf/meta/llama-3.1-8b-instruct-fast": [4119, 34868],
   "@cf/google/gemma-3-12b-it": [31371, 50560],

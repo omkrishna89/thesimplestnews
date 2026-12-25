@@ -2,19 +2,21 @@
 //  1. reads all due news feeds and keeps the new stories (last 48 hours), and "Trending now" (Google Trends India)
 //  2. Google Gemini sorts the new headlines and trending topics into the site's groups (others are left out)
 //  3. reads the full article of the most important new stories (only where robots.txt allows), and Gemini
-//     writes the shortest headline + 9 answers in Hindi and English — within this run's share of the free limit
+//     writes them in 3-4 short points + the shortest headline + short answers to 15 questions, in Hindi and
+//     English — within this run's share of the free limit
 //     (when Gemini can't — still busy after waiting, or its free limit for today used up — Cloudflare's free AI
 //     writes, within the robot's part of its free daily allowance)
 //  4. updates gold/silver rates
-//  5. forgets stories older than 7 days (written or not, so the search finds a whole week), and saves
-//     everything in .data/db.json.gz
+//  5. forgets the days before the 7 newest (written or not, so the search finds a whole week) when they are saved
+//     among the older days (scripts/old.mjs), and saves everything in .data/db.json.gz
 // Options: --no-fetch (skip feeds), --no-ai (skip Gemini), MOCK_AI=1 (fake answers, for testing the site only)
 import { inHindi, isNotSaid } from "./lib/answers.mjs";
 import { readArticle, allowedByRobots } from "./lib/article.mjs";
 import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
-import { NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, readSort, readWrite, requestShapes, sortHeadlines, sortPrompt, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
+import { NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, readSort, readWrite, requestShapes, setDeadline, sortHeadlines, sortPrompt, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
 import { googleDay, learnLimit, msToReset, runBudget } from "./lib/pace.mjs";
+import { forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
@@ -27,12 +29,12 @@ const args = new Set(process.argv.slice(2));
 const site = config("site.json");
 const FEEDS = config("sources.json").feeds;
 const STATE_NAMES = config("places.json").states;
-const KEEP_MS = (site.keepDays || 7) * 86400e3;
 const NEW_MS = 48 * 3600e3; // stories older than this are not added
 const AI_MAX_AGE = AI_HOURS * 3600e3; // older stories are not sent to Gemini any more (they show without a summary)
 const MOCK = process.env.MOCK_AI === "1";
 const started = Date.now();
 const RUN_BUDGET_MS = Number(process.env.RUN_BUDGET_MS || 18 * 60e3);
+setDeadline(started + RUN_BUDGET_MS + 3 * 60e3); // (the step on GitHub may take 24 minutes; the database is saved at the very end)
 
 const db = loadDB();
 const now = Date.now();
@@ -220,12 +222,18 @@ function scopeOf(story, loc) {
 }
 
 // ---------- 2 + 3. read articles and let Gemini write ----------
-const istTime = (t) => new Intl.DateTimeFormat("en-IN", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" }).format(new Date(t));
+// "Thursday 24 December 2026, 3:51 pm": with the weekday, so the AI can tell the date of "on Tuesday"
+const istTime = (t) => {
+  const f = (o) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, ...o }).format(new Date(t));
+  return `${f({ weekday: "long" })} ${f({ day: "numeric", month: "long", year: "numeric" })}, ${f({ hour: "numeric", minute: "2-digit", hour12: true })}`;
+};
 
 // The biggest stories first, then a fair share for every group, state and district (scripts/lib/pick.mjs).
 // Only stories Gemini has sorted into one of the site's groups are written.
-function candidates(perRun) {
-  const waiting = db.stories.filter((s) => s.s === "new" && s.tr < 3 && now - s.p < AI_MAX_AGE && s.sg?.length);
+// (forCf: Cloudflare's AI writes: without the ones it could not write before, these wait for Gemini)
+const CF_FAILS = 2;
+function candidates(perRun, forCf = false) {
+  const waiting = db.stories.filter((s) => s.s === "new" && s.tr < 3 && now - s.p < AI_MAX_AGE && s.sg?.length && !(forCf && s.cfx >= CF_FAILS));
   return pickForAI(waiting, {
     now,
     perRun: Math.min(perRun, Number(process.env.GEMINI_PER_RUN || site.gemini.perRun)),
@@ -235,11 +243,19 @@ function candidates(perRun) {
 }
 
 function mockAnswer(s) {
+  const some = { what: clip(s.x || s.t, 120), where: s.d, when: istTime(s.p) };
   const mk = (lang) => ({
     h: clip(s.t, 70),
-    q: QUESTIONS.map((q, i) => (i === 0 ? clip(s.x || s.t, 120) : i === 4 && s.d ? s.d : i === 5 ? istTime(s.p) : NOT_SAID[lang])),
+    p: [[lang === "hi" ? "क्या हुआ" : "What happened", clip(s.x || s.t, 200)]],
+    q: QUESTIONS.map((q) => some[q] || NOT_SAID[lang]),
   });
   return { hi: mk("hi"), en: mk("en"), groups: s.sg || s.gh || [], imp: s.pr, scope: "", place: { country: s.lv === "world" ? "World" : "India", state: s.st || "", district: s.d || "", tehsil: s.th || "", local: "", local_hi: "", district_hi: "" }, sameAs: 0 };
+}
+
+// News for none of the site's groups: only its headline stays (to spot the same story again), so the database stays small
+function leaveOut(story) {
+  story.s = "skip";
+  for (const k of ["a", "x", "img", "also", "rd"]) delete story[k];
 }
 
 // The site's groups only (config/groups.json)
@@ -256,7 +272,8 @@ function apply(story, r, model) {
   story.loc = locate(story);
   story.sc = scopeOf(story, story.loc);
   // Having read the whole story, Gemini can find it is not news for this site after all
-  story.s = groups.length ? "ok" : "skip";
+  if (!groups.length) return leaveOut(story);
+  story.s = "ok";
   // learn Hindi names of places, for the location bar and for the complete "Where?" answer
   if (story.loc.d && r.place.district_hi) db.names[`${story.loc.s}/${story.loc.d}`] ||= r.place.district_hi;
   if (story.loc.l && r.place.local_hi) db.names[`${story.loc.s}/${story.loc.d}/${story.loc.l}`] ||= r.place.local_hi;
@@ -270,9 +287,12 @@ const today = () => (db.aiUsage ||= {})[googleDay(Date.now())] ||= {};
 // The free limit is planned for the main model; the stand-in models have their own (small) limits
 // today's use of the free limit: every try, answered or not (Google counts both); days before tries were counted: answers
 const usedToday = () => Math.max(today()[PRIMARY]?.req || 0, today()[PRIMARY]?.tries || 0);
-let usedAtStart = 0; // today's tries before this run (set by ai())
+let usedAtStart = 0; // today's tries before this run, and the Google day they belong to (both set by ai())
+let dayAtStart = "";
+// (into the day this run started: a run that goes on after midnight in California must not carry yesterday's count over)
 function saveTries() {
-  const d = (today()[PRIMARY] ||= { req: 0, stories: 0, sorted: 0, in: 0, out: 0, think: 0 });
+  const day = ((db.aiUsage ||= {})[dayAtStart || googleDay(now)] ||= {});
+  const d = (day[PRIMARY] ||= { req: 0, stories: 0, sorted: 0, in: 0, out: 0, think: 0 });
   d.tries = Math.max(d.tries || 0, usedAtStart + triesOf(PRIMARY), d.req || 0);
 }
 const MAX_BUSY = 3; // writing: at most 3 waits for a busy Gemini in one run (each new try counts against the free limit)
@@ -302,7 +322,7 @@ function noteLimit() {
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
 // What each run did (kept in the database as db.runLog): requests, stories written, and how often Gemini was busy
-const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "" };
+const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "" };
 let runTries = Infinity; // set by ai(): this run's share of the free limit, in tries
 const SORT_SMALL = 50; // a busy Gemini takes small requests more easily
 const CF_BATCH = 100; // headlines in one request to Cloudflare's AI (headlines only: its free daily allowance is small)
@@ -399,7 +419,7 @@ async function sortNew(maxRequests, geminiOff = false) {
       if (it.t) it.t.g = g;
       else {
         it.s.sg = g;
-        if (!g.length) it.s.s = "skip";
+        if (!g.length) leaveOut(it.s);
       }
       if (g.length) kept++;
       else other++;
@@ -412,35 +432,42 @@ async function sortNew(maxRequests, geminiOff = false) {
 
 // ---------- 3. read articles and let Gemini write ----------
 // When Gemini can't write (still busy after waiting 1, 2 and 3 minutes, or its free limit for today is used up),
-// Cloudflare's free AI writes the rest of the run: Mistral only (its Hindi is the best of Cloudflare's models),
-// 4 stories a request, at most 4 requests a run, within the robot's part of Cloudflare's free daily allowance.
-const CF_WRITE_BATCH = Number(site.rewrite?.writeBatch || 4);
-const CF_WRITE_MAX = 4; // Cloudflare's AI: requests a run
+// Cloudflare's free AI writes the rest of the run: one model only (config/site.json > rewrite.writer: Google's Gemma 4),
+// 2 stories a request (a story is long, and the Worker gives one request 75 seconds), at most 6 requests a run,
+// within the robot's part of Cloudflare's free daily allowance.
+const CF_WRITE_BATCH = Number(site.rewrite?.writeBatch || 2);
+const CF_WRITE_MAX = 6; // Cloudflare's AI: requests a run
+const CF_TOKENS = 1500; // Cloudflare's AI: an answer is about this many tokens a story
 const BUSY_WAIT_MS = Number(process.env.GEMINI_BUSY_WAIT_MS || 60e3); // Gemini busy: wait 1, 2, 3 minutes
-const storyInput = (s) => ({
+// maxChars: how much of the article the AI reads (what is sent costs nothing extra with Gemini's free limit, which counts
+// requests; Cloudflare's free allowance counts every word)
+const storyInput = (maxChars) => (s) => ({
   sourceName: s.pub.en,
   stateHint: s.st ? STATE_NAMES[s.st]?.en : "",
   districtHint: s.d || "",
   tehsilHint: s.th || "",
   publishedIST: istTime(s.p),
+  published: s.p,
   title: s.t,
-  text: clip(s._text, 3500),
+  text: clip(s._text, maxChars),
+  always: ours(s.gh).length > 0, // from a news feed of one of the site's groups: it stays on the site in any case
 });
 const cfCanWrite = () => !MOCK && workerReady() && runStats.cfReq < CF_WRITE_MAX && cfLeft(db, "write") > 0;
 // Cloudflare's AI writes a batch: { model, results, cf } like Gemini's summarize(), or throws
 async function cfWrite(batch) {
-  const prompt = writePrompt(batch.map(storyInput));
-  // (an answer is about 600 tokens a story)
-  if (cfLeft(db, "write") < neuronsOf({ model: CF_WRITER, usage: { completion_tokens: 600 * batch.length } }, prompt)) {
+  // (all of them are sorted into a group already; this smaller AI is not asked whether they are news for this site)
+  const stories = batch.map(storyInput(3000)).map((s) => ({ ...s, always: true }));
+  const prompt = writePrompt(stories);
+  if (cfLeft(db, "write") < neuronsOf({ model: CF_WRITER, usage: { completion_tokens: CF_TOKENS * batch.length } }, prompt)) {
     throw new Error("the robot's part of Cloudflare's free allowance for today is used");
   }
   runStats.cfReq++;
-  const out = await workerAI(prompt, 1000 * batch.length + 1000, { models: [CF_WRITER], timeoutMs: 80000 });
+  const out = await workerAI(prompt, (CF_TOKENS + 500) * batch.length + 500, { models: [CF_WRITER], timeoutMs: 100000 });
   const use = cfUse(db);
   use.write += neuronsOf(out, prompt);
   use.req++;
-  const results = readWrite(out.text, batch.length);
-  use.stories += results.filter(Boolean).length;
+  const results = readWrite(out.text, stories);
+  use.stories += results.filter((r) => r && !r.other).length;
   return { model: out.model, results, cf: true };
 }
 
@@ -449,19 +476,23 @@ async function writeStories(maxRequests, geminiOff = false) {
   const batchSize = Number(process.env.GEMINI_BATCH || site.gemini.batch);
   let cf = geminiOff && cfCanWrite(); // true = Cloudflare's AI writes (Gemini can't any more in this run)
   if (geminiOff && !cf) return log("[ai] Gemini's free limit for today is used up and Cloudflare's AI can't write now");
-  const list = candidates(cf ? CF_WRITE_MAX * CF_WRITE_BATCH : Math.max(0, maxRequests) * batchSize);
+  let list = candidates(cf ? CF_WRITE_MAX * CF_WRITE_BATCH : Math.max(0, maxRequests) * batchSize, cf);
   log(`[ai] ${list.length} stories to write (${cf ? `by Cloudflare's AI, ${CF_WRITE_BATCH} a request` : `${maxRequests} requests of ${batchSize}`})`);
   const fresh = [];
   const run = { stories: 0, in: 0, out: 0, think: 0 };
   let calls = 0;
   let failedInARow = 0;
+  let i = 0; // the next story of the list
+  let size = batchSize; // smaller after an answer that can't be used: one odd story must not hold up all the others
+  let oddBefore = 0; // … it is somewhere before this place in the list
   const toCloudflare = (why) => {
     if (!cfCanWrite()) return false;
+    list = [...list.slice(0, i), ...list.slice(i).filter((s) => !(s.cfx >= CF_FAILS))];
     log(`[ai] ${why}: Cloudflare's AI (${CF_WRITER.split("/").pop()}) writes the rest of this run`);
     cf = true;
     return true;
   };
-  for (let i = 0; i < list.length; ) {
+  while (i < list.length) {
     if (!cf && !MOCK && triesOf(PRIMARY) >= runTries) {
       log(`[ai] this run's share of the free limit is used (${triesOf(PRIMARY)} tries); the rest waits for the next run`);
       runStats.why ||= "share";
@@ -471,12 +502,12 @@ async function writeStories(maxRequests, geminiOff = false) {
       log(`[ai] Cloudflare's AI has written its ${CF_WRITE_MAX} requests for this run; the rest waits for the next run`);
       break;
     }
-    if (Date.now() - started > RUN_BUDGET_MS - (cf ? 90e3 : 0)) {
+    if (Date.now() - started > RUN_BUDGET_MS - (cf ? 110e3 : 0)) {
       log("[ai] time is up for this run; the rest waits for the next run");
       runStats.why = "time";
       break;
     }
-    const batch = list.slice(i, i + (cf ? CF_WRITE_BATCH : batchSize));
+    const batch = list.slice(i, i + (cf ? CF_WRITE_BATCH : size));
     // read the full articles (only where the website allows robots)
     await pool(batch, 8, async (s) => {
       if (s._text) return; // already read (the same stories again after Gemini was busy)
@@ -492,7 +523,7 @@ async function writeStories(maxRequests, geminiOff = false) {
       else if (cf) out = await cfWrite(batch);
       else {
         if (calls++ > 0) await sleep(Number(process.env.GEMINI_PAUSE_MS || site.gemini.pauseMs));
-        out = await summarize(batch.map(storyInput));
+        out = await summarize(batch.map(storyInput(6000)));
       }
     } catch (err) {
       for (const s of batch) s.tr--; // no answer: not these stories' fault
@@ -511,6 +542,23 @@ async function writeStories(maxRequests, geminiOff = false) {
         break;
       }
       log(`[ai] batch failed: ${String(err.message).slice(0, 160)}`);
+      // Google refuses to write about one of the stories, or the answer is broken: half of the stories next, until the
+      // odd one stands alone; that one is left out
+      if (err.unreadable) {
+        runStats.lastErr = String(err.message).slice(0, 160);
+        if (batch.length > 1) {
+          size = Math.ceil(batch.length / 2);
+          oddBefore = i + batch.length;
+        } else {
+          log(`[ai] Gemini can't write this story: ${batch[0].t.slice(0, 100)}`);
+          batch[0].tr = 3;
+          delete batch[0]._text;
+          i++;
+          size = batchSize;
+          oddBefore = 0;
+        }
+        continue;
+      }
       // Google's free service is busy ("high demand"): wait a little longer each time (1, 2, 3 minutes) and try the
       // same stories again while this run has time and tries left (every try counts against the free limit; the
       // robot's time on GitHub is free for this public repository). Still busy: Cloudflare's AI writes.
@@ -529,16 +577,36 @@ async function writeStories(maxRequests, geminiOff = false) {
       continue; // the same batch again
     }
     failedInARow = 0;
+    // the answer stopped too early: the stories without an entry are asked again with the next request
+    const missing = Math.min(out.unwritten || 0, batch.length - 1);
+    if (missing) {
+      for (const s of batch.splice(-missing)) s.tr--; // (not their fault)
+      runStats.cut += missing;
+      log(`[ai] the answer stopped after ${batch.length} stories: ${missing} are asked again`);
+    }
     i += batch.length;
-    out.results.forEach((r, j) => {
+    size = oddBefore > i ? Math.ceil((oddBefore - i) / 2) : batchSize;
+    out.results.slice(0, batch.length).forEach((r, j) => {
       const s = batch[j];
       delete s._text;
+      // Cloudflare's AI could not write it: no try of Gemini's is counted, and after the second time only Gemini writes it
+      if (out.cf && (!r || r.other)) {
+        s.tr--;
+        s.cfx = (s.cfx || 0) + 1;
+        return;
+      }
       if (!r) return;
+      // read in full, it is news for none of the site's groups (only Gemini decides that)
+      if (r.other && !ours(s.gh).length) return leaveOut(s);
+      if (r.other) return; // (it should have been written: once more next time)
+      if (out.cf && !r.groups.length) r.groups = s.sg || []; // (Cloudflare's AI gave none: those from Gemini's sorting stay)
+      delete s.cfx;
       apply(s, r, out.model);
       fresh.push(s);
       if (r.sameAs && r.sameAs !== j + 1 && batch[r.sameAs - 1]?.s === "ok") markDuplicate(s, batch[r.sameAs - 1]);
     });
-    const written = out.results.filter(Boolean).length;
+    const written = out.results.filter((r) => r && !r.other).length;
+    const other = out.results.filter((r) => r?.other).length;
     runStats.wrote += written;
     if (out.cf) runStats.cfWrote += written;
     const u = out.usage;
@@ -549,7 +617,7 @@ async function writeStories(maxRequests, geminiOff = false) {
       run.out += u.out;
       run.think += u.think;
     }
-    log(`[ai] ${written}/${batch.length} written by ${out.model}${out.variant ? ` (request shape ${out.variant})` : ""}${u ? ` · tokens: ${n0(u.in)} in, ${n0(u.out)} out, ${n0(u.think)} thinking` : ""}`);
+    log(`[ai] ${written}/${batch.length} written${other ? `, ${other} not news for this site,` : ""} by ${out.model}${out.variant ? ` (request shape ${out.variant})` : ""}${u ? ` · tokens: ${n0(u.in)} in, ${n0(u.out)} out, ${n0(u.think)} thinking` : ""}`);
   }
   for (const s of list) {
     delete s._text; // the articles' text is never saved
@@ -590,6 +658,7 @@ async function ai() {
   const budget = runBudget({ limit: db.aiLimit.req, used: usedToday(), msLeft: msToReset(now) });
   log(`[ai] free limit ${db.aiLimit.from === "google" ? "" : "~"}${db.aiLimit.req} requests a day for ${PRIMARY}${db.aiLimit.from === "google" ? " (Google's number)" : ""}, ${usedToday()} used today; this run may use ${budget}`);
   runTries = budget; // this run's share of the free limit, counted in tries (answered or not)
+  dayAtStart = googleDay(Date.now());
   usedAtStart = usedToday();
   // Gemini's free limit for today is used up (by the robot's count, or Google said so): Cloudflare's AI sorts and
   // writes at once, within the robot's part of its free daily allowance
@@ -607,8 +676,8 @@ async function ai() {
     log(`[ai] Cloudflare's free AI today (UTC): the robot used ${Math.round(u.sort + u.write)} neurons (${Math.round(u.sort)} sorting ${u.sorted} headlines, ${Math.round(u.write)} writing ${u.stories} stories); ${cfLeft(db, "write")} left`);
   }
   // this run in a few numbers (the last 200 runs, about 4 days)
-  const { sortReq, sortBusy, sortCf, writeReq, wrote, busy, cfReq, cfWrote, why, limit, lastErr, cfErr } = runStats;
-  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, busy, cfReq, cfWrote, why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
+  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr } = runStats;
+  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
 }
 
 // "Trending now": what India searches on Google (sorted into the site's groups in step 2)
@@ -635,15 +704,10 @@ async function extras() {
 // ---------- 5. forget old stories ----------
 function prune() {
   const before = db.stories.length;
-  const ids = new Set();
-  db.stories = db.stories.filter((s) => {
-    const keep = now - s.p < KEEP_MS;
-    if (keep) ids.add(s.id);
-    return keep;
-  });
-  for (const s of db.stories) if (s.s === "dup" && !ids.has(s.dup)) s.s = s.a ? "ok" : "new";
-  for (const [k, t] of Object.entries(db.seen)) if (now - t > KEEP_MS + 86400e3) delete db.seen[k];
-  log(`[prune] ${before - db.stories.length} old stories removed, ${db.stories.length} kept`);
+  const days = forgetDays(db);
+  for (const s of db.stories) if (s.s === "skip" && (s.a || s.x || s.img)) leaveOut(s); // (left out by an earlier version)
+  for (const [k, t] of Object.entries(db.seen)) if (now - t > (site.keepDays + 1) * 86400e3) delete db.seen[k];
+  log(`[prune] ${before - db.stories.length} old stories removed${days.length ? ` (${days.join(", ")})` : ""}, ${db.stories.length} kept`);
 }
 
 // Gemini sometimes wrote "Not mentioned" where a place's name should be, or a Hindi name in other letters (such

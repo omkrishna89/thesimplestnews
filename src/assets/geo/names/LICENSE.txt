@@ -1,0 +1,18 @@
+The files in this folder are the names of the tehsils and towns of India, each with its district.
+
+Names, districts and numbers of people:
+Local Government Directory, Government of India (https://lgdirectory.gov.in): Government Open Data License - India
+GeoNames (https://www.geonames.org): CC BY 4.0
+Countries States Cities Database (https://github.com/dr5hn/countries-states-cities-database): ODbL 1.0
+
+Where the list of the government does not say the district of a town, it comes from the towns before and after it in that list,
+from the town's position in the files of ../map and from the list of post offices (India Post, https://www.data.gov.in,
+Government Open Data License - India).
+Contains information from OpenStreetMap (the borders of the districts), which is made available here under the
+Open Database License (ODbL) 1.0. © OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+
+These files are a database made from it, so they are under the Open Database License (ODbL) 1.0, too:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Made by scripts/tools/geo.mjs.

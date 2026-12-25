@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { NOT_SAID, QUESTIONS, WHERE, fixNotSaid, fullWhere, inHindi, isNotSaid, siteAnswers } from "../scripts/lib/answers.mjs";
+import { NOT_SAID, QUESTIONS, WHERE, fixNotSaid, fullWhere, hindiDates, inHindi, isNotSaid, siteAnswers, withDate } from "../scripts/lib/answers.mjs";
 
 const states = JSON.parse(fs.readFileSync(new URL("../config/places.json", import.meta.url))).states;
 const countries = JSON.parse(fs.readFileSync(new URL("../config/countries.json", import.meta.url))).hi;
@@ -54,6 +54,7 @@ test("the exact spot comes first", () => {
   const loc = IN("br", "supaul", "", "supaul");
   assert.deepEqual(where("Supaul", "सुपौल", supaul, loc), ["Sadar Hospital, Supaul (district Supaul), Bihar, India", "सदर अस्पताल, सुपौल (ज़िला सुपौल), बिहार, भारत"]);
   assert.equal(where("Supaul", "सुपौल", { ...supaul, spot: "Supaul", spot_hi: "" }, loc)[0], "Supaul (district Supaul), Bihar, India", "a 'spot' that is only the place's name adds nothing");
+  assert.equal(where("Supaul", "सुपौल", { ...supaul, spot: "सदर अस्पताल" }, loc)[0], "Supaul (district Supaul), Bihar, India", "no Hindi letters in the English answer");
   // older stories: the spot is taken from Gemini's own answer
   const gorakhpur = { country: "India", state: "Uttar Pradesh", district: "Gorakhpur", tehsil: "Gorakhpur", local: "Gorakhpur", local_hi: "गोरखपुर", district_hi: "गोरखपुर" };
   assert.deepEqual(where("Gorakhnath Temple, Gorakhpur, Uttar Pradesh.", "गोरखनाथ मंदिर, गोरखपुर, उत्तर प्रदेश।", gorakhpur, IN("up", "gorakhpur", "gorakhpur", "gorakhpur")), [
@@ -134,7 +135,7 @@ test("special cases: a state named like its city, and Hindi answers written in E
   assert.deepEqual(fixNotSaid(["जानकारी नहीं", "Delhi"], "en"), ["Not mentioned", "Delhi"]);
 });
 
-test("a story's 9 answers for the website", () => {
+test("a story's answers for the website", () => {
   const q = (w) => QUESTIONS.map((k) => (k === "where" ? w : k === "whose" ? "Not mentioned" : `${k}…`));
   const place = { country: "India", state: "Uttar Pradesh", district: "Barabanki", tehsil: "Nawabganj", local: "Zaidpur", local_hi: "जैदपुर", tehsil_hi: "नवाबगंज", district_hi: "बाराबंकी" };
   const story = { a: { hi: { q: q("जैदपुर") }, en: { q: q("Zaidpur") }, place }, loc: IN("up", "barabanki", "nawabganj", "zaidpur") };
@@ -148,4 +149,35 @@ test("a story's 9 answers for the website", () => {
 test("every country in config/countries.json has a Hindi name in Hindi letters", () => {
   for (const [en, hi] of Object.entries(countries)) assert.match(hi, /[ऀ-ॿ]/, en);
   assert.equal(countries["United States"], "अमेरिका");
+});
+
+test("'When?' always names the date, counted from the day the story came out", () => {
+  const at = Date.parse("2026-12-24T20:12:00Z"); // Friday 25 December, 1:42 am in India
+  const en = (a, what) => withDate(a, "en", at, what);
+  const hi = (a, what) => withDate(a, "hi", at, what);
+  assert.equal(en("On Thursday"), "On Thursday, 24 December");
+  assert.equal(hi("गुरुवार को"), "गुरुवार, 24 दिसंबर को");
+  assert.equal(hi("बृहस्पतिवार को"), "गुरुवार, 24 दिसंबर को");
+  assert.equal(en("Late Wednesday night"), "Late Wednesday night, 23 December");
+  assert.equal(en("Today"), "Friday, 25 December");
+  assert.equal(hi("आज"), "शुक्रवार, 25 दिसंबर");
+  assert.equal(en("Thursday, December 24, 2026"), "Thursday, 24 December", "one way to write a date, without the year of the story");
+  assert.equal(hi("24 दिसंबर 2026"), "24 दिसंबर");
+  assert.equal(en("In 2017"), "In 2017");
+  assert.equal(en("On 3 May 2027"), "On 3 May 2027", "another year stays");
+  assert.equal(en("On Tuesday"), "On Tuesday, 22 December");
+  assert.equal(en("On Tuesday", "The minister will visit Patna"), "On Tuesday", "it may be next Tuesday: nothing is guessed");
+  assert.equal(hi("सोमवार को सुनवाई होगी"), "सोमवार को सुनवाई होगी");
+  assert.equal(en("On Thursday", "Trump will sign the bill"), "On Thursday, 24 December", "yesterday is sure");
+  assert.equal(en("Every Thursday"), "Every Thursday");
+  assert.equal(en("Not mentioned"), "Not mentioned");
+  assert.equal(withDate("On Thursday", "en", undefined), "On Thursday", "without the time of the story nothing changes");
+});
+
+test("English dates inside Hindi texts are written in Hindi", () => {
+  assert.equal(hindiDates("Friday, 25 December"), "शुक्रवार, 25 दिसंबर");
+  assert.equal(hindiDates("March 3 को"), "3 मार्च को");
+  assert.equal(hindiDates("1st April 2027 से"), "1 अप्रैल 2027 से");
+  assert.equal(hindiDates("December 2027 तक"), "दिसंबर 2027 तक");
+  assert.equal(hindiDates("Theresa May और March for Science"), "Theresa May और March for Science", "a name is no date");
 });

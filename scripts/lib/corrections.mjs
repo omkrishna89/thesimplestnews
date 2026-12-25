@@ -1,6 +1,11 @@
 // Fixes for wrong stories, from config/corrections.json: remove a story, or show a correction note at its top.
-// A story is named by its address (https://thesimplestnews.com/story/96665c1da439/) or just its id.
-export const storyId = (x) => (/(?:^|\/story\/)([A-Za-z0-9_-]{3,40})\/?$/.exec(String(x ?? "").trim()) || [])[1] || "";
+// A story is named by its address (https://thesimplestnews.com/story/96665c1da439/, an older one: …/old/?s=96665c1da439)
+// or just its id.
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT, log } from "./util.mjs";
+
+export const storyId = (x) => (/(?:^|\/story\/|\/old\/\?s=)([A-Za-z0-9_-]{3,40})\/?$/.exec(String(x ?? "").trim()) || [])[1] || "";
 
 export function readCorrections(cfg) {
   const remove = new Set();
@@ -16,4 +21,16 @@ export function readCorrections(cfg) {
     }
   }
   return { remove, notes };
+}
+
+// The corrections of the file. A mistake in it must not stop the site.
+export function loadCorrections() {
+  const file = process.env.CORRECTIONS_FILE || path.join(ROOT, "config", "corrections.json");
+  if (!fs.existsSync(file)) return readCorrections(null);
+  try {
+    return readCorrections(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch (e) {
+    log("build", `config/corrections.json has a mistake, so no corrections are used: ${e.message}`);
+    return readCorrections(null);
+  }
 }

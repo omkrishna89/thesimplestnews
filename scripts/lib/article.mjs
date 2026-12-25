@@ -1,4 +1,4 @@
-// Reads the full text of a news article from its own website, so Gemini can answer all 9 questions.
+// Reads the full text of a news article from its own website, so the AI can explain it in short points and answer the questions.
 // - Every website's robots.txt is respected: if it says our robot may not read a page, we don't.
 // - The text is only used to write our own short summary. It is never saved or published.
 import { Readability } from "@mozilla/readability";

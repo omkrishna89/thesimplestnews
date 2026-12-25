@@ -1,10 +1,7 @@
 // HTML of the website's pages (header, footer, group pages, story pages, place pages, help pages).
-import { T, TABS, PLACE_TABS, esc, itemHTML, qaHTML, clock, thumb } from "../../src/assets/js/ui.js";
-
-// Text in both languages; the page shows one of them (html[data-lang]).
-export const bi = (hi, en, tag = "span", attrs = "") =>
-  `<${tag} class="l-hi" lang="hi"${attrs}>${hi}</${tag}><${tag} class="l-en" lang="en"${attrs}>${en}</${tag}>`;
-const biT = (key) => bi(esc(T.hi[key]), esc(T.en[key]));
+import { T, TABS, PLACE_TABS, esc, itemHTML, unbold } from "../../src/assets/js/ui.js";
+import { articleHTML, bi, biT } from "../../src/assets/js/story.js";
+import { backupWriter } from "./help-pages.mjs";
 
 // Google Analytics (visitor statistics), only when config/site.json has a Measurement ID.
 // Its script loads 1 second after the page has finished, so reading is never slowed down.
@@ -84,7 +81,7 @@ ${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(
 <a class="hd__search" href="${url("/?s=1")}" data-search-open aria-label="खोजें · Search" title="खोजें · Search"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></a>
 <div class="seg" role="group" aria-label="भाषा · Language"><button type="button" data-set-lang="hi" lang="hi">हिंदी</button><button type="button" data-set-lang="en" lang="en"><span class="lg">English</span><span class="sm">EN</span></button></div>
 <button type="button" class="theme" data-toggle-theme aria-label="Light / Dark"><span class="theme--to-light">☀︎<span class="lg"> ${biT("light")}</span></span><span class="theme--to-dark">☾<span class="lg"> ${biT("dark")}</span></span></button>
-<button type="button" class="hd__loc" data-loc-chip hidden><span aria-hidden="true">📍</span><span class="loc__short" data-loc-short></span><span class="loc__full" data-loc-full></span></button>
+<button type="button" class="hd__loc" data-loc-chip aria-haspopup="dialog" hidden><span aria-hidden="true">📍</span><span class="loc__short" data-loc-short></span><span class="loc__full" data-loc-full></span></button>
 </div>
 </div>
 </header>
@@ -101,8 +98,8 @@ ${groups.map((g) => chip(g.slug, g.icon, g.nav_hi || g.hi, g.nav_en || g.en)).jo
 <p class="ft__brand"><b>The Simplest News</b> · ${bi(esc(site.tagline.hi), esc(site.tagline.en))}</p>
 <p class="ft__links">${link("/about/", "हमारे बारे में", "About")} · ${link("/editorial-policy/", "संपादकीय नीति", "Editorial Policy")} · ${link("/contact/", "संपर्क", "Contact")} · ${link("/privacy/", "प्राइवेसी पॉलिसी", "Privacy Policy")} · ${link("/terms/", "शर्तें", "Terms")} · ${link("/disclaimer/", "अस्वीकरण", "Disclaimer")}</p>
 <p class="ft__note">${bi(
-      "हर खबर का छोटा सार और 9 जवाब AI (Google Gemini, या Gemini व्यस्त हो तो Mistral) ने मूल खबर से लिखे हैं; हर खबर के साथ मूल वेबसाइट का लिंक है। गलती दिखे तो हमें बताएं।",
-      "Each short summary and its 9 answers are written by AI (Google Gemini, or Mistral when Gemini is busy) from the original story, which is always linked. Spotted a mistake? Tell us.",
+      `हर खबर का छोटा सार और सवालों के जवाब AI (Google Gemini, या Gemini व्यस्त हो तो ${backupWriter(site)}) ने मूल खबर से लिखे हैं; हर खबर के साथ मूल वेबसाइट का लिंक है। गलती दिखे तो हमें बताएं।`,
+      `Each short summary and its answers are written by AI (Google Gemini, or ${backupWriter(site)} when Gemini is busy) from the original story, which is always linked. Spotted a mistake? Tell us.`,
     )}</p>
 <p class="ft__note">© ${new Date().getFullYear()} The Simplest News · ${esc(site.domain)}</p>
 </div></footer>`;
@@ -186,47 +183,24 @@ ${sidebar()}
 
   function storyPage(s, related, keys = []) {
     const L = (lang) => s[lang];
-    const head1 = (lang) => `<h1 class="st__h">${esc(L(lang).h)}</h1>`;
-    const meta = (lang) =>
-      `<p class="st__meta">${esc(L(lang).src)} · <time datetime="${new Date(s.t * 1000).toISOString()}">${esc(clock(s.t, lang))}</time>${L(lang).pn ? ` · ${esc(L(lang).pn)}` : ""}</p>`;
-    const groupsLine = s.g.filter((x) => G[x]).map((x) => `<a class="chip chip--small" href="${url(`/${x}/`)}">${G[x].icon} ${bi(esc(G[x].hi), esc(G[x].en))}</a>`).join("");
-    const photo = s.img ? `<figure class="st__fig"><img src="${esc(thumb(s.img, 480, 270, ctx.proxyWide))}" data-full="${esc(s.img)}" alt="" loading="lazy" decoding="async" width="480" height="270"><figcaption>${biT("photo")}: ${bi(esc(s.hi.src), esc(s.en.src))}</figcaption></figure>` : "";
-    const sources = [{ u: s.u, pub: s.pub }, ...(s.also || [])]
-      .map((a) => `<li><a href="${esc(a.u)}" target="_blank" rel="noopener nofollow">${bi(esc(a.pub.hi), esc(a.pub.en))} ↗</a></li>`)
-      .join("");
-    // the editor's correction (config/corrections.json), at the top of the story
-    const fix = s.fix
-      ? ["hi", "en"].map((lang) => `<p class="st__fix l-${lang}" lang="${lang}"><b>${esc(T[lang].correction)}${s.fix.date ? ` (${esc(s.fix.date)})` : ""}:</b> ${esc(s.fix[lang])}</p>`).join("")
-      : "";
     const shareUrl = abs(`/story/${s.i}/`);
-    const share = `<div class="share">
-<a class="btn btn--wa" href="https://wa.me/?text=${encodeURIComponent(`${s.hi.h} ${shareUrl}`)}" target="_blank" rel="noopener">WhatsApp</a>
-<a class="btn" href="https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(s.en.h)}" target="_blank" rel="noopener">X</a>
-<a class="btn" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener">Facebook</a>
-<button type="button" class="btn" data-copy="${esc(shareUrl)}">${biT("copy")}</button>
-</div>`;
     const rel = (lang) => (related.length ? `<section class="rel l-${lang}" lang="${lang}"><h2>${esc(T[lang].related)}</h2>${related.map((r) => itemHTML(r[lang], lang, ctx.render)).join("")}</section>` : "");
     const body = `<main id="main" class="wrap">
 <div class="main">
-<article class="st" data-id="${s.i}">
-<div class="st__groups">${groupsLine}</div>
-${["hi", "en"].map((lang) => `<div class="l-${lang}" lang="${lang}">${head1(lang)}${meta(lang)}</div>`).join("")}
-${fix}
-${["hi", "en"].map((lang) => `<div class="l-${lang}" lang="${lang}">${qaHTML(L(lang), lang)}</div>`).join("")}
-${photo}
-<section class="st__src"><h2>${biT("sources")}</h2><ul>${sources}</ul></section>
-${share}
-</article>
+${articleHTML(s, { base, groups: G, shareUrl, proxy: ctx.proxyWide })}
 ${ad("story", "ad--story")}
 ${rel("hi")}${rel("en")}
 </div>
 ${sidebar()}
 </main>`;
+    // what happened, in one sentence (the first point; the first answer of a story written before the points)
+    const gist = (lang) => unbold(L(lang).b?.[0]?.[1] || L(lang).q?.[0] || "");
     const jsonld = {
       "@context": "https://schema.org",
       "@type": "NewsArticle",
       headline: s.en.h,
       alternativeHeadline: s.hi.h,
+      description: gist("en") || undefined,
       inLanguage: ["hi", "en"],
       datePublished: new Date(s.t * 1000).toISOString(),
       dateModified: new Date((s.at || s.t * 1000)).toISOString(),
@@ -238,7 +212,7 @@ ${sidebar()}
       mainEntityOfPage: shareUrl,
     };
     return page(
-      { title: `${s.hi.h} | ${s.en.h} — The Simplest News`, description: `${s.hi.q?.[0] || ""} ${s.en.q?.[0] || ""}`.trim().slice(0, 300), path: `/story/${s.i}/`, image: s.img || undefined, jsonld, type: "article", kind: "story", data: { keys } },
+      { title: `${s.hi.h} | ${s.en.h} — The Simplest News`, description: `${gist("hi").slice(0, 200)} ${gist("en").slice(0, 200)}`.trim(), path: `/story/${s.i}/`, image: s.img || undefined, jsonld, type: "article", kind: "story", data: { keys } },
       body,
       s.g[0],
     );
@@ -263,5 +237,20 @@ ${sidebar()}
     return page({ title, description: title, path, kind: "text" }, body, "");
   }
 
-  return { page, listPage, storyPage, placePage, textPage, trendsRow, bi, ad, url, abs };
+  // The page for a story of an older day (404.html and /old/): old-page.js puts the story here. "Page not found" shows
+  // when there is none. The first script hides that text while the story is looked for, and asks at once for the file that
+  // says where the story is.
+  function oldPage({ path, title, scripts: [script, ...more] }) {
+    const text = (lang, notFound, home) => `<div class="l-${lang}" lang="${lang}"><h1>${notFound}</h1><p><a href="${url("/")}">${home}</a></p></div>`;
+    const names = Object.fromEntries(groups.map(({ slug, icon, hi, en }) => [slug, { icon, hi, en }]));
+    const body = `<script>{const id=(/\\/story\\/(\\w+)\\/?$/.exec(location.pathname)||/[?&]s=(\\w+)/.exec(location.search)||[])[1];if(id){document.documentElement.setAttribute("data-old","");document.head.append(Object.assign(document.createElement("link"),{rel:"preload",as:"fetch",crossOrigin:"",href:"${url("/old/id/")}"+id.slice(0,2)+".gz"}))}}</script>
+${more.map((f) => `<link rel="modulepreload" href="${f}">`).join("")}
+<main id="main" class="wrap wrap--text" data-old-story data-share="${esc(abs("/old/?s="))}" data-proxy="${esc(ctx.proxyWide)}" data-groups="${esc(JSON.stringify(names))}">
+<p class="empty old__wait">${biT("loading")}</p>
+<div class="main prose old__none">${text("hi", "यह पेज नहीं मिला", "होम पेज पर जाएं")}${text("en", "Page not found", "Go to the home page")}</div></main>
+<script type="module" src="${script}"></script>`;
+    return page({ title, description: title, path, noindex: true, kind: "text" }, body, "");
+  }
+
+  return { page, listPage, storyPage, placePage, textPage, oldPage, trendsRow, bi, ad, url, abs };
 }

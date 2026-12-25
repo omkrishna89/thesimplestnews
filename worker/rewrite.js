@@ -16,8 +16,11 @@
 //
 // Three jobs (POST, JSON):
 //   {"lang": "en" | "hi", "items": ["headline", ...]}  -> {"items": ["simple headline" | null, ...]}  (at most 40)
-//   {"mode": "story", "lang", "url", "title"}          -> {"story": {"h": "shortest headline", "q": [9 short answers]}}
-//                                                         (reads the article where its robots.txt allows)
+//   {"mode": "story", "v": 2, "lang", "url", "title", "t"} -> {"story": {"h": "shortest headline", "p": [["label",
+//                                                         "text"], … 3-4 points], "q": [15 short answers]}}
+//                                                         (reads the article where its robots.txt allows; t: when it came
+//                                                         out, in seconds; without "v": 2 — a page opened before the
+//                                                         points came — only "h" and 9 answers)
 //   {"mode": "query", "q": "Hindi search words"}       -> {"q": "the English words news headlines use"}
 // The website sends:  POST {"lang": "en" | "hi", "items": ["headline", ...]}   (at most 40 headlines)
 // The Worker answers: {"items": ["simple headline" | null, ...], "model": "…"} (null = keep the website's own headline)
@@ -34,6 +37,7 @@ const DAY = 86400e3;
 const TRY_MS = 12000; // one model gets 12 seconds; then the next one is asked
 const TOTAL_MS = 22000; // all of them together about 22 seconds (the website waits 25)
 const REST_MS = 10 * 60e3; // a busy, failing or slow model rests 10 minutes
+const FIRST_MS = 9000; // a story that is shown while it is written: its first word must come in 9 seconds
 const MAX_TRIES = 3; // models asked for one request at most (each try uses the free limit)
 const WORDS = { en: 8, hi: 10 }; // what Gemma is asked for
 const MOST = { en: 12, hi: 15 }; // longer answers are thrown away
@@ -139,23 +143,81 @@ function readList(text, n, lang) {
 // account may not use, are skipped. Measured on 17 Nov 2026: Mistral Small 3.1 answered in 0.6–1.8 s, in good English
 // and Hindi; Llama 4 Scout in 2–5 s, but its Hindi could not be used; Gemma 3 12B: "not allowed" for this account.
 const AI_MODELS = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/google/gemma-3-12b-it"];
+// Stories (points and answers) are asked from these first. Measured on 25 Dec 2026 with real stories: Gemma 4 26B writes
+// the simplest and most natural Hindi and English, in 4–11 s, for a third of Mistral's part of the free allowance
+// (without its "thinking", which would use up the whole answer); SEA-LION (Gemma 3 for Asian languages) is as good in
+// Hindi as Mistral.
+const GEMMA4 = "@cf/google/gemma-4-26b-a4b-it";
+const STORY_MODELS = [GEMMA4, "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/aisingapore/gemma-sea-lion-v4-27b-it"];
+const storyModels = (env) => (env.AI_MODEL ? aiModels(env) : STORY_MODELS);
 const aiModels = (env) => (env.AI_MODEL ? String(env.AI_MODEL).split(",").map((s) => s.trim()).filter(Boolean) : AI_MODELS);
-// meta (optional) gets the tokens the answer used, so the robot can count its part of the free daily allowance
-async function askAI(env, name, text, maxTokens = 1024, meta) {
+// meta (optional) gets the tokens the answer used, so the robot can count its part of the free daily allowance.
+// onText(text so far): called for every piece while the answer is being written
+async function askAI(env, name, text, maxTokens = 1024, meta, onText) {
   let r;
   try {
-    r = await env.AI.run(name, { messages: [{ role: "user", content: text }], max_tokens: maxTokens, temperature: 0.2 });
+    r = await env.AI.run(name, { messages: [{ role: "user", content: text }], max_tokens: maxTokens, temperature: 0.2, ...(name === GEMMA4 ? { chat_template_kwargs: { enable_thinking: false } } : {}), ...(onText ? { stream: true } : {}) });
+    if (onText && r?.getReader) r = await readPieces(r, onText);
   } catch (e) {
     const m = String(e?.message || e);
     // a model Cloudflare doesn't have (any more) / the free daily allowance used up / anything else
-    const status = /5007|5018|no such model|not found|unknown model|not allowed to access/i.test(m) ? 404 : /4006|neuron|allocation|limit/i.test(m) ? 429 : 502;
-    throw Object.assign(new Error(`${name}: ${m.slice(0, 120)}`), { status });
+    const usedUp = /4006|daily free allocation/i.test(m); // Cloudflare's free allowance for today: the same for all its models
+    const status = /5007|5018|5028|deprecated|no such model|not found|unknown model|not allowed to access/i.test(m) ? 404 : usedUp || /neuron|allocation|limit/i.test(m) ? 429 : 502;
+    throw Object.assign(new Error(`${name}: ${m.slice(0, 120)}`), { status, usedUp });
   }
   if (meta && r?.usage) meta.usage = r.usage;
   const out = typeof r === "string" ? r : (r?.response ?? r?.choices?.[0]?.message?.content ?? r?.result?.response);
   if (typeof out === "string") return out;
   if (out && typeof out === "object") return JSON.stringify(out); // some models hand back the list already read
   throw Object.assign(new Error(`${name} gave no text`), { status: 502 });
+}
+
+// An answer that comes in pieces: lines "data: {…}" with the next few letters each
+async function readPieces(stream, onText) {
+  const reader = stream.getReader();
+  const dec = new TextDecoder();
+  let rest = "";
+  let text = "";
+  let usage;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value) rest += typeof value === "string" ? value : dec.decode(value, { stream: true });
+    const lines = rest.split("\n");
+    rest = done ? "" : lines.pop();
+    let more = "";
+    for (const line of lines) {
+      if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
+      try {
+        const d = JSON.parse(line.slice(5));
+        if (d.error || d.errors) throw Object.assign(new Error(JSON.stringify(d.error || d.errors)), { stop: true });
+        more += (d.choices ? d.choices[0]?.delta?.content : d.response) || "";
+        if (d.usage && !d.choices) usage = d.usage;
+      } catch (e) {
+        if (e.stop) throw e;
+      }
+    }
+    if (more) onText((text += more));
+    if (done) return { response: text, usage };
+  }
+}
+// run(onText) must give its first word within ms milliseconds, otherwise "504" (then the next model is asked)
+function firstWord(run, ms, onText) {
+  let timer;
+  let over = false;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      over = true;
+      reject(Object.assign(new Error(`no word in ${Math.round(ms / 1000)} seconds`), { status: 504 }));
+    }, ms);
+  });
+  const each = (text) => {
+    clearTimeout(timer);
+    if (!over) onText(text);
+  };
+  return Promise.race([run(each), late]).finally(() => {
+    clearTimeout(timer);
+    over = true;
+  });
 }
 
 // ---------- Google's Gemma (the backup) ----------
@@ -197,7 +259,7 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
   const totalMs = opts.totalMs || Number(env.TOTAL_MS) || TOTAL_MS;
   const rest = (name, ms = REST_MS) => resting.set(name, Date.now() + ms);
   const helpers = async function* () {
-    if (env.AI?.run) for (const name of opts.models || aiModels(env)) yield { name, run: () => askAI(env, name, text, maxTokens, opts.meta) };
+    if (env.AI?.run) for (const name of opts.models || aiModels(env)) yield { name, run: () => (opts.onText ? firstWord((each) => askAI(env, name, text, maxTokens, opts.meta, each), Number(env.FIRST_MS) || FIRST_MS, opts.onText) : askAI(env, name, text, maxTokens, opts.meta)) };
     if (env.GEMINI_API_KEY) {
       let list = [];
       try {
@@ -211,12 +273,16 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
   for await (const h of helpers()) all.push(h);
   const now = Date.now();
   const order = [...all.filter((h) => !(resting.get(h.name) > now)), ...all.filter((h) => resting.get(h.name) > now)];
+  const isCF = (h) => h.name.startsWith("@cf/");
+  const backup = all.some((h) => !isCF(h) && !(resting.get(h.name) > now)); // Google's Gemma keeps the last try
+  let usedUp = false;
   let tries = 0;
   let failed = null;
   let unreadable = null;
   const tried = []; // which models were asked, how long each took, and why one failed (shown in the answer, for checking)
   for (const h of order) {
     if (tries >= MAX_TRIES) break;
+    if (isCF(h) && (usedUp || (backup && tries >= MAX_TRIES - 1))) continue;
     const left = totalMs - (Date.now() - start);
     if (left < Math.min(1500, tryMs)) break;
     let out;
@@ -228,7 +294,10 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
       tried.push({ m: h.name, ms: Date.now() - t0, e: String(e.message || e).slice(0, 100) });
       failed = Object.assign(new Error(e.status === 504 ? `${h.name}: ${e.message}` : String(e.message || e)), { status: e.status || 502 });
       rest(h.name, e.status === 404 ? DAY : REST_MS);
-      if (e.status !== 404) tries++;
+      if (e.usedUp) {
+        usedUp = true;
+        for (const x of all) if (isCF(x)) rest(x.name);
+      } else if (e.status !== 404) tries++;
       continue;
     }
     tries++;
@@ -245,7 +314,7 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
   throw Object.assign(failed || Object.assign(new Error("no model could be asked"), { status: 502 }), { tried });
 }
 
-// ---------- one news story from the internet: its shortest headline and the 9 short answers ----------
+// ---------- one news story from the internet: its points, its shortest headline and its short answers ----------
 const UA = "Mozilla/5.0 (compatible; TheSimplestNewsBot/1.0; +https://thesimplestnews.com/about/)";
 const BOT = "thesimplestnewsbot";
 const NOT_SAID = { en: "Not mentioned", hi: "जानकारी नहीं" };
@@ -320,6 +389,28 @@ function ldBody(blocks) {
   }
   return clean(best);
 }
+// When the article came out, as the website itself tells search engines (ms; 0 = not told). Without a time zone it is India time
+function timeOf(meta, blocks) {
+  const read = (v) => {
+    const s = String(v || "").trim();
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s) ? `${s.replace(" ", "T")}+05:30` : s);
+    return t > Date.now() - 400 * DAY && t < Date.now() + DAY ? t : 0;
+  };
+  let found = 0;
+  const walk = (v, depth = 0) => {
+    if (found || !v || typeof v !== "object" || depth > 6) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    if (/Article|Posting/.test(String(v["@type"]))) found = read(v.datePublished);
+    for (const k of ["@graph", "mainEntity", "mainEntityOfPage"]) walk(v[k], depth + 1);
+  };
+  found = read(meta);
+  for (const b of blocks) {
+    try {
+      walk(JSON.parse(b));
+    } catch {}
+  }
+  return found;
+}
 function textOf(paras, desc, title, body = "") {
   let text = "";
   for (const p of paras) {
@@ -338,7 +429,8 @@ function pageText(html) {
   const paras = [...body.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => clean(m[1]));
   const desc = clean(/<meta[^>]+(?:property|name)=["'](?:og:)?description["'][^>]*content=["']([^"']*)["']/i.exec(h)?.[1] || "");
   const title = clean(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(h)?.[1] || "");
-  return textOf(paras, desc, title, ldBody(lds));
+  const time = /<meta[^>]+(?:property|name|itemprop)=["'](?:article:published_time|datePublished)["'][^>]*content=["']([^"']*)["']/i.exec(h)?.[1];
+  return { ...textOf(paras, desc, title, ldBody(lds)), at: timeOf(time, lds) };
 }
 async function readPage(url) {
   if (!(await allowed(url))) return { blocked: true };
@@ -350,6 +442,7 @@ async function readPage(url) {
   let cur = null;
   let desc = "";
   let title = "";
+  let time = "";
   await new HTMLRewriter()
     .on('script[type="application/ld+json"]', {
       element: () => lds.push(""),
@@ -368,10 +461,11 @@ async function readPage(url) {
       },
     })
     .on('meta[property="og:description"], meta[name="description"]', { element: (e) => (desc ||= clean(e.getAttribute("content") || "")) })
+    .on('meta[property="article:published_time"], meta[itemprop="datePublished"]', { element: (e) => (time ||= e.getAttribute("content") || "") })
     .on("title", { text: (x) => (title += x.text) })
     .transform(res)
     .arrayBuffer();
-  return textOf(paras, desc, clean(title), ldBody(lds));
+  return { ...textOf(paras, desc, clean(title), ldBody(lds)), at: timeOf(time, lds) };
 }
 
 function storyPrompt(lang, title, text) {
@@ -384,6 +478,125 @@ Each answer is ONE short simple sentence (at most 15 words). Use only facts from
 Answer with ONLY a JSON object, nothing else: {"h": "...", "q": ["what", "who", "whom", "whose", "where", "when", "why", "which", "how"]}
 
 Headline: ${title}
+Article:
+${text}`;
+}
+// The same story in 3-4 points with their own labels and the answers to 15 questions, like the site's own stories
+// (the robot's instructions: scripts/lib/gemini.mjs). The answers come back in the database's order (QUESTIONS in
+// scripts/lib/answers.mjs), which the website turns into its own.
+const QUESTIONS = ["what", "who", "whom", "whose", "where", "when", "why", "which", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
+const ASKED = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
+const QUESTION_RULES = {
+  what: "what happened",
+  who: "the people, party, company or office that did it",
+  whom: "the people it was done to, or who gain or lose by it",
+  whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "Sushila\'s money" (never just a topic)',
+  when: 'the day in "day_said", with its date if the calendar shows it: "Tuesday, 22 December". "" when "day_said" is ""',
+  why: "the reason",
+  which: "the exact name of the scheme, law, party, company, product or office",
+  where: 'the place in a few words (several places: name them all, "Bihar and Jharkhand")',
+  how: "the way it happened or the way it works",
+  how_many: 'a count of people or things: "39 village heads, 35 of them Gen Z" (never days, years, money or a number like "216th")',
+  how_much: 'money, a price, a share or a percentage: "₹1,500 crore", "up 3%"',
+  how_long: 'a length of time or a last date: "3 years", "until 31 March" (never the age of something)',
+  how_often: 'only for something that repeats: "every year", "for the third time this month"',
+  how_far: 'a distance, or how much of a job is done: "12 km from Jaipur", "60% of the bridge is ready"',
+  how_old: 'the age of a person or a thing: "24 years old", "a 100-year-old bridge"',
+};
+// One invented article with its complete answer: it shows the style, and the exact shape of the answer
+const EXAMPLE_ARTICLE = `Headline: Sonapur cabinet clears 40,000 solar irrigation pumps at 90% subsidy
+Article:
+The Sonapur cabinet on Wednesday accorded approval to the installation of 40,000 solar-powered irrigation pumps under its Solar Pump Scheme with a view to ending cultivators' dependence on diesel. The unit cost is ₹2.04 lakh, of which the beneficiary will remit ₹20,400, the remainder being borne by the exchequer. Priority will be accorded to cultivators holding less than five acres; the application window closes on 31 March. Leader of Opposition Meena Devi alleged that merely 6,000 of the 25,000 pumps sanctioned last year have been installed.`;
+const EXAMPLE_ANSWER = {
+  en: {
+    easy: ["accorded approval = said yes", "cultivator = farmer", "beneficiary = the farmer who gets one", "remit = pay", "exchequer = the government"],
+    day_said: "on Wednesday",
+    points: [
+      { text: "The **Sonapur** government will give **40,000 farmers** a solar pump to water their fields, so that they no longer need diesel.", label: "What happened" },
+      { text: "A pump costs about ₹2 lakh: the farmer pays only **₹20,000** and the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
+      { text: "Farmers with less than 5 acres of land come first, and they can apply until **31 March**.", label: "Who gets a pump first" },
+      { text: "Opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
+    ],
+    h: "40,000 farmers to get cheap solar pumps",
+    what: "Farmers will get solar pumps at a low price",
+    who: "The Sonapur government",
+    whom: "40,000 farmers, those with little land first",
+    whose: "The Sonapur government's scheme",
+    when: "Approved on Wednesday",
+    why: "So that farmers no longer have to buy diesel",
+    which: "Solar Pump Scheme",
+    where: "Sonapur",
+    how: "The farmer applies and pays a tenth of the price",
+    how_many: "40,000 pumps",
+    how_much: "₹20,000 for a pump that costs ₹2 lakh",
+    how_long: "Farmers can apply until 31 March",
+    how_often: "",
+    how_far: "",
+    how_old: "",
+  },
+  hi: {
+    easy: ["accorded approval = मंज़ूरी दी", "cultivator = किसान", "beneficiary = जिसे पंप मिलेगा", "remit = देना", "exchequer = सरकार"],
+    day_said: "on Wednesday",
+    points: [
+      { text: "**सोनापुर** सरकार **40,000 किसानों** को खेत सींचने के लिए सोलर पंप देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
+      { text: "एक पंप करीब 2 लाख रुपये का है: किसान सिर्फ **20,000 रुपये** देगा, बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
+      { text: "पहले 5 एकड़ से कम ज़मीन वाले किसानों को मिलेगा, और वे **31 मार्च** तक फॉर्म भर सकते हैं।", label: "पंप पहले किसे मिलेगा" },
+      { text: "विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
+    ],
+    h: "40,000 किसानों को मिलेंगे सस्ते सोलर पंप",
+    what: "किसानों को कम दाम में सोलर पंप मिलेंगे",
+    who: "सोनापुर सरकार",
+    whom: "40,000 किसान, पहले कम ज़मीन वाले",
+    whose: "सोनापुर सरकार की योजना",
+    when: "बुधवार को मंज़ूरी मिली",
+    why: "ताकि किसानों को डीज़ल न खरीदना पड़े",
+    which: "सोलर पंप योजना",
+    where: "सोनापुर",
+    how: "किसान फॉर्म भरेगा और दसवां हिस्सा देगा",
+    how_many: "40,000 पंप",
+    how_much: "2 लाख रुपये का पंप 20,000 रुपये में",
+    how_long: "31 मार्च तक फॉर्म भर सकते हैं",
+    how_often: "",
+    how_far: "",
+    how_old: "",
+  },
+};
+// published: when the story came out (ms, 0 = not known): with it the AI can tell the date of "on Tuesday"
+const IST_DAY = { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" };
+function daysOf(published) {
+  if (!published) return "";
+  const day = (t, more) => new Intl.DateTimeFormat("en-GB", { ...IST_DAY, ...more }).format(t).replace(",", "");
+  return `Published: ${day(published, { year: "numeric" })}
+Calendar: ${Array.from({ length: 16 }, (_, i) => day(published + (i - 8) * 86400e3)).join(", ")}
+`;
+}
+function storyPrompt2(lang, title, text, published = 0) {
+  const en = lang !== "hi";
+  return `You are the editor of "The Simplest News", an Indian news website for people who read on their phones. You explain every story in the simplest and shortest words, the way you would tell it to a friend who has heard nothing about it.
+Read the news article below and write, in ${en ? "plain simple English" : "simple spoken Hindi, written fresh and not translated word for word, everything in Hindi letters, places and amounts too (only short forms like IPL, UPI, GST, AI stay as they are; names spelled as Hindi newspapers spell them)"}:
+
+Before you write:
+   "easy" = the 3 to 5 hardest words, phrases and short forms of the article: the ones a 10-year-old would ask about (newspaper, office, court, money and technical language), never words that everybody knows. Copy each one from the article and add the everyday ${en ? "English" : "Hindi"} words you will use instead: ${en ? '"liquidity deficit = shortage of cash", "mulling = thinking about"' : '"liquidity deficit = पैसे की कमी", "अर्थदंड = जुर्माना"'}. After that, only the everyday words may appear in anything you write.
+   "day_said" = the exact words of the article that tell on which day or date the event happens, copied from it ("on Tuesday", "गुरुवार को", "in 2017"), or "" when it does not tell it. Website stamps ("Published", "Updated") do not count.
+Then:
+1. "points": the whole story in 4 points (3 when there is no more to tell, 2 when the article is just a sentence or two). Together they tell what happened, how it came to this, why it matters to people, and what is still open or comes next. No point says again what another one says.
+   "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it.
+   "label" = the question in the reader's head that this sentence answers, in 2 to 6 words made for this story and always with a question word. Write the sentence first, read it again, and name what it really tells: ${en ? 'a sentence about the reason gets "Why banks are short of cash", one about the money "What a pump costs", one about a reply "What China says", one about a trick "How they fooled her". Only the first label is the same in every story: "What happened". A label is wrong when its sentence does not answer it, or when it could stand in any story ("Key points", "Details", "Significance", "The reaction")' : 'a sentence about the reason gets "बैंकों में पैसा क्यों घटा", one about the money "पंप कितने का है", one about a reply "चीन ने क्या कहा", one about a trick "कैसे ठगा". Only the first label is the same in every story: "क्या हुआ". A label is wrong when its sentence does not answer it, or when it could stand in any story ("मुख्य बातें", "महत्व", "विवरण")'}.
+2. "h": the shortest possible headline: at most ${WORDS[en ? "en" : "hi"]} words. It says what happened. No clickbait, no question.
+3. Short answers to these 15 questions, each in as few words as possible (at most 12), with the exact names and numbers:
+${ASKED.map((q) => `   ${q} = ${QUESTION_RULES[q]}`).join("\n")}
+   When the article does not say it, or the question does not fit the story, write "": an empty answer is right, a guessed or forced one is wrong.
+Never shorten the newspaper's sentences. Understand the story first, then tell it as you would tell a 10-year-old: short words, and who does what: ${en ? '"The company earned less than last year", not "revenue declined year-on-year"; "The police are still looking for him", not "efforts are underway to nab the accused"' : '"कंपनी की कमाई घटी", not "राजस्व में गिरावट दर्ज की गई"; "पुलिस उसे ढूंढ रही है", not "गिरफ्तारी के प्रयास जारी हैं"'}. Turn newspaper and office language into everyday words${en ? ': "strict", not "stringent"; "made in India", not "indigenous"; "court case", not "prosecution"; "law", not "legislation"; "strongly criticised", not "denounced"; "thinking about", not "mulling"; "expect it to rise", not "bullish"; "limit", not "curb"; "stopped", not "halted"' : ': "जुर्माना", not "अर्थदंड"; "कमाई", not "राजस्व"; "बढ़त", not "ग्रोथ"; "बाकी", not "लंबित"; "मुकदमा", not "अभियोजन"; "मंज़ूरी", not "स्वीकृति"; "बदलाव", not "संशोधन"; "नियम", not "प्रावधान"; "मकसद", not "उद्देश्य"; "की ओर से", not "के तत्वावधान में"'}. A name of an office or scheme, a money or science word or a short form that has to stay is explained in brackets the first time, in 2 to 5 everyday words: ${en ? '"sarpanches (village heads)", "FPIs (foreign investors)"' : '"FPI (विदेशी निवेशक)", "DDC (जिले का बड़ा अफसर)"'}; what everybody knows (PM, MLA, UPI, GST) needs no brackets. Round long numbers.
+Use only facts from the article: never guess, and never add names, numbers or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim. Write in your own words: never copy a sentence from the article.
+Last check, before you answer: would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does each label ask exactly what its own sentence answers?
+Answer with ONLY a JSON object with the same fields as the answer of this example (an invented story: its facts belong to no other story).
+
+${EXAMPLE_ARTICLE}
+Answer:
+${JSON.stringify(EXAMPLE_ANSWER[en ? "en" : "hi"])}
+
+Now the real article.
+${daysOf(published)}Headline: ${title}
 Article:
 ${text}`;
 }
@@ -410,12 +623,166 @@ function readStory(text, lang) {
   if (q.every((a) => a === NOT)) return null;
   return { h: tidy(o.h, lang), q };
 }
+const say = (s) => (typeof s === "string" || typeof s === "number" ? String(s).replace(/\s+/g, " ").trim() : "");
+const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|n\/?a|none|unknown|(?:कोई |इसकी )?जानकारी नहीं(?: है| दी गई(?: है)?)?|ज्ञात नहीं|उल्लेख नहीं(?: है)?)[.।!]*$/i; // (as in scripts/lib/answers.mjs)
+// quote marks around a whole answer say nothing; one that belongs to a word in it stays
+const unquoted = (s) => s.replace(/^["'“‘](.*)["'”’]$/, (m, x) => (/["'“”‘’]/.test(x) ? m : x));
+const inLang = (s, lang) => (lang === "hi" ? DEVANAGARI.test(s) : !DEVANAGARI.test(s));
+// Text with **…** around its key words: only whole pairs stay, spaces inside a mark move outside, single stars go
+function marked(s) {
+  const parts = s.split("**");
+  if (parts.length % 2 === 0) parts.splice(-2, 2, parts.slice(-2).join(" "));
+  return parts
+    .map((x, i) => (i % 2 && x.trim() ? x.replace(/^(\s*)([\s\S]*?)(\s*)$/, "$1**$2**$3") : x))
+    .join("")
+    .replace(/(?<!\*)\*(?!\*)/g, (m, i, x) => (/\d/.test(x[i - 1] || "") && /\d/.test(x[i + 1] || "") ? m : "")) // ("30*40 feet" stays)
+    .replace(/\s+/g, " ")
+    .replace(/ ([,;:!?।]|\.(?!\d))/g, "$1")
+    .trim();
+}
+// names and short forms may stand in English letters in Hindi, a phrase may not
+const wrongLang = (s, lang) => (lang === "hi" ? !DEVANAGARI.test(s) && (s.match(/\b[a-z]{2,}\b/g) || []).length >= 2 : DEVANAGARI.test(s));
+const SPARE = { en: ["Also", "Good to know", "And"], hi: ["यह भी", "खास बात", "और"] }; // instead of a label used before
+const FIRST = { en: "What happened", hi: "क्या हुआ" };
+const NOTE = { en: "Good to know", hi: "खास बात" };
+// a label in the wrong language ("Apply until when" over a Hindi sentence); a short form ("UPI") may stay
+const wrongLabel = (s, lang) => (lang === "hi" ? !DEVANAGARI.test(s) && /[a-z]{3,}/.test(s) : DEVANAGARI.test(s));
+// "a 100-year-old bridge" is an age and no length of time; "3 years in jail in a 10-year-old case" is both
+const AGE = /\b(?:an? )?(?:[\d,.]+|[a-z]+)[- ]years?[- ]old\b|(?:[\d०-९,.]+\s*)?(?:साल|वर्ष|बरस)\s+(?:पुरान[^\s]*|की उम्र)/i;
+const TIME = /[\d०-९]\s*-?\s*(?:minutes?|hours?|days?|weeks?|months?|years?|मिनट|घंट|दिन|हफ्त|सप्ताह|महीन|साल|वर्ष|बरस)/i;
+const onlyAge = (s) => AGE.test(s) && !TIME.test(s.replace(AGE, " "));
+// "How many?" counts people or things: "5 days" is a length of time, "216th meeting" no count
+const ORDINAL = /^(?:st|nd|rd|th)\b|^\s?(?:वां|वीं|वें|वाँ)/i;
+const UNIT = /^\s*-?\s*(?:minutes?|hours?|days?|weeks?|months?|years?|मिनट|घंट|दिन|हफ्त|सप्ताह|महीन|साल|वर्ष|बरस)/i;
+const noCount = (s) => {
+  const after = [...s.matchAll(/\d[\d,.]*|[०-९][०-९,.]*/g)].map((m) => s.slice(m.index + m[0].length));
+  return after.length > 0 && after.every((x) => ORDINAL.test(x) || UNIT.test(x));
+};
+// "On Thursday" -> "On Thursday, 24 December", counted from the day the story came out (as in scripts/lib/answers.mjs)
+const WEEKDAY_NAMES = { en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], hi: ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"] };
+const MONTH_NAMES = { en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], hi: ["जनवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"] };
+// "Friday, 25 December" inside a Hindi text -> "शुक्रवार, 25 दिसंबर"; "₹5 crore" -> "₹5 करोड़"
+const EN_MONTH = MONTH_NAMES.en.join("|");
+const UNITS_HI = { crore: "करोड़", crores: "करोड़", cr: "करोड़", lakh: "लाख", lakhs: "लाख", billion: "अरब", percent: "प्रतिशत", km: "किमी", kg: "किलो" };
+function inHindi(s) {
+  const month = (m) => MONTH_NAMES.hi[MONTH_NAMES.en.findIndex((x) => x.toLowerCase() === m.toLowerCase())];
+  return s
+    .replace(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH})\\b`, "gi"), (_, d, m) => `${d} ${month(m)}`)
+    .replace(new RegExp(`\\b(${EN_MONTH}) (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, "gi"), (_, m, d) => `${d} ${month(m)}`)
+    .replace(new RegExp(`\\b(${EN_MONTH})(?=,? \\d{4}(?!\\d))`, "gi"), (m) => month(m))
+    .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAY_NAMES.hi[WEEKDAY_NAMES.en.indexOf(d)])
+    .replace(/(\d)\s*(crores?|cr|lakhs?|billion|percent|km|kg)\b\.?/gi, (_, d, u) => `${d} ${UNITS_HI[u.toLowerCase()]}`);
+}
+function withDate(s, lang, published) {
+  const L = lang === "hi" ? "hi" : "en";
+  if (!published) return s;
+  const ist = (ms) => new Date(ms + 5.5 * 3600e3);
+  const out = ist(published);
+  const month = MONTH_NAMES[L].find((m) => s.includes(m));
+  if (month) return s.replace(new RegExp(`(\\d ${month}),? ${out.getUTCFullYear()}(?!\\d)`), "$1");
+  const day = WEEKDAY_NAMES[L].findIndex((d) => s.includes(d) && !s.includes(`${d}s`));
+  const back = (out.getUTCDay() - day + 7) % 7;
+  if (day < 0 || back > 1 || /every|each|हर |प्रत्येक/i.test(s)) return s; // (only today and yesterday are sure)
+  const d = ist(published - back * 86400e3);
+  return s.replace(WEEKDAY_NAMES[L][day], `${WEEKDAY_NAMES[L][day]}, ${d.getUTCDate()} ${MONTH_NAMES[L][d.getUTCMonth()]}`);
+}
+const readStory2 = (text, lang, published = 0, most = 4) => checked(firstObject(String(text || "").replace(/```(?:json)?/gi, "")), lang, published, false, most);
+// What is complete in an answer that is still being written: everything before its last comma, with its brackets closed
+function soFar(text) {
+  const from = text.indexOf("{");
+  if (from < 0) return null;
+  const open = [];
+  let inText = false;
+  let cut = 0;
+  let end = "";
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (inText) {
+      if (c === "\\") i++;
+      else if (c === '"') inText = false;
+    } else if (c === '"') inText = true;
+    else if (c === "{" || c === "[") open.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") open.pop();
+    else if (c === ",") {
+      cut = i;
+      end = [...open].reverse().join("");
+    }
+  }
+  try {
+    return cut ? JSON.parse(text.slice(from, cut) + end) : null;
+  } catch {
+    return null;
+  }
+}
+// The answer's points, headline and answers, checked. part: it is still being written (an answer that is not there yet
+// is null). most: how many points it may have (a very short article has no more to tell: the rest would be invented)
+const mostPoints = (page) => (page.text.length < 350 ? 3 : 4);
+function checked(o, lang, published = 0, part = false, most = 4) {
+  if (!o) return null;
+  const NOT = NOT_SAID[lang === "hi" ? "hi" : "en"];
+  const own = (s) => (lang === "hi" ? inHindi(s) : s);
+  const p = [];
+  for (const x of Array.isArray(o.points) ? o.points : []) {
+    let label = say(x?.label).replace(/\*/g, "").replace(/^[\s•–—-]*(?:\d{1,2}[.)](?!\d)\s*)?/, "").replace(/[\s:.।]+$/, "");
+    let line = marked(own(say(x?.text)));
+    const again = /^(?:\*\*)?([^:*]{2,45}):(?:\*\*)?\s+/.exec(line); // "**What happened:** Two men …": the label once more
+    if (again && again[1].trim().toLowerCase() === label.toLowerCase()) line = marked(line.slice(again[0].length));
+    if (label && wrongLabel(label, lang)) label = (p.length ? NOTE : FIRST)[lang === "hi" ? "hi" : "en"]; // its sentence is fine
+    if (!label || label.length > 45 || line.length < 12 || line.length > 400 || !inLang(line, lang)) continue;
+    if (p.some(([, t]) => t === line)) continue;
+    const used = (x) => p.some(([l]) => l.toLowerCase() === x.toLowerCase());
+    if (used(label)) label = SPARE[lang === "hi" ? "hi" : "en"].find((x) => !used(x)); // the same label twice: its sentence is still news
+    p.push([label, line]);
+    if (p.length === most) break;
+  }
+  const said = QUESTIONS.map((k) => own(unquoted(say(o[k]).replace(/\*\*/g, ""))));
+  if (said.filter((s) => wrongLang(s, lang)).length > 2) return null; // written in the wrong language: the next model is asked
+  const q = said.map((s, i) => (part && !(QUESTIONS[i] in o) ? null : !s || s.length > 220 || NOT_RE.test(s) || wrongLang(s, lang) ? NOT : s));
+  const many = QUESTIONS.indexOf("how_many");
+  if (noCount(q[many] || "")) q[many] = NOT;
+  if (!p.length && q.every((a) => a === NOT || a === null)) return null;
+  if (part && q[QUESTIONS.indexOf("when")] === null) return { h: tidy(own(say(o.h)), lang), p, q };
+  // the article does not tell the day (or only the website's stamp does): then "When?" is not answered
+  const when = QUESTIONS.indexOf("when");
+  if (typeof o.day_said === "string" && (!o.day_said.trim() || /\b(?:published|updated|posted|IST)\b|अपडेट|प्रकाशित/i.test(o.day_said))) q[when] = NOT;
+  else if (q[when] !== NOT) q[when] = withDate(q[when], lang, published);
+  // an age belongs under "How old?", not "How long?"
+  const long = QUESTIONS.indexOf("how_long");
+  const old = QUESTIONS.indexOf("how_old");
+  if (onlyAge(q[long] || "")) {
+    if (q[old] === NOT || q[old] === null) q[old] = q[long];
+    q[long] = NOT;
+  }
+  if (q[old] && q[old] === q[long]) q[old] = NOT; // ("30 years" for both: a length of time; null = not written yet)
+  return { h: tidy(own(say(o.h)), lang), p, q };
+}
+// The answer's JSON object in a text (it has smaller objects inside it, the points; and there may be braces in front of it)
+function firstObject(t) {
+  let from = 0;
+  for (let n = 0; n < 5; n++) {
+    const a = t.indexOf("{", from);
+    if (a < 0) return null;
+    for (let b = t.lastIndexOf("}"), m = 0; b > a && m < 40; b = t.lastIndexOf("}", b - 1), m++) {
+      try {
+        const o = JSON.parse(t.slice(a, b + 1));
+        if (o && (o.points || o.what || o.h)) return o;
+        break;
+      } catch {}
+    }
+    from = a + 1;
+  }
+  return null;
+}
 async function story(env, body) {
+  const began = Date.now();
   const lang = body?.lang === "hi" ? "hi" : "en";
+  const v2 = Number(body?.v) >= 2;
   const url = String(body?.url || "").trim();
   const title = String(body?.title || "").replace(/\s+/g, " ").trim().slice(0, MAX_LEN);
   if (!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(url) || url.length > 2000) return { status: 400, data: { error: "send the story's url" } };
-  const key = `story|${lang}|${url}`;
+  const told = Number(body?.t) * 1000; // when the story came out, as the page knows it (seconds)
+  const at = told > Date.now() - 400 * DAY && told < Date.now() + DAY ? told : 0;
+  const key = `story${v2 ? 2 : ""}|${lang}|${v2 && at ? new Date(at + 5.5 * 3600e3).toISOString().slice(0, 10) : ""}|${url}`;
   if (memo.has(key)) return { status: 200, data: { story: memo.get(key), model: "memory" } };
   if (!env.AI?.run && !env.GEMINI_API_KEY) return { status: 500, data: { error: "the Worker has neither the AI binding nor the GEMINI_API_KEY secret" } };
   let page = null;
@@ -429,8 +796,38 @@ async function story(env, body) {
     const why = !page ? "no answer" : page.status ? `HTTP ${page.status}` : `only ${page.text.length} characters of text`;
     return { status: 422, data: { error: `the article could not be read (${why})` } };
   }
+  const published = page.at || at; // the website's own time comes first
+  if (v2 && body?.s) {
+    // the page shows the story while it is written: one line of JSON for each part, { part: { h, p, q } }, and the
+    // finished one as the last line, { story } or { error }
+    const { readable, writable } = new TransformStream();
+    const out = writable.getWriter();
+    const send = (o) => out.write(new TextEncoder().encode(`${JSON.stringify(o)}\n`)).catch(() => {});
+    let last = "";
+    let at = 0;
+    const onText = (text) => {
+      if (Date.now() - at < 250 || !text.includes("}")) return;
+      const part = checked(soFar(text), lang, published, true, mostPoints(page));
+      const line = part && JSON.stringify(part);
+      if (!part?.p.length || line === last) return;
+      last = line;
+      at = Date.now();
+      send({ part });
+    };
+    writeStory(env, { lang, v2, title, page, published, key, began, onText })
+      .then((r) => send(r.data))
+      .finally(() => out.close().catch(() => {}));
+    return { status: 200, stream: readable };
+  }
+  return writeStory(env, { lang, v2, title, page, published, key, began });
+}
+async function writeStory(env, { lang, v2, title, page, published, key, began, onText }) {
   try {
-    const r = await ask(env, storyPrompt(lang, title || page.title, page.text), (out) => readStory(out, lang), 1200);
+    // (the page waits 45 seconds for all of it, reading the article included)
+    const totalMs = Math.max(8000, Math.min(36000, 42000 - (Date.now() - began)));
+    const r = v2
+      ? await ask(env, storyPrompt2(lang, page.title || title, page.text, published), (out) => readStory2(out, lang, published, mostPoints(page)), 2800, { tryMs: onText ? totalMs : 24000, totalMs, models: storyModels(env), onText })
+      : await ask(env, storyPrompt(lang, title || page.title, page.text), (out) => readStory(out, lang), 1200);
     if (!r.value) return { status: 502, data: { error: "the answer could not be read", tried: r.tried } };
     if (memo.size > 5000) memo.delete(memo.keys().next().value);
     memo.set(key, r.value);
@@ -488,13 +885,14 @@ async function aiJob(env, body) {
   const prompt = String(body?.prompt || "").slice(0, 60000);
   if (!prompt) return { status: 400, data: { error: "send the prompt" } };
   const max = Math.min(Math.max(Number(body?.max) || 2000, 64), 8000);
-  // the robot may ask for some of Cloudflare's models only (stories: Mistral, whose Hindi is the best of them)
-  const only = Array.isArray(body?.models) ? AI_MODELS.filter((m) => body.models.includes(m)) : null;
-  if (only && !only.length) return { status: 400, data: { error: `unknown models; these can be asked: ${AI_MODELS.join(", ")}` } };
+  // the robot may ask for some of Cloudflare's models only (stories: the one that writes them best)
+  const known = [...new Set([...AI_MODELS, ...STORY_MODELS])];
+  const only = Array.isArray(body?.models) ? known.filter((m) => body.models.includes(m)) : null;
+  if (only && !only.length) return { status: 400, data: { error: `unknown models; these can be asked: ${known.join(", ")}` } };
   const meta = {};
   try {
     // Cloudflare's models only (the robot comes here because Google is busy)
-    const r = await ask({ ...env, GEMINI_API_KEY: "" }, prompt, (out) => (typeof out === "string" && out.trim() ? out : null), max, { tryMs: 50000, totalMs: 60000, meta, ...(only ? { models: only } : {}) });
+    const r = await ask({ ...env, GEMINI_API_KEY: "" }, prompt, (out) => (typeof out === "string" && out.trim() ? out : null), max, { tryMs: only?.length === 1 ? 75000 : 45000, totalMs: 80000, meta, ...(only ? { models: only } : {}) });
     if (!r.value) return { status: 502, data: { error: "no answer", tried: r.tried } };
     return { status: 200, data: { text: r.value, model: r.model, tried: r.tried, ...(meta.usage ? { usage: meta.usage } : {}) } };
   } catch (e) {
@@ -578,7 +976,8 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: okOrigin(origin) ? 204 : 403, headers });
     if (request.method === "GET") return new Response(await status(env), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     if (request.method !== "POST") return json({ error: "use POST" }, 405, headers);
-    const { status: code, data } = await rewrite(request, env, origin);
+    const { status: code, data, stream } = await rewrite(request, env, origin);
+    if (stream) return new Response(stream, { status: code, headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", ...headers } });
     return json(data, code, headers);
   },
 };

@@ -1,6 +1,7 @@
 // The Simplest News — everything that happens in the browser. Small and without frameworks, so it stays fast.
-import { T, TABS, PLACE_TABS, ago, esc, istDay, itemHTML, qaHTML, slug, stockFile, thumb } from "./ui.js";
+import { T, TABS, PLACE_TABS, ago, districtKey, esc, istDay, itemHTML, slug, stockFile, storyHTML, thumb } from "./ui.js";
 import { foldText, gdeltItems, gdeltQuery, gdeltUrl, googleNewsUrl, parseQuery, rank } from "./search.js";
+import { placePanel, placeText } from "./panel.js";
 
 const D = document;
 const H = D.documentElement;
@@ -18,11 +19,12 @@ const $ = (s, el = D) => el.querySelector(s);
 const $$ = (s, el = D) => [...el.querySelectorAll(s)];
 const jsonCache = new Map();
 const getJSON = (p) => {
-  if (!jsonCache.has(p)) jsonCache.set(p, fetch(base + p).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  // (no internet just now: not remembered, so it is asked for again the next time)
+  if (!jsonCache.has(p)) jsonCache.set(p, fetch(base + p).then((r) => (r.ok ? r.json() : null)).catch(() => (jsonCache.delete(p), null)));
   return jsonCache.get(p);
 };
 const index = () => getJSON("/data/index.json");
-const placesData = () => getJSON("/data/places.json");
+const placesData = () => getJSON("/data/districts.json");
 const icons = {};
 $$(".gnav .chip").forEach((a) => {
   const m = /\/([a-z-]+)\/$/.exec(a.getAttribute("href") || "");
@@ -84,133 +86,132 @@ function refreshTimes(el = D) {
 }
 refreshTimes();
 
-// ---------- the reader's area ----------
-let loc = store.get("loc", null);
+// ---------- the reader's place ----------
+// "loc" on this phone = their own place: typed, tapped or found with GPS (panel.js). Until there is one, "locGuess" is a
+// rough guess from their internet address (approx). It is shown as a question ("Jaipur?"), looked up again after a day
+// (so it changes when the answer changes) and forgotten after 7 days. It never replaces the reader's own place.
+const PLACE_V = 2; // the version of a saved place: one from before is repaired once
+const DAY = 86400e3;
+let own = store.get("loc", null);
+if (own?.approx) store.set("loc", (own = null)); // (before, a guess was kept there for ever: now it is asked for again)
+let guess = store.get("locGuess", null);
+const guessDays = () => (Date.now() - (guess?.at || 0)) / DAY;
+let loc = own || (guessDays() < 7 ? guess : null);
+const placeKey = (l) => [l?.c, l?.s, l?.d, l?.t, l?.l].join("/");
 
-async function canon(s, name) {
-  const P = await placesData();
-  const a = P?.alias?.[s] || {};
-  if (a["*"]) return a["*"];
-  const k = slug(name);
-  return a[k] || k;
-}
 const clean = (n = "") => String(n).replace(/\b(district|tehsil|block|taluk|taluka|subdivision)\b/gi, "").replace(/\s+/g, " ").trim();
 
-async function fromBDC(d, approx) {
+// BigDataCloud's answer for an internet address -> a place like the ones of place.js
+async function fromBDC(d) {
   const P = await placesData();
   if (!d || !P) return null;
-  if (d.countryCode && d.countryCode !== "IN") return { c: "world", approx, names: { l: d.city || d.locality || d.countryName } };
+  const town = d.city || d.locality || "";
+  if (d.countryCode && d.countryCode !== "IN") return { c: "world", approx: true, names: { l: town || d.countryName }, at: Date.now() };
   let s = P.iso[d.principalSubdivisionCode] || "";
   if (!s) for (const [code, st] of Object.entries(P.states)) if (slug(st.en) === slug(d.principalSubdivision)) s = code;
   if (!s) return null;
   const adm = d.localityInfo?.administrative || [];
   const dist = adm.find((a) => a.adminLevel === 5 && /district/i.test(a.name || "")) || adm.find((a) => a.adminLevel === 5);
   const teh = adm.find((a) => a.adminLevel === 6 && /tehsil|taluk|block|subdivision|mandal/i.test(a.name || ""));
-  const town = d.city || d.locality || "";
   return {
     c: "in",
     s,
-    d: dist ? await canon(s, dist.name) : "",
+    d: districtKey(P, s, dist?.name) || districtKey(P, s, town), // (its answer for Kolkata names no district)
     t: teh ? slug(teh.name) : "",
     l: town ? slug(town) : "",
-    approx,
+    approx: true,
     names: { d: clean(dist?.name), t: clean(teh?.name), l: town },
     at: Date.now(),
   };
 }
 
-async function fromOSM(a) {
-  const P = await placesData();
-  if (!a || !P) return null;
-  if (a.country_code && a.country_code !== "in") return { c: "world", names: { l: a.city || a.town || a.country } };
-  let s = "";
-  for (const [code, st] of Object.entries(P.states)) if (slug(st.en) === slug(a.state)) s = code;
-  if (!s) return null;
-  const town = a.village || a.town || a.city || a.suburb || a.hamlet || "";
-  return { c: "in", s, d: a.state_district ? await canon(s, a.state_district) : "", t: a.county ? slug(a.county) : "", l: town ? slug(town) : "", approx: false, names: { d: clean(a.state_district), t: clean(a.county), l: town }, at: Date.now() };
+let asking = null; // (one request at a time: the top bar and the District tab may both need it)
+function guessFromInternet() {
+  if (own || guessDays() < 1) return Promise.resolve();
+  return (asking ||= (async () => {
+    try {
+      const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en", { signal: AbortSignal.timeout?.(8000) });
+      const l = await fromBDC(await r.json());
+      if (l && !own) store.set("locGuess", (guess = l));
+    } catch {}
+    if (!own) loc = guessDays() < 7 ? guess : null;
+    asking = null;
+  })());
 }
 
-async function guessFromInternet() {
-  try {
-    const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en", { signal: AbortSignal.timeout(8000) });
-    const l = await fromBDC(await r.json(), true);
-    if (l) store.set("loc", (loc = l));
-  } catch {}
-  return loc;
-}
+// place.js: names, PIN codes and maps. Loaded only when it is needed; null when it can't be. Then it is asked for again the
+// next time, with "#1", "#2" …, because some browsers remember that an address did not work
+let placeJob = null;
+let placeTries = 0;
+const placeModule = () => (placeJob ||= import("./place.js" + (placeTries ? `#${placeTries}` : "")).catch(() => (placeTries++, (placeJob = null))));
 
-function gps() {
-  const btn = $("[data-loc-chip]");
-  if (!navigator.geolocation) return alert(T[lang].gpsDenied);
-  if (btn) {
-    btn.disabled = true;
-    btn.classList.add("is-busy");
-  }
-  navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      const { latitude: la, longitude: lo } = pos.coords;
-      let l = null;
-      try {
-        const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${la}&longitude=${lo}&localityLanguage=en`, { signal: AbortSignal.timeout(10000) });
-        l = await fromBDC(await r.json(), false);
-      } catch {}
-      if (!l || !l.d) {
-        try {
-          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${la}&lon=${lo}&zoom=14&addressdetails=1&accept-language=en`, { signal: AbortSignal.timeout(10000) });
-          l = (await fromOSM((await r.json()).address)) || l;
-        } catch {}
-      }
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.remove("is-busy");
-      }
-      if (!l) return alert(T[lang].noPlace);
-      store.set("loc", (loc = l));
-      showPlace();
-      if (list.ready && PLACE_TABS.has(list.tab)) loadAndRender();
-    },
-    () => {
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.remove("is-busy");
-      }
-      alert(T[lang].gpsDenied);
-    },
-    { enableHighAccuracy: false, timeout: 15000, maximumAge: 6 * 3600e3 },
-  );
+function setPlace(l) {
+  store.set("loc", (loc = own = { ...l, approx: false, at: Date.now(), v: PLACE_V }));
+  store.set("locGuess", (guess = null));
+  showPlace();
+  reloadPlace();
 }
-$("[data-loc-chip]")?.addEventListener("click", gps);
+const reloadPlace = () => view?.tab && PLACE_TABS.has(list.tab) && loadAndRender();
 
-// The reader's place in the top bar: "📍 Sanganer" on phones, "📍 Sanganer, Jaipur, Rajasthan" on computers.
-// Tapping it finds the exact place with GPS.
+// A place saved before this version: its district gets today's spelling, once
+async function repairPlace() {
+  const was = own;
+  const l = (await placesData()) && (await (await placeModule())?.fixLoc(was).catch(() => null));
+  if (!l || own !== was) return; // (no internet just now, or a new place was chosen meanwhile)
+  store.set("loc", (loc = own = { by: "gps", ...l, v: PLACE_V }));
+  showPlace();
+  if (placeKey(own) !== placeKey(was)) reloadPlace();
+}
+// The place was changed on another page, and "Back" shows this page as it was left
+addEventListener("pageshow", (e) => {
+  const l = e.persisted && store.get("loc", null);
+  if (!l || placeKey(l) === placeKey(own)) return;
+  loc = own = l;
+  showPlace();
+  reloadPlace();
+});
+
+// The panel "Your place": opened by the button in the top bar, and by the buttons in an empty District or State tab
+const panel = placePanel({
+  lang: () => lang,
+  fine,
+  page: placesData,
+  place: placeModule,
+  loc: () => loc,
+  save: setPlace,
+  news(l) {
+    const tab = l.d ? "district" : "state";
+    if (!view?.tab) return (location.href = `${base}/all/${tab}/`);
+    runSearch(""); // (a search ends: all news from there)
+    if (list.tab !== tab) setTab(tab);
+  },
+});
+D.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-loc-chip], [data-set-place]");
+  if (!b) return;
+  closePop();
+  panel.open(b);
+});
+
+// The reader's place in the top bar: "📍 Sanganer" on phones, "📍 Sanganer, Jaipur, Rajasthan" on computers,
+// "📍 Jaipur?" while it is only a guess
 async function showPlace() {
   const chip = $("[data-loc-chip]");
   if (!chip) return;
-  const L = T[lang];
-  const short = $("[data-loc-short]", chip);
-  const full = $("[data-loc-full]", chip);
   chip.hidden = false;
-  if (!loc) {
-    short.textContent = full.textContent = L.setPlace;
-    chip.classList.add("is-approx");
-    chip.title = L.useGps;
-    return;
-  }
-  const P = await placesData();
-  const key = loc.d ? `${loc.s}/${loc.d}` : "";
-  const hiD = P?.names?.[key];
-  const dName = lang === "hi" && hiD ? hiD : loc.names?.d || "";
-  const lName = lang === "hi" && P?.names?.[`${key}/${loc.l}`] ? P.names[`${key}/${loc.l}`] : loc.names?.l || "";
-  const st = P?.states?.[loc.s]?.[lang] || "";
-  const parts = [lName, dName && dName !== lName ? dName : "", st].filter(Boolean);
-  full.textContent = parts.join(", ") || L.setPlace;
-  short.textContent = lName || dName || st || L.setPlace;
-  chip.classList.toggle("is-approx", !!loc.approx);
-  chip.title = loc.approx ? `${parts.join(", ")} (${L.approx}) — ${L.useGps}` : `${parts.join(", ")} — ${L.useGps}`;
+  const P = loc && (await placesData());
+  const L = T[lang].place;
+  const t = loc && placeText(loc, lang, P);
+  const name = t?.short && (loc.approx ? `${t.short}?` : t.bar);
+  $("[data-loc-short]", chip).innerHTML = !name ? esc(L.set) : `<span>${esc(t.short)}</span>${loc.approx ? "?" : ""}`;
+  $("[data-loc-full]", chip).textContent = name || L.setYours;
+  chip.classList.toggle("is-approx", !name || !!loc.approx);
+  chip.title = name && loc.approx ? L.guess(t.short) : name || L.setYours;
+  chip.setAttribute("aria-label", !name ? L.setYours : `${L.title}: ${name}${loc.approx ? "" : lang === "hi" ? "।" : "."} ${L.change}`);
 }
 
 // ---------- lists: which stories, in what order ----------
-const list = { ready: false, dynamic: false, loading: 0, tab: view?.tab, groups: [], q: "", query: null, rank: null, sort: store.get("sort", "newest"), day: "all", date: "", from: "", to: "", keys: [], loaded: [], ids: new Set(), days: [], next: 0, shown: 30, items: [] };
+const list = { ready: false, dynamic: false, loading: 0, tab: view?.tab, groups: [], q: "", query: null, rank: null, sort: store.get("sort", "newest"), day: "all", date: "", from: "", to: "", keys: [], loaded: [], ids: new Set(), ofStock: new Set(), days: [], next: 0, fill: null, shown: 30, items: [] };
 const PLACE_KEY_TABS = new Set(["district"]); // this tab reads the district's list and filters it here
 
 // The groups shown: one or more, picked with the group buttons (remembered on this phone). None = all news.
@@ -238,7 +239,11 @@ const watching = () => !list.q && list.groups.length === 1 && list.groups[0] ===
 // summary. Spellings are forgiven and rare words count most (src/assets/js/search.js).
 const searching = () => !!list.q;
 const found = (it) => !!list.rank?.tiers.has(it);
-const reRank = () => (list.rank = rank(list.loaded, list.query || (list.query = parseQuery(list.q))));
+const reRank = () => {
+  list.rank = rank(list.loaded.filter((it) => !it.old), list.query || (list.query = parseQuery(list.q)));
+  // older stories are weighed by old.js; those that the reader asked for at the end of the list stay below the others
+  for (const it of list.loaded) if (it.old) list.rank.tiers.set(it, olderNow().below ? it.tier / 100 : it.tier);
+};
 // company news is often in Business, so the Stocks box looks there too
 const loadGroups = () => (watching() ? ["stock-market", "business"] : list.groups);
 
@@ -268,8 +273,9 @@ function inTab(it, tab) {
   if (tab === "world") return true;
   if (tab === "country") return it.sc !== "world";
   if (!loc || loc.c !== "in" || it.p[0] !== loc.s) return false;
-  return tab === "state" || it.p[1] === loc.d;
+  return tab === "state" || ofDistrict(it);
 }
+const ofDistrict = (it) => !!loc.d && it.p[1] === loc.d;
 
 function keep(it) {
   const { tab } = list;
@@ -279,27 +285,26 @@ function keep(it) {
     // the place tabs only news from the reader's state / district
     if (!dayWanted(istDay(it.t * 1000))) return false;
     if (PLACE_TABS.has(tab) && !(loc?.c === "in" && it.p[0] === loc.s)) return false;
-    if (PLACE_KEY_TABS.has(tab) && it.p[1] !== loc.d) return false;
+    if (PLACE_KEY_TABS.has(tab) && !ofDistrict(it)) return false;
   } else if (PLACE_KEY_TABS.has(tab)) {
     if (!inGroups(it)) return false;
   }
-  return !watching() || matchesWatch(it);
+  return !watching() || list.ofStock.has(it.i) || matchesWatch(it);
 }
 
-// All news about the reader's stocks at once: one small file per listed company (made by the build), and for names
-// typed by the reader that aren't in the list, the day files of all groups, India and world.
-const WIDE = ["all", "stock-market", "business", "tech", "ai", "startup", "money"];
-async function loadWatch() {
+// All news about the reader's stocks at once: one small file per listed company (made by the build from every word of
+// the stories), and for names typed by the reader that aren't in the list, the search files (all stories of a day).
+async function loadWatch(my) {
   const idx = await index();
-  Object.assign(list, { keys: [], loaded: [], ids: new Set(), next: 0, days: [] });
+  Object.assign(list, { keys: [], loaded: [], ids: new Set(), ofStock: new Set(), next: 0, days: [], fill: null });
   if (!idx) return;
   const have = idx.stocks?.[lang] || {};
-  const jobs = watch.filter((w) => w.s && have[w.s]).map((w) => getJSON(`/data/${lang}/stock/${stockFile(w.s)}.json`));
-  if (watch.some((w) => !w.s)) {
-    for (const k of WIDE.flatMap((g) => [`in/${g}`, `world/${g}`])) for (const d of (idx.days[k] || []).filter(dayWanted)) jobs.push(getJSON(`/data/${lang}/${k}/${d}.json`));
-  }
-  for (const f of await Promise.all(jobs)) {
+  const listed = watch.filter((w) => w.s && have[w.s]).map((w) => getJSON(`/data/${lang}/stock/${stockFile(w.s)}.json`));
+  const typed = watch.some((w) => !w.s) ? (idx.days.search || []).filter(dayWanted).map((d) => getJSON(`/data/${lang}/search/${d}.json`)) : [];
+  for (const [i, f] of (await Promise.all([...listed, ...typed])).entries()) {
+    if (my !== gen) return;
     for (const it of f || []) {
+      if (i < listed.length) list.ofStock.add(it.i);
       if (list.ids.has(it.i)) continue;
       list.ids.add(it.i);
       list.loaded.push(it);
@@ -333,7 +338,7 @@ async function watchEntries() {
 }
 let watchTests = [];
 const matchesWatch = (it) => {
-  const text = [it.h, it.x || "", ...(it.q || [])].join(" \n ");
+  const text = [it.h, it.x || "", it.s || ""].join(" \n ");
   return watchTests.some((r) => r.test(text));
 };
 
@@ -380,6 +385,8 @@ function order(items) {
 // A search: the stories with more of the words first, each part in the reader's order (newest first, …).
 // Other websites' news (found for the same words) joins the first part, by time.
 function arrange(items) {
+  // a district with little news: its own stories first, then its state's
+  if (list.fill) return [...order(items.filter(ofDistrict)), ...order(items.filter((it) => !ofDistrict(it)))];
   const ext = extItems();
   if (!searching() || !list.rank) return order([...items, ...ext]);
   const by = new Map();
@@ -395,41 +402,206 @@ function arrange(items) {
   return [...by.keys()].sort((a, b) => b - a).flatMap((t) => order(by.get(t)));
 }
 
+// ---------- older days: the ones before the last 7 ----------
+// The website keeps them in small compressed files, and old.js reads these. It is loaded only when the reader picks an
+// old day, taps "Older news" at the end of a list, or searches. In list.days an older day is a function that reads it.
+let oldDays = []; // the older days the website has, newest first
+let firstDay = ""; // the first day it has news of
+let allDays = 0; // how many days it has in all
+function knowDays(idx) {
+  if (!idx || idx.old === oldDays) return;
+  oldDays = idx.old || [];
+  const days = [...(idx.days.search || []), ...oldDays];
+  allDays = days.length;
+  firstDay = days[days.length - 1] || "";
+  syncControls();
+}
+let oldJs = null;
+const oldNews = () =>
+  (oldJs ||= import("./old.js")
+    .catch(() => import(`./old.js?${Date.now()}`)) // (a browser may remember that it could not be loaded)
+    .then((old) => (old.start(base), old))
+    .catch((e) => {
+      oldJs = null;
+      throw e;
+    }));
+const picked = () => list.day === "pick" || list.day === "range";
+const finding = () => searching() || watching(); // older news is found by words, not day by day
+
+// What the button "Older news" does in the open list. left: the older days it can still go on with, asked: a search
+// has looked for older news (below: with the button), failed: what could not be read (no internet), none: it looked back
+// to this day in vain
+const older = { of: null };
+function olderNow() {
+  if (older.of !== list.days) Object.assign(older, { of: list.days, left: list.day === "all" && !finding() ? [...oldDays] : [], asked: false, below: false, busy: false, failed: [], none: "" });
+  return older;
+}
+function olderStep(read) {
+  return async function step() {
+    const { days } = list;
+    if (!list.loaded.length && !older.busy) $("[data-lists]")?.classList.add("is-busy");
+    try {
+      return await read(await oldNews());
+    } catch {
+      if (days === list.days) olderNow().failed.push(step);
+      return [];
+    }
+  };
+}
+// (the District tab reads the district's list; its stories in the chosen groups are those that are also in these lists)
+const olderRows = (old, day, keys) => old.dayRows(day, keys, lang, PLACE_KEY_TABS.has(list.tab) ? list.groups.map((g) => keyFor("state", g)) : []);
+const olderDay = (day, keys) => olderStep((old) => olderRows(old, day, keys));
+function pickedOlder(idx, keys) {
+  knowDays(idx);
+  return picked() && !finding() && keys.length ? oldDays.filter(dayWanted).map((d) => olderDay(d, keys)) : [];
+}
+// finds the older stories for a search or for the reader's own stocks; they are read some at a time
+function findOlder() {
+  const { days, ofStock } = list;
+  return olderStep(async (old) => {
+    const place = PLACE_TABS.has(list.tab) ? (list.tab === "state" ? loc.s : `${loc.s}/${loc.d}`) : "";
+    const found = searching() ? await old.search(list.query, place, dayWanted) : await old.stocks(watch.filter((w) => w.s).map((w) => stockFile(w.s)), watch.filter((w) => !w.s).map((w) => parseQuery(w.t)), dayWanted);
+    if (days !== list.days) return []; // the reader has opened another list meanwhile
+    const read = (some) => async () => {
+      const its = await some(lang);
+      its.forEach((it) => ofStock.add(it.i));
+      return its;
+    };
+    days.splice(list.next, 0, ...found.map((some) => olderStep(read(some))));
+    list.span = period(true);
+    return [];
+  });
+}
+// The days of the open list, for "No news about … in the last 7 days"
+function period(withOlder) {
+  if (list.day === "all") return allDays - (withOlder ? 0 : oldDays.length);
+  const [a, b] = { today: [today(), today()], yesterday: [shiftDay(today(), -1), shiftDay(today(), -1)], pick: [list.date, list.date], range: fromTo() }[list.day];
+  return T[lang].onDays(a, b);
+}
+
+// The button at the end of the list
+function showOlder() {
+  const more = $("[data-more]");
+  if (!more) return;
+  let box = $("[data-older]");
+  if (!box) {
+    box = D.createElement("div");
+    box.dataset.older = "";
+    box.innerHTML = `<p class="empty"></p><button type="button" class="btn btn--more"></button>`;
+    $("button", box).addEventListener("click", goOlder);
+    more.before(box);
+  }
+  const L = T[lang];
+  const o = olderNow();
+  const btn = $("button", box);
+  $("[data-lists]").classList.remove("is-busy");
+  if (o.busy || o.failed.length) more.hidden = true;
+  if (o.failed.length && !list.items.length) $("[data-lists] .empty")?.remove(); // (not "No news": it could not be read)
+  const next = finding() ? !o.asked && oldDays.some(dayWanted) && keyFor(list.tab, "all") : o.left.length && list.keys.length;
+  box.hidden = !list.ready || !!list.loading || !more.hidden || !(o.busy || o.failed.length || next);
+  btn.disabled = o.busy;
+  btn.textContent = o.busy ? (searching() ? L.searching : L.loading) : o.failed.length ? L.retry : searching() && !picked() ? L.searchOlder(allDays) : L.older;
+  $("p", box).textContent = o.busy ? "" : o.failed.length ? L.olderFail : o.none ? L.olderNone(o.none) : "";
+}
+async function goOlder(tap) {
+  const o = olderNow();
+  const { days } = list;
+  if (o.busy) return;
+  const had = list.items.length;
+  o.busy = true;
+  o.none = "";
+  showOlder();
+  if (o.failed.length) days.splice(list.next, 0, ...o.failed.splice(0));
+  else if (finding()) {
+    o.asked = true;
+    o.below = !!tap && had > 0;
+    days.push(findOlder());
+  }
+  // days without news for this list are skipped, but not more than 10 at once
+  for (let i = 0; i < 10 && list.items.length === had && !o.failed.length; i++) {
+    if (list.next === days.length) {
+      if (!o.left.length) break;
+      o.none = o.left.shift();
+      days.push(olderDay(o.none, list.keys));
+    }
+    await more();
+    if (days !== list.days) return; // the reader has opened another list meanwhile
+  }
+  if (list.items.length > had || o.failed.length || !o.left.length) o.none = "";
+  o.busy = false;
+  redraw();
+  if (searching()) drawOx();
+}
+// By itself: a search that finds little in the last 7 days, and the reader's own stocks on an old day
+const wantsOlder = () => finding() && (searching() || picked()) && !olderNow().asked && oldDays.some(dayWanted) && keyFor(list.tab, "all") && list.items.filter((it) => !it.web).length < 10;
+// (key) => how many stories a list has on the older days that are open
+async function olderCounts() {
+  const days = picked() ? oldDays.filter(dayWanted) : [];
+  const counts = days.length ? await oldNews().then((old) => Promise.all(days.map(old.counts))).catch(() => []) : [];
+  return (key) => counts.reduce((n, count) => n + count(key), 0);
+}
+
 const today = () => istDay(Date.now());
 const shiftDay = (day, n) => istDay(Date.parse(`${day}T12:00:00+05:30`) + n * 86400e3);
+
+const fromTo = () => [list.from, list.to].sort(); // "Pick dates…" (they may be chosen the wrong way round)
 
 function dayWanted(d) {
   if (list.day === "today") return d === today();
   if (list.day === "yesterday") return d === shiftDay(today(), -1);
   if (list.day === "pick") return d === list.date;
-  if (list.day === "range") return (!list.from || d >= list.from) && (!list.to || d <= list.to);
+  if (list.day === "range") return d >= fromTo()[0] && d <= fromTo()[1];
   return true;
 }
 
-async function loadDays() {
+const daysOf = (idx, keys) => [...new Set(keys.flatMap((k) => idx.days[k] || []))].sort().reverse().filter(dayWanted).concat(pickedOlder(idx, keys));
+async function loadDays(my = gen) {
   const idx = await index();
+  if (my !== gen) return; // (the reader was faster than the network, and wants another list now)
   const keys = keysFor(list.tab);
-  Object.assign(list, { keys, loaded: [], ids: new Set(), next: 0, days: [] });
-  if (!keys.length || !idx) return;
-  list.days = [...new Set(keys.flatMap((k) => idx.days[k] || []))].sort().reverse().filter(dayWanted);
+  Object.assign(list, { keys, loaded: [], ids: new Set(), next: 0, days: [], fill: null });
+  if (!idx) return;
+  list.days = daysOf(idx, keys);
   // one day first (small and fast); a second one only when the first is nearly empty.
   // For the reader's own stocks: older days too, until enough news about them is found.
   await loadMore(1);
+  if (my !== gen) return;
   if (searching()) {
     // a search keeps reading older days until it has a page of results (the words are weighed again each time)
-    for (reRank(); list.loaded.filter(keep).length < 30 && list.next < list.days.length; reRank()) await loadMore(1);
+    for (reRank(); my === gen && list.loaded.filter(keep).length < 30 && list.next < list.days.length; reRank()) await loadMore(1);
     return;
   }
   const want = watching() ? 15 : 40;
   while (list.loaded.filter(keep).length < want && list.next < list.days.length && (watching() || list.next < 2)) await loadMore(1);
+  if (list.tab === "district" && loc?.c === "in" && keys === list.keys) await fillFromState(idx);
+}
+
+// The District tab when the district has little news (fewer than 5 stories for the chosen days and groups): its state's
+// newest stories follow below its own, under "More from Rajasthan", and the button "More news" goes on with the state's.
+async function fillFromState(idx) {
+  const { keys } = list;
+  const few = (n) => list.loaded.filter(keep).length < n;
+  if (few(5)) await loadMore(list.days.length); // first the district's other days
+  const P = await placesData();
+  if (keys !== list.keys || !few(5)) return; // (another list was opened meanwhile, or enough news after all)
+  const more = keysFor("state");
+  Object.assign(list, { keys: more, days: daysOf(idx, more), next: 0, fill: P?.states?.[loc.s] || {} });
+  while (more === list.keys && few(40) && list.next < Math.min(2, list.days.length)) await loadMore(1);
 }
 
 async function loadMore(n = 1) {
   const idx = await index();
   const keys = list.keys;
-  const take = list.days.slice(list.next, list.next + n);
+  // (never two older days at once: they are bigger)
+  const take = list.days.slice(list.next, list.next + n).filter((d, i, all) => typeof all[i - 1] !== "function");
   list.next += take.length;
-  const files = await Promise.all(take.flatMap((d) => keys.filter((k) => idx?.days[k]?.includes(d)).map((k) => getJSON(`/data/${lang}/${k}/${d}.json`))));
+  const read = async (d) => {
+    if (typeof d === "function") return [await d()];
+    const got = await Promise.all(keys.filter((k) => idx?.days[k]?.includes(d)).map((k) => getJSON(`/data/${lang}/${k}/${d}.json`)));
+    // (gone: this page was open over midnight, and the day is one of the older days now)
+    return got.some(Boolean) ? got : [await oldNews().then((old) => olderRows(old, d, keys)).catch(() => null)];
+  };
+  const files = (await Promise.all(take.map(read))).flat();
   if (keys !== list.keys) return; // the reader switched to other groups meanwhile
   // a story in two picked groups is shown once
   for (const f of files) {
@@ -441,13 +613,19 @@ async function loadMore(n = 1) {
   }
 }
 
-function emptyText() {
-  if (list.loading) return T[lang].searching;
-  if (!loc && PLACE_TABS.has(list.tab)) return T[lang].finding;
-  if (searching()) return T[lang].noResults(list.q, list.span || 1);
+function emptyHTML() {
+  const L = T[lang].place;
+  const ask = (text, btn) => `${esc(text)}<br><button type="button" class="btn" data-set-place aria-haspopup="dialog">${esc(btn)}</button>`;
+  if (list.loading) return esc(T[lang].searching);
+  if (PLACE_TABS.has(list.tab)) {
+    if (!loc) return asking ? esc(L.finding) : ask(L.unknown, L.setYours);
+    if (loc.c !== "in") return ask(L.abroad, L.setIndia);
+    if (!loc.d && list.tab === "district") return ask(L.noDistrict, L.setDistrict);
+  }
+  if (searching()) return esc(T[lang].noResults(list.q, list.span || 1));
   // "No news about TCS in the last 3 days."
-  if (watching()) return list.watchNames && list.span ? T[lang].noStockNewsDays(list.watchNames, list.span) : T[lang].noStockNews;
-  return T[lang].empty;
+  if (watching()) return esc(list.watchNames && list.span ? T[lang].noStockNewsDays(list.watchNames, list.span) : T[lang].noStockNews);
+  return esc(T[lang].empty);
 }
 
 function adSlot() {
@@ -489,10 +667,13 @@ function render() {
   // while a search reads its files: "Searching…" (not the old stories, and not "No news" yet)
   const shown = list.loading ? [] : list.items.slice(0, list.shown);
   const ctx = rctx();
-  const html = (a) => a.map((it) => itemHTML(it, lang, ctx)).join("");
-  chunks[0].innerHTML = shown.length ? html(shown.slice(0, 6)) : `<p class="empty">${esc(emptyText())}</p>`;
-  chunks[1].innerHTML = html(shown.slice(6, 18));
-  chunks[2].innerHTML = html(shown.slice(18));
+  // "More from Rajasthan" stands before the first story that is not from the reader's district (see fillFromState)
+  const cut = list.fill ? shown.findIndex((it) => !ofDistrict(it)) : -1;
+  const heading = `<h2 class="list__more">${esc(T[lang].place.moreFrom(list.fill?.[lang] || T[lang].tabs.state))}</h2>`;
+  const html = (from, to) => shown.slice(from, to).map((it, i) => (from + i === cut ? heading : "") + itemHTML(it, lang, ctx)).join("");
+  chunks[0].innerHTML = (shown.length && cut ? "" : `<p class="empty">${emptyHTML()}</p>`) + html(0, 6);
+  chunks[1].innerHTML = html(6, 18);
+  chunks[2].innerHTML = html(18);
   $$(".ad", el).forEach((a, i) => (a.style.display = shown.length > (i === 0 ? 6 : 18) ? "" : "none"));
   const more = $("[data-more]");
   if (more) more.hidden = !!list.loading || (searching() && !shown.length) || !(list.items.length > list.shown || list.next < list.days.length);
@@ -504,9 +685,11 @@ async function loadAndRender() {
   if (!view?.tab) return;
   const my = ++gen;
   if (PLACE_TABS.has(list.tab) && !loc) {
+    const guessed = guessFromInternet();
     render();
-    await guessFromInternet();
+    await guessed;
     showPlace();
+    if (my !== gen) return;
   }
   outside(); // other news websites (slow), at the same time as our own files; hidden when not searching
   if (searching()) {
@@ -515,18 +698,20 @@ async function loadAndRender() {
     watchTests = [];
     list.loading = my;
     render();
-    list.span = (await index())?.span || 0;
-    await loadDays();
+    knowDays(await index());
+    list.span = period();
+    await loadDays(my);
     if (list.loading === my) list.loading = 0;
   } else if (watching()) {
     const entries = await watchEntries();
     watchTests = wordTests(entries.flatMap((w) => w.k));
     list.watchNames = entries.map((w) => (lang === "hi" ? w.hi || w.en : w.en || w.hi)).join(", ");
-    list.span = (await index())?.span || 0;
-    await loadWatch();
+    knowDays(await index());
+    list.span = period();
+    await loadWatch(my);
   } else {
     watchTests = [];
-    await loadDays();
+    await loadDays(my);
   }
   if (my !== gen) return;
   list.loading = 0;
@@ -537,11 +722,13 @@ async function loadAndRender() {
   listSig = sigOf(list.items);
   render();
   if (searching()) drawOx(); // other websites' news that arrived meanwhile: its simple headlines
+  if (wantsOlder()) goOlder();
 }
 
 // A nearly empty tab points to the tab with the most stories for the same groups:
 // "See 94 stories in Country →"
 async function seeMore() {
+  showOlder();
   let el = $("[data-seemore]");
   if (!el) {
     const box = $("[data-lists]");
@@ -563,11 +750,12 @@ async function seeMore() {
     const n = idx?.n?.[lang];
     if (!n) return;
     const gs = list.groups.length ? list.groups : ["all"];
+    const olderIn = await olderCounts();
     count = (tab) =>
       gs
         .map((g) => keyFor(tab, g))
         .filter(Boolean)
-        .reduce((sum, k) => sum + (idx.days[k] || []).reduce((s, d, i) => s + (dayWanted(d) ? n[k]?.[i] || 0 : 0), 0), 0);
+        .reduce((sum, k) => sum + olderIn(k) + (idx.days[k] || []).reduce((s, d, i) => s + (dayWanted(d) ? n[k]?.[i] || 0 : 0), 0), 0);
   }
   let best = null;
   for (const tab of ["state", "country", "world"]) {
@@ -588,28 +776,42 @@ D.addEventListener("click", (e) => {
 });
 
 async function more() {
-  if (list.items.length <= list.shown && list.next < list.days.length) {
+  const { days } = list;
+  const had = list.items.length;
+  // days that have nothing for this list are skipped, but not more than 10 at once
+  for (let i = 0; i < 10 && list.items.length === had && had <= list.shown && list.next < list.days.length && !olderNow().failed.length; i++) {
     await loadMore(1);
+    if (days !== list.days) return; // the reader has opened another list meanwhile
     if (searching()) reRank();
     // newly loaded (older) stories go below the ones already shown
     const known = new Set(list.items.map((i) => i.i));
-    list.items.push(...arrange(list.loaded.filter((it) => !known.has(it.i) && keep(it))));
+    list.items.push(...arrange(list.loaded.filter((it) => !known.has(it.i) && keep(it))).filter((it) => !known.has(it.i)));
   }
   list.shown += 30;
-  render();
+  redraw();
 }
-let busy = false;
+// the list drawn again, with its open stories still open (so nothing on the screen jumps)
+function redraw() {
+  const open = $$(".it.is-open").map((a) => a.dataset.id);
+  render();
+  for (const id of open) {
+    const art = $$(".it").find((a) => a.dataset.id === id);
+    if (art) openItem(art, false);
+  }
+}
+let busy = null; // the list (its days) that is loading more stories just now
 async function onMore() {
-  if (busy || list.loading) return;
-  busy = true;
+  const { days } = list;
+  if (busy === days || list.loading) return;
+  busy = days;
   if (!list.dynamic) {
     // the page's own list becomes a list drawn from the data files, then grows
     list.items = arrange(list.loaded.filter(keep));
     list.shown = 30;
-    render();
+    redraw();
   }
   await more();
-  busy = false;
+  if (busy === days) busy = null;
 }
 $("[data-more]")?.addEventListener("click", async () => {
   await onMore();
@@ -624,19 +826,14 @@ function syncControls() {
   $$("[data-sort]").forEach((s) => (s.value = list.sort));
   $$("[data-day]").forEach((s) => (s.value = list.day));
   const max = today();
-  const min = shiftDay(max, -6); // stories are kept 7 days
-  $$("[data-date]").forEach((i) => {
-    i.hidden = list.day !== "pick";
-    i.max = max;
-    i.min = min;
-    if (list.date) i.value = list.date;
-  });
+  const min = firstDay || shiftDay(max, -6);
+  if (picked() && oldDays.length) oldNews().catch(() => {}); // (ready when the reader has chosen the day)
+  $$("[data-date]").forEach((i) => (i.hidden = list.day !== "pick"));
   $$("[data-range]").forEach((r) => (r.hidden = list.day !== "range"));
-  for (const [sel, key] of [["[data-from]", "from"], ["[data-to]", "to"]]) {
+  for (const [sel, key] of [["[data-date]", "date"], ["[data-from]", "from"], ["[data-to]", "to"]]) {
     $$(sel).forEach((i) => {
-      i.max = max;
-      i.min = min;
-      if (list[key]) i.value = list[key];
+      // (only what is new: a date that is just being typed with a keyboard would be lost)
+      for (const [k, v] of [["max", max], ["min", min], ["value", list[key]]]) if (v && i[k] !== v) i[k] = v;
     });
   }
 }
@@ -662,18 +859,12 @@ $$("[data-day]").forEach((s) =>
     loadAndRender();
   }),
 );
-$$("[data-date]").forEach((i) =>
+// one day, or a range of days: From … To
+$$("[data-date], [data-from], [data-to]").forEach((i) =>
   i.addEventListener("change", () => {
-    list.date = i.value;
-    syncControls();
-    loadAndRender();
-  }),
-);
-// a range of days: From … To (swapped when typed the wrong way round)
-$$("[data-from], [data-to]").forEach((i) =>
-  i.addEventListener("change", () => {
-    list[i.hasAttribute("data-from") ? "from" : "to"] = i.value;
-    if (list.from && list.to && list.from > list.to) [list.from, list.to] = [list.to, list.from];
+    if (i.validity.badInput || i.value.startsWith("0")) return; // only half typed (the year 0002)
+    const key = i.hasAttribute("data-from") ? "from" : i.hasAttribute("data-to") ? "to" : "date";
+    list[key] = i.value || list[key]; // (a field that was emptied gets its day back)
     syncControls();
     loadAndRender();
   }),
@@ -1083,18 +1274,53 @@ async function englishFor(q) {
     return "";
   }
 }
-// A story from the internet: its 9 short answers, written by the free AI from the article when it is opened
-const webAnswers = new Map(store.get("oxStory", []).filter((e) => Array.isArray(e) && Date.now() - e[2] < 3 * 86400e3).map(([k, v, t]) => [k, [v, t]]));
-async function webStory(it) {
+// A story from the internet: its points and short answers, written by the free AI from the article when it is opened
+const webAnswers = new Map(store.get("oxStory2", []).filter((e) => Array.isArray(e) && Date.now() - e[2] < 3 * 86400e3).map(([k, v, t]) => [k, [v, t]]));
+// Being written just now: show(part) is called with every part that is ready, and a second look at the same story
+// follows the same answer
+const webAsked = new Map();
+function webStory(it, show) {
   const k = `${lang}|${it.u}`;
   if (webAnswers.has(k)) return webAnswers.get(k)[0];
   if (!REWRITE) return null;
+  let w = webAsked.get(k);
+  if (!w) {
+    webAsked.set(k, (w = { see: [] }));
+    w.job = askStory(it, k, (part) => {
+      w.part = part;
+      w.see.forEach((f) => f(part));
+    }).finally(() => webAsked.delete(k));
+  }
+  w.see.push(show);
+  if (w.part) show(w.part);
+  return w.job;
+}
+// The Worker's answer: one line of JSON for each part of the story while it is written; the last line is the whole story
+async function readLines(r, onPart) {
+  if (!r.body?.getReader || !/ndjson/.test(r.headers.get("content-type") || "")) return r.json().catch(() => null);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let rest = "";
+  let data = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    rest += done ? "" : dec.decode(value, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop();
+    for (const line of lines) {
+      data = JSON.parse(line);
+      if (data.part) onPart(data.part);
+    }
+    if (done) return rest.trim() ? JSON.parse(rest) : data; // (the last line may come without its end)
+  }
+}
+async function askStory(it, k, onPart) {
   try {
-    const r = await fetch(REWRITE, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ mode: "story", lang, url: it.u, title: it.h0 }), signal: AbortSignal.timeout?.(30000) });
-    const data = await r.json().catch(() => null);
+    const r = await fetch(REWRITE, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ mode: "story", v: 2, s: 1, lang, url: it.u, title: it.h0, ...(it.t0 ? { t: it.t0 } : {}) }), signal: AbortSignal.timeout?.(45000) });
+    const data = await readLines(r, onPart);
     if (!r.ok || !Array.isArray(data?.story?.q)) return null;
     webAnswers.set(k, [data.story, Date.now()]);
-    store.set("oxStory", [...webAnswers].slice(-150).map(([key, [v, t]]) => [key, v, t]));
+    store.set("oxStory2", [...webAnswers].slice(-150).map(([key, [v, t]]) => [key, v, t]));
     return data.story;
   } catch {
     return null;
@@ -1108,12 +1334,16 @@ async function openWeb(art) {
   a?.setAttribute("aria-expanded", "true");
   const box = D.createElement("div");
   box.className = "it__qa";
-  box.innerHTML = `<p class="qa__wait">${esc(L.webWriting)}</p>`;
+  const wait = `<p class="qa__wait">${esc(L.webWriting)}</p>`;
+  box.innerHTML = wait;
+  box.setAttribute("aria-busy", "true");
   art.append(box);
-  const st = it && (await webStory(it));
+  // the parts that are ready are shown while the rest is still being written
+  const st = it && (await webStory(it, (part) => (box.innerHTML = storyHTML({ b: part.p, q: part.q }, lang) + wait)));
+  box.removeAttribute("aria-busy");
   if (!box.isConnected) return; // closed again meanwhile
   const go = `<div class="it__go"><a class="btn btn--go" href="${esc(it?.u || a?.href)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)}${it?.src ? ` ${esc(it.src)}` : ""} ↗</a></div>`;
-  box.innerHTML = st ? `${qaHTML({ q: st.q }, lang)}<p class="ox__credit">${esc(L.webNote)}</p>${go}` : `<p class="qa__coming">${esc(L.webFail)}</p>${go}`;
+  box.innerHTML = st ? `${storyHTML({ b: st.p, q: st.q }, lang)}<p class="ox__credit">${esc(L.webNote)}</p>${go}` : `<p class="qa__coming">${esc(L.webFail)}</p>${go}`;
 }
 function oxBox() {
   let el = $("[data-ox]");
@@ -1135,7 +1365,7 @@ function gdeltSpan() {
   if (list.day === "today") return range(today(), today());
   if (list.day === "yesterday") return range(shiftDay(today(), -1), shiftDay(today(), -1));
   if (list.day === "pick" && list.date) return range(list.date, list.date);
-  if (list.day === "range" && (list.from || list.to)) return range(list.from || shiftDay(today(), -6), list.to || today());
+  if (list.day === "range") return range(...fromTo());
   return "&timespan=3m";
 }
 async function outside(again = false) {
@@ -1222,7 +1452,7 @@ function extItems() {
     const t = n.t || now; // Google Trends' news is about now
     if (!dayWanted(istDay(t * 1000))) continue;
     const s = simpleOf(n.h); // the headline in simple words (the website's own one is the tooltip)
-    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
+    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t, t0: n.t || 0, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
   }
   return out;
 }
@@ -1236,12 +1466,7 @@ function refreshList() {
   const sig = sigOf(items);
   if (sig === listSig) return;
   listSig = sig;
-  const open = $$(".it.is-open").map((a) => a.dataset.id);
-  render();
-  for (const id of open) {
-    const art = $$(".it").find((a) => a.dataset.id === id);
-    if (art) openItem(art, false);
-  }
+  redraw();
 }
 function drawOx() {
   const box = oxBox();
@@ -1271,49 +1496,83 @@ ${shown.some((it) => !it.tr) ? `<p class="ox__credit">${L.oxCredit('<a href="htt
 }
 D.addEventListener("click", (e) => e.target.closest("[data-ox-retry]") && outside(true));
 
-// ---------- one story: data for the answers ----------
-async function findItem(id, el) {
-  let it = list.loaded.find((x) => x.i === id);
-  // a search result written by the AI carries no answers: they are in the story's own lists
-  if (it && (it.q || !it.k)) return it;
-  const found = it;
-  const art = el?.closest("[data-id]");
-  const dt = art && $("time", art)?.getAttribute("datetime");
-  const day = found ? istDay(found.t * 1000) : dt ? istDay(Date.parse(dt)) : today();
-  const [st, dist] = found?.p || [];
-  const own = found ? ["in/all", "world/all", st && `s-${st}/all`, st && dist && `d/${st}/${dist}`, ...(found.g || []).flatMap((g) => [`in/${g}`, `world/${g}`, st && `s-${st}/${g}`])] : [];
-  const idx = await index();
-  const keys = [...new Set([...own, ...keysFor(list.tab), ...(view?.keys || []), "in/all", "world/all"].filter((k) => k && k !== "search"))];
-  for (const k of keys) {
-    for (const d of [day, shiftDay(day, -1), shiftDay(day, 1)]) {
-      if (idx && !idx.days[k]?.includes(d)) continue;
-      const f = await getJSON(`/data/${lang}/${k}/${d}.json`);
-      it = f?.find((x) => x.i === id);
-      if (it) return it;
-    }
+// ---------- one story: its points and answers ----------
+// A story the AI has written: they are on its own page, in both languages (the lists carry only what a list shows).
+// Returns { hi, en: the page's HTML of them, u, src: { hi, en }: the original website }, or null when it can't be read.
+const ownPage = (art) => $(".it__link", art)?.getAttribute("href") === `${base}/story/${art.dataset.id}/`;
+const storyPages = new Map();
+function storyOf(id) {
+  if (!storyPages.has(id)) {
+    const read = async (opt) => {
+      const r = await fetch(`${base}/story/${id}/`, { signal: AbortSignal.timeout?.(20000), ...opt });
+      const doc = new DOMParser().parseFromString(r.ok ? await r.text() : "", "text/html");
+      const part = (l) => $(`.st__ans.l-${l}`, doc)?.innerHTML || "";
+      const fix = (l) => $(`.st__fix.l-${l}`, doc)?.outerHTML || ""; // the editor's correction, if there is one
+      const a = $(".st__src a", doc);
+      const src = (l) => $(`.l-${l}`, a || doc)?.textContent || "";
+      const g = $$(".st__groups a", doc).map((x) => x.getAttribute("href").split("/").filter(Boolean).pop());
+      return part("hi") && part("en") && a ? { hi: fix("hi") + part("hi"), en: fix("en") + part("en"), u: a.getAttribute("href"), src: { hi: src("hi"), en: src("en") }, g } : null;
+    };
+    // (the browser may still have the page as it was before an update: then it is asked for a new copy)
+    const at = list.loaded.find((x) => x.i === id)?.old; // an older story: from its file (old.js)
+    const job = (at ? oldNews().then((old) => old.open(id, at)) : read())
+      .then((st) => st || read({ cache: "reload" }))
+      .catch(() => null)
+      .then((st) => st || oldNews().then((old) => old.open(id)).catch(() => null)) // (its page is gone: an older story now)
+      .then((st) => {
+        if (!st) storyPages.delete(id); // (no internet just now: asked again next time)
+        return st;
+      });
+    storyPages.set(id, job);
   }
-  return found || null;
+  return storyPages.get(id);
+}
+// (on a place's or a story's page there are no lists loaded: what "Relevant" learns from is on the page itself)
+const fromPage = (art, st) => st && { h: $(".it__h", art)?.textContent || "", g: st.g };
+// A story the AI has not written yet: its first words are in the lists
+async function findItem(id, art) {
+  let it = list.loaded.find((x) => x.i === id);
+  if (it) return it;
+  const dt = art && $("time", art)?.getAttribute("datetime");
+  const day = dt ? istDay(Date.parse(dt)) : today();
+  const idx = await index();
+  const keys = [...new Set([...keysFor(list.tab), ...(view?.keys || []), "in/all", "world/all"].filter((k) => k && k !== "search"))];
+  for (const k of keys) {
+    if (idx && !idx.days[k]?.includes(day)) continue;
+    const f = await getJSON(`/data/${lang}/${k}/${day}.json`);
+    it = f?.find((x) => x.i === id);
+    if (it) return it;
+  }
+  return null;
 }
 
-// ---------- a click on a headline opens its answers in the list; another click closes them again ----------
-// The button at the bottom of the open story goes to its news page (or to the news website, while Gemini hasn't
+// ---------- a click on a headline opens the story in the list; another click closes it again ----------
+// The button at the bottom of the open story goes to its news page (or to the news website, while the AI hasn't
 // written it yet). Ctrl/⌘-click on a headline still opens that page in a new tab.
-function goHTML(it, href) {
+const siteBtn = (u, src) => `<div class="it__go"><a class="btn btn--go" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(T[lang].readAt)}${src ? ` ${esc(src)}` : ""} ↗</a></div>`;
+// (the link to the original comes from the story's page, or, when that can't be read just now, from the list)
+function pageBtn(id, st, it) {
   const L = T[lang];
-  const site = (u, src) => `<a class="btn btn--go" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)}${src ? ` ${esc(src)}` : ""} ↗</a>`;
-  if (!it) return `<div class="it__go">${site(href, "")}</div>`;
-  if (!it.q) return `<div class="it__go">${site(it.u, it.src)}</div>`;
-  return `<div class="it__go"><a class="btn btn--go" href="${base}/story/${it.i}/">${esc(L.openPage)} →</a><a class="it__src" href="${esc(it.u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(it.src)} ↗</a></div>`;
+  const [u, name] = st ? [st.u, st.src[lang]] : [it?.u, it?.src];
+  const src = u ? `<a class="it__src" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(name)} ↗</a>` : "";
+  return `<div class="it__go"><a class="btn btn--go" href="${base}/story/${id}/">${esc(L.openPage)} →</a>${src}</div>`;
 }
-let suppressClick = null;
+// Lifting the finger after a hold can make a click, wherever the finger is by then (the headline, the box that has just
+// opened, its ✕ or the dark layer): that click does nothing
+let held = false;
+D.addEventListener(
+  "click",
+  (e) => {
+    if (!held) return;
+    held = false;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
 D.addEventListener("click", async (e) => {
   const a = e.target.closest(".it__link");
   if (!a) return;
-  if (suppressClick === a) {
-    e.preventDefault();
-    suppressClick = null;
-    return;
-  }
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
   const art = a.closest(".it");
   e.preventDefault();
@@ -1326,20 +1585,37 @@ D.addEventListener("click", async (e) => {
   closePop();
   openItem(art, true);
 });
-// the answers of one story, under its headline (again after the list was drawn anew: learn = false)
+// one story, under its headline (again after the list was drawn anew: learnIt = false)
 async function openItem(art, learnIt) {
   if (art.hasAttribute("data-web")) return openWeb(art);
   const a = $(".it__link", art);
+  const id = art.dataset.id;
   art.classList.add("is-open");
   a?.setAttribute("aria-expanded", "true");
   const box = D.createElement("div");
   box.className = "it__qa";
   box.innerHTML = `<p class="qa__wait">${esc(T[lang].loading)}</p>`;
   art.append(box);
-  const it = await findItem(art.dataset.id, a);
+  const written = ownPage(art);
+  const known = list.loaded.find((x) => x.i === id);
+  // a slow connection: after 3 seconds the buttons are there while the story is still loading
+  const slow = written && setTimeout(() => box.insertAdjacentHTML("beforeend", pageBtn(id, null, known)), 3000);
+  const st = written ? await storyOf(id) : null;
+  const it = written ? known : await findItem(id, art);
+  clearTimeout(slow);
   if (!box.isConnected) return; // closed again while it was loading
-  if (learnIt) learn(it);
-  box.innerHTML = `${it ? qaHTML(it, lang) : `<p class="qa__coming">${esc(T[lang].coming)}</p>`}${goHTML(it, a?.href)}`;
+  if (learnIt) learn(it || fromPage(art, st));
+  if (written) box.innerHTML = `${st ? st[lang] : `<p class="qa__coming">${esc(T[lang].openFail)}</p>`}${pageBtn(id, st, it)}`;
+  else box.innerHTML = `${it ? storyHTML(it, lang) : `<p class="qa__coming">${esc(T[lang].coming)}</p>`}${siteBtn(it?.u || a?.href, it?.src)}`;
+}
+// a computer: the mouse rests on a headline for a moment → its page is fetched, so a click opens the story at once
+if (fine) {
+  let near = 0;
+  D.addEventListener("mouseover", (e) => {
+    const art = e.target.closest(".it:not([data-web])");
+    clearTimeout(near);
+    if (art && ownPage(art)) near = setTimeout(() => storyOf(art.dataset.id), 120);
+  });
 }
 
 // ---------- pop-up box: hover 1 second (computer) or hold 1 second (phone) ----------
@@ -1348,8 +1624,10 @@ let popFor = null;
 let hoverTimer = 0;
 let leaveTimer = 0;
 let backdrop = null;
+let popAsk = 0; // on a slow connection the story comes later: only the newest hold (or hover) may still open the box
 
 function closePop() {
+  popAsk++;
   if (!pop || pop.hidden) return;
   pop.hidden = true;
   pop.classList.remove("pop--sheet");
@@ -1360,19 +1638,45 @@ function closePop() {
 
 async function openPop(art, sheet) {
   const id = art.dataset.id;
-  const it = await findItem(id, art);
-  if (!it || (fine && !sheet && (art.classList.contains("is-open") || !art.matches(":hover")))) return;
-  learn(it);
+  const written = ownPage(art);
+  const known = list.loaded.find((x) => x.i === id);
+  const my = ++popAsk;
+  // held on a phone with a slow connection: the box opens at once and says that the story is loading
+  const slow = sheet && written && setTimeout(() => my === popAsk && drawPop(art, sheet, null, known, true), 400);
+  const st = written ? await storyOf(id) : null;
+  const it = known || (written ? null : await findItem(id, art));
+  clearTimeout(slow);
+  if (my !== popAsk) return; // closed again, or another headline was held meanwhile
+  // (held on a phone without internet: the box says so)
+  if ((written ? !st && !sheet : !it) || (fine && !sheet && (art.classList.contains("is-open") || !art.matches(":hover")))) return;
+  if (st || !written) learn(it || fromPage(art, st));
+  drawPop(art, sheet, st, it);
+}
+// st: the story from its page (null = not there), it: the story in the list, wait: st is still loading
+function drawPop(art, sheet, st, it, wait) {
+  const id = art.dataset.id;
+  const written = ownPage(art);
   const L = T[lang];
-  const img = it.img ? `<img class="pop__img" src="${esc(thumb(it.img, 640, 360, PROXY.replace("&a=attention", "")))}" alt="" width="640" height="360">` : "";
+  // the photo, headline, source, time and place: from the list, or (its data not loaded yet) from the page itself
+  const photo = it ? it.img : $(".it__img", art)?.dataset.full;
+  const head = $(".it__h", art).cloneNode(true);
+  $(".badge", head)?.remove();
+  const meta = $(".it__meta", art).cloneNode(true);
+  $$(".badge", meta).forEach((b) => b.remove());
+  const img = photo ? `<img class="pop__img" src="${esc(thumb(photo, 640, 360, PROXY.replace("&a=attention", "")))}" alt="" width="640" height="360">` : "";
+  const [u, src] = st ? [st.u, st.src[lang]] : [it?.u, it?.src];
+  const link = u ? `<a href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(src)} ↗</a>` : "";
   pop.innerHTML = `<button type="button" class="pop__x" data-close aria-label="${esc(L.close)}">✕</button>
-${img}<h3 class="pop__h">${esc(it.h)}</h3>
-<p class="pop__meta">${esc(it.src)} · ${esc(ago(it.t, lang))}${it.pn ? ` · ${esc(it.pn)}` : ""}</p>
-${qaHTML(it, lang)}
-<p class="it__links">${it.q ? `<a href="${base}/story/${it.i}/">${esc(L.sources)}${it.n ? ` (${it.n + 1})` : ""} →</a> · ` : ""}<a href="${esc(it.u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(it.src)} ↗</a></p>`;
+${img}<h3 class="pop__h">${esc(head.textContent)}</h3>
+<p class="pop__meta">${esc(meta.textContent.replace(/\s+/g, " ").trim())}</p>
+${st ? st[lang] : wait ? `<p class="qa__wait">${esc(L.loading)}</p>` : written ? `<p class="qa__coming">${esc(L.openFail)}</p>` : storyHTML(it, lang)}
+<p class="it__links">${written ? `<a href="${base}/story/${id}/">${esc(st ? L.sources : L.openPage)} →</a>${link ? " · " : ""}` : ""}${link}</p>`;
   pop.lang = lang;
   popFor = art;
   pop.hidden = false;
+  pop.scrollTop = 0; // (not where the last story was left)
+  backdrop?.remove();
+  backdrop = null;
   if (sheet) {
     pop.classList.add("pop--sheet");
     pop.style.left = pop.style.top = "";
@@ -1422,11 +1726,13 @@ if (pop) {
   D.addEventListener(
     "touchstart",
     (e) => {
+      held = false; // (a new touch: its click counts)
       const a = e.target.closest(".it__link");
       if (!a || a.closest("[data-web]")) return;
       start = { x: e.touches[0].clientX, y: e.touches[0].clientY, a };
+      popAsk++; // (a box still waiting for its story must not open over this one)
       pressTimer = setTimeout(() => {
-        suppressClick = a;
+        held = true;
         navigator.vibrate?.(15);
         openPop(a.closest(".it"), true);
       }, 1000);
@@ -1435,8 +1741,12 @@ if (pop) {
   );
   const cancel = () => clearTimeout(pressTimer);
   D.addEventListener("touchmove", (e) => start && (Math.abs(e.touches[0].clientX - start.x) > 10 || Math.abs(e.touches[0].clientY - start.y) > 10) && cancel(), { passive: true });
-  D.addEventListener("touchend", cancel, { passive: true });
-  D.addEventListener("touchcancel", cancel, { passive: true });
+  const lifted = () => {
+    cancel();
+    if (held) setTimeout(() => (held = false), 400); // (the click comes at once, or not at all)
+  };
+  D.addEventListener("touchend", lifted, { passive: true });
+  D.addEventListener("touchcancel", lifted, { passive: true });
   D.addEventListener("contextmenu", (e) => e.target.closest(".it__link") && e.preventDefault());
 }
 
@@ -1445,9 +1755,9 @@ D.addEventListener("click", (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) {
     navigator.clipboard?.writeText(c.dataset.copy).then(() => {
-      const old = c.textContent;
+      const old = (c.dataset.label ??= c.innerHTML); // (both languages; also after two quick taps)
       c.textContent = T[lang].copied;
-      setTimeout(() => (c.textContent = old), 1500);
+      setTimeout(() => (c.innerHTML = old), 1500);
     });
   }
 });
@@ -1476,6 +1786,7 @@ D.addEventListener(
   "error",
   (e) => {
     const img = e.target;
+    if (img.className === "pop__img") return img.remove(); // (photos of old news are often gone)
     if (img.tagName !== "IMG" || !img.dataset.full) return;
     if (img.src !== img.dataset.full) img.src = img.dataset.full;
     else img.style.visibility = "hidden";
@@ -1509,5 +1820,13 @@ if (view?.tab) {
     history.replaceState(history.state, "", pathFor(list.tab));
   }
 } else fitGroups();
-if (!loc) guessFromInternet().then(showPlace);
-else showPlace();
+showPlace();
+if (!own) {
+  const before = loc;
+  guessFromInternet().then(() => {
+    if (placeKey(loc) === placeKey(before)) return;
+    showPlace();
+    if (before) reloadPlace(); // (without any place the list has waited for the answer itself)
+  });
+} else if (own.v !== PLACE_V) (window.requestIdleCallback || setTimeout)(repairPlace);
+panel.resume($("[data-loc-chip]"));

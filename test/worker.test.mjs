@@ -232,6 +232,243 @@ test("Worker: a story from the internet gets its shortest headline and the 9 sho
   assert.equal(again.length, 0);
 });
 
+test("Worker: the same story in points and 15 answers (v 2), for the pages that show them", async () => {
+  const site = "https://points.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/fraud-2`]: ARTICLE });
+  const answers = { what: "Two men cheated a teacher", who: "Two men", whom: "A retired teacher", where: "Lucknow", when: "Monday", how: "They asked for the **OTP**", how_many: "2 men", how_much: "Rs 4 lakh", how_old: "Not mentioned" };
+  const points = [
+    { label: "**What happened:**", text: "Two men posing as bank officials took **Rs 4 lakh** from a retired teacher." },
+    { label: "How it worked", text: "They asked for the **OTP and moved the money to Jharkhand." }, // a mark without its partner
+    { label: "How it worked", text: "The same label again, but its sentence is news." },
+    { label: "Hindi", text: "यह अंग्रेज़ी में नहीं है, इसलिए नहीं दिखेगा।" },
+  ];
+  const AI = cloudflare((model, input) => {
+    const p = input.messages[0].content;
+    assert.match(p, /in 4 points[\s\S]*15 questions/);
+    assert.match(p, /cheated a retired teacher of Rs 4 lakh/);
+    assert.ok(input.max_tokens >= 2000, "room for the longer answer");
+    return { response: "```json\n" + JSON.stringify({ points, h: "Two men cheat teacher of Rs 4 lakh", ...answers }) + "\n```" };
+  });
+  const ask = (more) => run(post({ mode: "story", lang: "en", url: `${site}/fraud-2`, title: "Two held", ...more }), { ...env, AI });
+  const r = await ask({ v: 2 });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.story.p, [["What happened", "Two men posing as bank officials took **Rs 4 lakh** from a retired teacher."], ["How it worked", "They asked for the OTP and moved the money to Jharkhand."], ["Also", "The same label again, but its sentence is news."]]);
+  assert.equal(r.data.story.h, "Two men cheat teacher of Rs 4 lakh");
+  // the answers come in the database's order, the same as the site's own stories
+  const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
+  assert.deepEqual(r.data.story.q, QUESTIONS.map((k) => (k === "how" ? "They asked for the OTP" : answers[k] || "Not mentioned")));
+  // a page opened before the points came asks without v: it gets its 9 answers, not this one from memory
+  const old = await run(post({ mode: "story", lang: "en", url: `${site}/fraud-2`, title: "Two held" }), { ...env, AI: cloudflare(() => ({ response: JSON.stringify({ h: "Old form", q: NINE }) })) });
+  assert.deepEqual(old.data.story, { h: "Old form", q: NINE });
+});
+
+test("Worker: a count is no length of time, and a very short article gets no fourth point", async () => {
+  const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
+  const site = "https://count.example.com";
+  const text = (n) => `<html><body><p>${"Two men cheated a retired teacher of Rs 4 lakh in Lucknow on Monday. ".repeat(n)}</p></body></html>`;
+  const points = [1, 2, 3, 4].map((n) => ({ label: "The money", text: `Sentence number ${n} about the money of the teacher.` }));
+  const ask = async (page, html, o) => {
+    internet({ [`${site}/robots.txt`]: "", [`${site}/${page}`]: html });
+    const AI = cloudflare(() => ({ response: JSON.stringify({ points, h: "Teacher cheated", what: "Two men cheated a teacher", ...o }) }));
+    return (await run(post({ mode: "story", v: 2, lang: "en", url: `${site}/${page}`, title: "Two held" }), { ...env, AI })).data.story;
+  };
+  const a = await ask("a", text(8), { how_many: "5 days remand", how_long: "30 years", how_old: "30 years" });
+  assert.deepEqual(a.p.map(([l]) => l), ["The money", "Also", "Good to know", "And"], "the same label again and again: every sentence stays");
+  assert.deepEqual(["how_many", "how_long", "how_old"].map((k) => a.q[QUESTIONS.indexOf(k)]), ["Not mentioned", "30 years", "Not mentioned"]);
+  const b = await ask("b", text(4), { how_many: "2 men for 5 days", how_long: "5 days", how_old: "68 years old" });
+  assert.equal(b.p.length, 3);
+  assert.deepEqual(["how_many", "how_long", "how_old"].map((k) => b.q[QUESTIONS.indexOf(k)]), ["2 men for 5 days", "5 days", "68 years old"]);
+});
+
+test("Worker: 'When?' is answered only when the article itself tells the day, and with the date", async () => {
+  const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
+  const site = "https://days.example.com";
+  const now = Date.now();
+  const f = (o) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", ...o }).format(now);
+  const [weekday, date] = [f({ weekday: "long" }), `${f({ day: "numeric" })} ${f({ month: "long" })}`];
+  const when = async (page, o) => {
+    internet({ [`${site}/robots.txt`]: "", [`${site}/${page}`]: ARTICLE });
+    const AI = cloudflare(() => ({ response: JSON.stringify({ easy: ["defraud = cheat"], points: [{ text: "Two men took money from a teacher.", label: "What happened" }], h: "Teacher cheated", ...o }) }));
+    const r = await run(post({ mode: "story", v: 2, t: Math.floor(now / 1000), lang: "en", url: `${site}/${page}`, title: "Two held" }), { ...env, AI });
+    return r.data.story.q[QUESTIONS.indexOf("when")];
+  };
+  assert.equal(await when("a", { when: `On ${weekday}`, day_said: `on ${weekday}` }), `On ${weekday}, ${date}`);
+  assert.equal(await when("b", { when: `${weekday}, ${date} ${f({ year: "numeric" })}`, day_said: `on ${weekday}` }), `${weekday}, ${date}`, "without the year");
+  assert.equal(await when("c", { when: date, day_said: "" }), "Not mentioned", "the website's date is not the day of the event");
+  assert.equal(await when("d", { when: date, day_said: "Updated: 10:42 PM IST" }), "Not mentioned");
+  assert.equal(await when("e", { when: "In 2017", day_said: "in 2017" }), "In 2017");
+});
+
+test("Worker: the date comes from the article's own page first", async () => {
+  const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
+  const site = "https://dated.example.com";
+  const day = new Date(Date.now() - 3 * 86400e3 + 5.5 * 3600e3).toISOString().slice(0, 10); // 3 days ago in India
+  const f = (o) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", ...o }).format(new Date(`${day}T10:00:00+05:30`));
+  const heads = {
+    meta: `<meta property="article:published_time" content="${day}T10:00:00+05:30">`,
+    data: `<script type="application/ld+json">${JSON.stringify({ "@graph": [{ "@type": "WebPage", datePublished: "2020-01-01" }, { "@type": "NewsArticle", datePublished: `${day} 23:30:00` }] })}</script>`,
+  };
+  for (const [name, head] of Object.entries(heads)) {
+    internet({ [`${site}/robots.txt`]: "", [`${site}/${name}`]: ARTICLE.replace("<head>", `<head>${head}`) });
+    const AI = cloudflare((model, input) => {
+      assert.ok(input.messages[0].content.includes(`Published: ${f({ weekday: "short" })} ${f({ day: "numeric" })} ${f({ month: "short" })}`), `${name}: the AI is told the day the website itself gives`);
+      return { response: JSON.stringify({ points: [{ label: "What happened", text: "Two men took money from a teacher." }], h: "Teacher cheated", when: `On ${f({ weekday: "long" })}`, day_said: `on ${f({ weekday: "long" })}` }) };
+    });
+    const r = await run(post({ mode: "story", v: 2, t: Math.floor(Date.now() / 1000), lang: "en", url: `${site}/${name}`, title: "Two held" }), { ...env, AI });
+    assert.equal(r.data.story.q[QUESTIONS.indexOf("when")], `On ${f({ weekday: "long" })}, ${f({ day: "numeric" })} ${f({ month: "long" })}`);
+  }
+});
+
+test("Worker: Cloudflare's free allowance is used up: Google's Gemma writes the story at once", async () => {
+  const site = "https://allowance.example.com";
+  const good = JSON.stringify({ points: [{ label: "What happened", text: "Two men took money from a teacher." }], h: "Teacher cheated", what: "Two men cheated a teacher" });
+  const web = { [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE };
+  const both = () => {
+    const pages = internet(web);
+    const news = globalThis.fetch;
+    const google = [];
+    globalThis.fetch = async (url, opt) => {
+      if (!/generativelanguage/.test(String(url))) return news(url, opt);
+      if (/models\?/.test(String(url))) return new Response(JSON.stringify(MODELS), { status: 200 });
+      google.push(String(url));
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: good }] } }] }), { status: 200 });
+    };
+    return { pages, google };
+  };
+  const fresh = (await import("../worker/rewrite.js?allowance")).default; // (with no resting models)
+  const ask = async (page, AI, w = fresh) => (await w.fetch(post({ mode: "story", v: 2, lang: "en", url: `${site}/${page}`, title: "Two held" }), { ...env, AI })).json();
+  let g = both();
+  const empty = cloudflare(() => { throw new Error("AiError: 4006: you have used up your daily free allocation of 10,000 neurons"); });
+  const r = await ask("a", empty);
+  assert.equal(r.story?.h, "Teacher cheated");
+  assert.equal(empty.asked.length, 1, "one model says so for all of Cloudflare's models");
+  assert.equal(g.google.length, 1);
+  // two of Cloudflare's models fail in another way: the last try is kept for Google's Gemma
+  g = both();
+  const broken = cloudflare(() => { throw new Error("AiError: 3043: Internal server error"); });
+  const again = await ask("b", broken, (await import("../worker/rewrite.js?broken")).default);
+  assert.equal(again.story?.h, "Teacher cheated");
+  assert.deepEqual([broken.asked.length, g.google.length], [2, 1]);
+  // a model that Cloudflare has taken away costs no try
+  g = both();
+  const gone = cloudflare((model) => { if (/gemma-4/.test(model)) throw new Error("AiError: 5028: this model was deprecated on 2026-11-20"); return { response: good }; });
+  const next = await ask("c", gone, (await import("../worker/rewrite.js?gone")).default);
+  assert.equal(next.story?.h, "Teacher cheated");
+  assert.deepEqual([gone.asked.length, g.google.length], [2, 0]);
+});
+
+test("Worker: small slips in the AI's answer are put right", async () => {
+  const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
+  const site = "https://slips.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE });
+  const points = [{ label: "What happened", text: "**What happened:** The **Sonapur **government will give *40,000* farmers a pump." }];
+  const o = { points, h: "x y z", what: "He used the word 'traitor'", who: '"Meena Devi"', which: "'Digital arrest' scam", how_many: 39, how_old: 24, whom: "NA", whose: "Not applicable", why: "Not available." };
+  const ask = async (page, text, lang = "en") => run(post({ mode: "story", v: 2, lang, url: `${site}/${page}`, title: "Two held" }), { ...env, AI: cloudflare(() => ({ response: text })) });
+  const { story } = (await ask("a", `Here is the JSON object {"points", "h", ...} you asked for:\n${JSON.stringify(o)}\nI hope {this} helps.`)).data;
+  const at = (k) => story.q[QUESTIONS.indexOf(k)];
+  assert.deepEqual(story.p, [["What happened", "The **Sonapur** government will give 40,000 farmers a pump."]]);
+  assert.deepEqual([at("what"), at("who"), at("which")], ["He used the word 'traitor'", "Meena Devi", "'Digital arrest' scam"]);
+  assert.deepEqual([at("how_many"), at("how_old")], ["39", "24"]);
+  assert.deepEqual([at("whom"), at("whose"), at("why")], ["Not mentioned", "Not mentioned", "Not mentioned"]);
+  // labels: a number that belongs to it stays, one in the wrong language gets a neutral one; ages and lengths of time
+  internet({ [`${site}/robots.txt`]: "", [`${site}/d`]: ARTICLE, [`${site}/e`]: ARTICLE });
+  const d = (await ask("d", JSON.stringify({ ...o, points: [{ label: "1. What happened", text: "The plot of 30*40 feet was sold." }, { label: "5G in villages", text: "Phones there get fast internet now." }], how_long: "3 years in jail in a 10-year-old case", how_old: "52 years old" }))).data.story;
+  assert.deepEqual(d.p, [["What happened", "The plot of 30*40 feet was sold."], ["5G in villages", "Phones there get fast internet now."]]);
+  assert.deepEqual([d.q[QUESTIONS.indexOf("how_long")], d.q[QUESTIONS.indexOf("how_old")]], ["3 years in jail in a 10-year-old case", "52 years old"]);
+  const e = (await ask("e", JSON.stringify({ points: [{ label: "क्या हुआ", text: "सरकार किसानों को पंप देगी।" }, { label: "Apply until when", text: "किसान 31 मार्च तक फॉर्म भर सकते हैं।" }], h: "किसानों को पंप", how_long: "100 साल पुराना" }), "hi")).data.story;
+  assert.deepEqual(e.p[1], ["खास बात", "किसान 31 मार्च तक फॉर्म भर सकते हैं।"]);
+  assert.deepEqual([e.q[QUESTIONS.indexOf("how_long")], e.q[QUESTIONS.indexOf("how_old")]], ["जानकारी नहीं", "100 साल पुराना"]);
+  // a date and an amount in English inside Hindi answers are written in Hindi
+  internet({ [`${site}/robots.txt`]: "", [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE });
+  const c = (await ask("c", JSON.stringify({ points: [{ label: "क्या हुआ", text: "सरकार 25 December से **₹5 crore** देगी।" }], h: "किसानों को पंप", what: "किसानों को पंप मिलेंगे", when: "Friday, 25 December", day_said: "शुक्रवार को", how_much: "₹5 crore" }), "hi")).data.story;
+  assert.deepEqual(c.p, [["क्या हुआ", "सरकार 25 दिसंबर से **₹5 करोड़** देगी।"]]);
+  assert.deepEqual([c.q[QUESTIONS.indexOf("when")], c.q[QUESTIONS.indexOf("how_much")]], ["शुक्रवार, 25 दिसंबर", "₹5 करोड़"]);
+  // Hindi was asked for, but the answers came in English: not used, the next model is asked
+  const hi = await ask("b", JSON.stringify({ ...o, points: [{ label: "क्या हुआ", text: "सरकार 40,000 किसानों को पंप देगी।" }], h: "किसानों को पंप", why: "to help the farmers", how: "by filling a form online", where: "in the state of Sonapur" }), "hi");
+  assert.equal(hi.status, 502);
+});
+
+// ---------- a story shown while it is written ----------
+// Cloudflare's stream: "data: {…}" lines, here cut at odd places (also inside a Hindi letter)
+function pieces(text, { size = 5, cut = 97, gap = 0, usage = { prompt_tokens: 10, completion_tokens: 20 } } = {}) {
+  const words = text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"));
+  const lines = [...words.map((w) => ({ choices: [{ delta: { content: w } }], response: "" })), { choices: [] }, { response: "", usage }].map((d) => `data: ${JSON.stringify(d)}\n\n`);
+  const bytes = new TextEncoder().encode(`${lines.join("")}data: [DONE]\n\n`);
+  return new ReadableStream({
+    async start(c) {
+      for (let i = 0; i < bytes.length; i += cut) {
+        c.enqueue(bytes.slice(i, i + cut));
+        if (gap) await new Promise((f) => setTimeout(f, gap));
+      }
+      c.close();
+    },
+  });
+}
+const LIVE = {
+  easy: ["defraud = ठगना"],
+  day_said: "Monday",
+  points: [
+    { text: "दो आदमियों ने एक टीचर से **4 लाख रुपये** ठग लिए, वे बैंक के अफसर बने थे।", label: "क्या हुआ" },
+    { text: "उन्होंने फोन पर OTP मांगा, और पैसा तुरंत निकाल लिया।", label: "कैसे ठगा" },
+  ],
+  h: "टीचर से 4 लाख की ठगी",
+  what: "टीचर से 4 लाख रुपये ठगे गए",
+  who: "दो आदमी, जो अफसर बने थे",
+  how_many: "2 आदमी",
+};
+const readLive = async (body, e, w = worker) => {
+  const r = await w.fetch(post({ mode: "story", v: 2, s: 1, lang: "hi", title: "Two held", ...body }), e);
+  const text = await r.text();
+  return { status: r.status, type: r.headers.get("content-type"), origin: r.headers.get("access-control-allow-origin"), lines: text.trim().split("\n").map((l) => JSON.parse(l)) };
+};
+
+test("Worker: a story is sent part by part while the AI writes it, and whole at the end", async () => {
+  const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
+  const site = "https://live.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE });
+  const AI = cloudflare((model, input) => {
+    assert.equal(input.stream, true);
+    return pieces(`\`\`\`json\n${JSON.stringify(LIVE)}\n\`\`\``, { gap: 12 });
+  });
+  const r = await readLive({ url: `${site}/a` }, { ...env, AI });
+  assert.equal(r.status, 200);
+  assert.match(r.type, /^application\/x-ndjson/);
+  assert.equal(r.origin, SITE, "the page may read it");
+  const parts = r.lines.slice(0, -1).map((l) => l.part);
+  assert.ok(parts.length >= 2, `shown in several steps (${parts.length})`);
+  assert.deepEqual(parts[0], { h: null, p: [["क्या हुआ", LIVE.points[0].text]], q: QUESTIONS.map(() => null) }, "the first point alone, long before the rest is written");
+  assert.ok(parts.every((p) => p.q.every((a) => a !== "जानकारी नहीं" || p.h)), "an answer that is not written yet is not called 'not mentioned'");
+  const { story } = r.lines.at(-1);
+  assert.deepEqual(story.p, LIVE.points.map((x) => [x.label, x.text]));
+  assert.equal(story.h, LIVE.h);
+  assert.equal(story.q[QUESTIONS.indexOf("who")], LIVE.who);
+  assert.equal(story.q[QUESTIONS.indexOf("whom")], "जानकारी नहीं");
+  // the next reader gets the finished story at once, as before
+  const again = await run(post({ mode: "story", v: 2, s: 1, lang: "hi", url: `${site}/a`, title: "x" }), { ...env, AI: cloudflare(() => assert.fail("not asked again")) });
+  assert.deepEqual(again.data, { story, model: "memory" });
+  // a page that does not ask for the parts gets the whole story, as before
+  const plain = await run(post({ mode: "story", v: 2, lang: "hi", url: `${site}/b`, title: "x" }), { ...env, AI: cloudflare((m, input) => (assert.equal(input.stream, undefined), { response: JSON.stringify(LIVE) })) });
+  assert.deepEqual(plain.data.story, story);
+});
+
+test("Worker: a model that says nothing for too long, or breaks off, is replaced by the next one; an error comes as the last line", async () => {
+  const site = "https://slow.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE });
+  const good = JSON.stringify(LIVE);
+  const load = async (name) => (await import(`../worker/rewrite.js?${name}`)).default;
+  const noKey = { AI: null }; // (no Google key: only Cloudflare's models)
+  const silent = cloudflare((model) => (/gemma-4/.test(model) ? new Promise(() => {}) : pieces(good)));
+  const a = await readLive({ url: `${site}/a` }, { ...noKey, FIRST_MS: 60, AI: silent }, await load("silent"));
+  assert.equal(a.lines.at(-1).story.h, LIVE.h);
+  assert.equal(silent.asked.length, 2);
+  const broken = cloudflare((model) => (/gemma-4/.test(model) ? pieces(good.slice(0, 260), { gap: 5 }) : pieces(good)));
+  const b = await readLive({ url: `${site}/b` }, { ...noKey, AI: broken }, await load("cut"));
+  assert.equal(b.lines.at(-1).story.h, LIVE.h, "half an answer is not taken for a whole one");
+  const c = await readLive({ url: `${site}/c` }, { ...noKey, AI: cloudflare(() => { throw new Error("AiError: 3043: Internal server error"); }) }, await load("none"));
+  assert.equal(c.status, 200);
+  assert.match(c.lines.at(-1).error, /3043/);
+});
+
 test("Worker: a page the website's robots.txt keeps from robots is not read", async () => {
   const site = "https://closed.example.com";
   const asked = internet({ [`${site}/robots.txt`]: "User-agent: *\nAllow: /\n\nUser-agent: TheSimplestNewsBot\nDisallow: /news/\n", [`${site}/news/a`]: ARTICLE });

@@ -3,23 +3,29 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { ROOT } from "./util.mjs";
+import { repairPlaces } from "./places.mjs";
+import { ROOT, log } from "./util.mjs";
 
 export const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || ".data");
 const FILE = path.join(DATA_DIR, "db.json.gz");
 
 export function loadDB() {
+  let db;
   try {
-    const db = JSON.parse(zlib.gunzipSync(fs.readFileSync(FILE)).toString("utf8"));
-    db.stories ||= [];
-    db.seen ||= {};
-    db.feeds ||= {};
-    db.names ||= {};
-    return db;
+    db = JSON.parse(zlib.gunzipSync(fs.readFileSync(FILE)).toString("utf8"));
   } catch (err) {
-    if (err.code !== "ENOENT") console.warn(`[db] could not read ${FILE}: ${err.message} (starting empty)`);
+    // (a file that is there but broken stops the run: starting empty would replace a whole week of news by nothing)
+    if (err.code !== "ENOENT") throw new Error(`could not read ${FILE}: ${err.message}`);
     return { v: 1, stories: [], seen: {}, feeds: {}, names: {} };
   }
+  db.stories ||= [];
+  db.seen ||= {};
+  db.feeds ||= {};
+  db.names ||= {};
+  // (not inside the "try": a mistake here must stop the run, not start with an empty database)
+  const n = repairPlaces(db);
+  if (n) log(`[places] ${n} saved stories had another spelling of a district, or one that is not in their state: put right`);
+  return db;
 }
 
 export function saveDB(db) {
