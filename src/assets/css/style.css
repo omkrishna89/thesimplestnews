@@ -81,7 +81,6 @@ b, strong { font-weight: 600; }
 .hd__loc[hidden] { display: none; }
 .hd__loc > span:not([aria-hidden]) { overflow: hidden; text-overflow: ellipsis; }
 .hd__loc.is-approx { border-style: dashed; color: var(--muted); }
-.hd__loc.is-busy { opacity: .6; }
 .hd__loc:hover, .theme:hover, .hd__search:hover { border-color: var(--accent); }
 /* 🔍 in the top bar */
 .hd__search { flex: none; display: inline-grid; place-items: center; width: 32px; height: 30px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); border-radius: 999px; text-decoration: none; }
@@ -95,7 +94,9 @@ b, strong { font-weight: 600; }
 .srch__go { flex: none; border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; font-size: .92rem; padding: 6px 14px; cursor: pointer; }
 @media (max-width: 760px) {
   .loc__full { display: none; }
-  .loc__short { display: inline; }
+  /* a long name gets shorter, but the "?" of a guess always shows: "Visakha…?" */
+  .loc__short { display: flex; }
+  .loc__short span { overflow: hidden; text-overflow: ellipsis; }
   .hd__loc { max-width: 34vw; }
 }
 @media (max-width: 560px) {
@@ -113,15 +114,21 @@ b, strong { font-weight: 600; }
   .seg button { padding: 4px 9px; color: var(--text); }
   .theme, .hd__loc { padding: 4px 9px; }
 }
-@media (max-width: 370px) {
-  .hd__in { gap: 4px; padding: 7px 8px; }
-  .hd__tools { gap: 4px; }
+/* phones: a little smaller, so that a name like "Sanganer" fits next to the logo */
+@media (max-width: 430px) {
+  .hd__in, .hd__tools { gap: 4px; }
   .logo { gap: 5px; }
   .logo img { width: 22px; height: 22px; }
   .logo__t { font-size: .86rem; }
   .seg button, .theme { padding: 4px 6px; }
-  .hd__loc { padding: 4px 7px; }
+  .hd__loc { gap: 3px; padding: 4px 6px; }
   .hd__search { width: 28px; height: 28px; }
+}
+@media (max-width: 370px) { .hd__in { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 350px) {
+  .hd__in, .hd__tools { gap: 3px; }
+  .logo__t, .hd__loc { font-size: .82rem; }
+  .seg button, .theme { padding: 4px 5px; }
 }
 
 /* group buttons: all of them, on rows (no sideways scrolling) */
@@ -237,15 +244,18 @@ b, strong { font-weight: 600; }
 .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--card-2); color: var(--warn); border: 1px solid var(--line); vertical-align: 1px; }
 .badge--big { background: var(--down); color: #fff; border-color: transparent; margin-right: 6px; }
 .empty { color: var(--muted); padding: 24px 6px; text-align: center; }
+.empty .btn { margin-top: 10px; }
+/* the District tab: "More from Rajasthan" below the few stories of the district */
+.list__more { font-size: 1rem; color: var(--muted); margin: 24px 6px 2px; }
 
 /* a search on other news websites (GDELT, Google Trends, Google News), below our own results */
 /* under the search results: the other websites' search status, credits and the Google News button */
 .ox { margin: 12px 0 0; }
 .ox[hidden] { display: none; }
 .ox__msg { color: var(--muted); margin: 12px 6px; }
-.ox__msg--wait::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: ox-spin .9s linear infinite; }
+.ox__msg--wait::before, .pl__wait::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: ox-spin .9s linear infinite; }
 @keyframes ox-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ox__msg--wait::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ox__msg--wait::before, .pl__wait::before { animation: none; } }
 .ox__credit { margin: 10px 6px 0; font-size: .78rem; color: var(--muted); }
 .ox__gn { margin: 16px 0 0; text-align: center; }
 .ox__gn .btn { white-space: normal; text-align: center; max-width: 100%; }
@@ -276,6 +286,54 @@ b, strong { font-weight: 600; }
 .pop--sheet .pop__img { height: 150px; }
 .pop__h { font-size: 1.15em; margin: 0 0 4px; }
 .pop__meta { margin: 0 0 12px; font-size: .82em; color: var(--muted); }
+
+/* ---------- the panel "Your place": a pop-up box from below on phones, in the middle on computers ---------- */
+/* --vh: the height that can be seen, --kb: the height of the phone's keyboard (both from panel.js) */
+.pop--place { left: 0; right: 0; bottom: var(--kb, 0px); width: auto; height: max(calc(var(--vh, 100vh) * .82), min(calc(var(--vh, 100vh) - 8px), 520px)); max-height: none; display: flex; flex-direction: column; overflow: hidden; padding: 0; border-radius: 18px 18px 0 0; animation: up .18s ease-out; outline: none; }
+@media (min-width: 700px) { .pop--place { left: calc(50% - 240px); right: auto; top: calc(var(--vh, 100vh) * .08); bottom: auto; width: 480px; height: min(calc(var(--vh, 100vh) * .84), 680px); border-radius: var(--radius); } }
+/* the page behind does not move (--bar: the width of its scroll bar, which is gone meanwhile) */
+html.is-fixed { overflow: hidden; overscroll-behavior: none; }
+html.is-fixed body { padding-right: var(--bar, 0); }
+.pl__top { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 16px; }
+.pl__top h2 { font-size: 1.15rem; margin: 0; }
+.pl__top .pop__x { position: static; float: none; margin: 0; }
+.pl__body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 16px calc(12px + env(safe-area-inset-bottom)); }
+.pl__body p { margin: 0; }
+.pl__now:not(:empty) { margin-bottom: 8px; font-size: .92rem; color: var(--muted); }
+.pl__gps { display: block; width: 100%; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 1.05rem; padding: 11px 12px; cursor: pointer; }
+.pl__gps:hover { filter: brightness(1.08); }
+.pl__gps[aria-disabled="true"] { opacity: .6; cursor: default; }
+/* what GPS is doing or has found, and the question about the rough guess */
+.pl__msg:not(:empty) { display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); font-size: .95rem; line-height: 1.45; }
+.pl__msg ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.pl__msg > .btn { justify-self: start; }
+.pl__msg .btn:not(.btn--go) { background: var(--card); }
+.pl__ok { font-weight: 600; font-size: 1.05rem; }
+.pl__ok span { color: var(--up); }
+.pl__btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.pl__link { border: 0; background: none; color: var(--accent); padding: 4px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.pl__or { display: flex; align-items: center; gap: 10px; padding: 12px 0 8px; font-size: .9rem; color: var(--muted); }
+.pl__or::before, .pl__or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+/* the box stays at the top while its list is scrolled */
+.pl__in { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); box-shadow: 0 0 0 6px var(--card); }
+.pl__in:focus-within { border-color: var(--accent); }
+.pl__in input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font-size: 1rem; outline: none; }
+.pl__in input::placeholder { color: var(--muted); opacity: 1; }
+.pl__lists { min-height: calc(100% - 48px); padding-top: 6px; }
+.pl__lists ul { list-style: none; margin: 0; padding: 0; }
+.pl__lists li + li { border-top: 1px solid var(--line); }
+.pl__head { position: sticky; top: 52px; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 6px 0; background: var(--card); }
+.pl__head .btn { flex: none; }
+.pl__head h3 { margin: 0; font-size: .98rem; outline: none; }
+.pl__note { padding: 8px 4px; color: var(--muted); }
+.pl__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 46px; padding: 8px 6px; border: 0; background: none; text-align: left; line-height: 1.35; cursor: pointer; }
+.pl__row:focus-visible { background: var(--card-2); outline-offset: -3px; }
+@media (hover: hover) { .pl__row:hover { background: var(--card-2); } } /* (on phones the last tapped row would stay grey) */
+.pl__row small { display: block; font-size: .86rem; color: var(--muted); }
+.pl__row mark { background: none; color: var(--accent); }
+.pl__go { color: var(--muted); font-size: 1.2em; line-height: 1; }
+/* only for screen readers */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- story page ---------- */
 .st { padding-top: 6px; }

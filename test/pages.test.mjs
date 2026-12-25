@@ -1,7 +1,10 @@
 // Settings in config/site.json that go into every page: Google Search Console's code and the simple-headlines Worker.
+// And what the pages say about the reader's place.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { HELP_PAGES } from "../scripts/lib/help-pages.mjs";
 import { makePages } from "../scripts/lib/pages.mjs";
+import { T } from "../src/assets/js/ui.js";
 
 const make = (extra = {}) =>
   makePages({
@@ -23,4 +26,22 @@ test("pages: Search Console's code and the Worker's address, only when they are 
 
   const bad = html(make({ searchConsole: { verification: '"><script>' }, rewrite: { url: "http://not-https.example" } }));
   assert.doesNotMatch(bad, /google-site-verification|data-rewrite|<script>"/, "a wrong value is left out");
+});
+
+test("pages: the button of the reader's place opens a panel", () => {
+  assert.match(html(make()), /<button type="button" class="hd__loc" data-loc-chip aria-haspopup="dialog" hidden>/);
+});
+
+test("Privacy and About: the phone finds the place itself, and who made the maps", () => {
+  const pages = HELP_PAGES({ domain: "thesimplestnews.com", email: "a@example.com" });
+  const privacy = pages.find((p) => p.slug === "privacy");
+  assert.match(privacy.en, /Your exact position is not sent to anybody and is not stored/);
+  assert.match(privacy.hi, /आपकी सही जगह किसी को नहीं भेजी जाती और कहीं सेव नहीं होती/);
+  for (const lang of ["hi", "en"]) {
+    assert.ok(privacy[lang].includes(`“${T[lang].place.gps}”`), "the button has the same name as in the panel");
+    assert.match(privacy[lang], /BigDataCloud/, "the rough guess from the internet address");
+    assert.doesNotMatch(privacy[lang], /Nominatim|coordinates|निर्देशांक/);
+    const about = pages.find((p) => p.slug === "about")[lang];
+    for (const from of ["Local Government Directory", "https://www.openstreetmap.org/copyright", "ODbL", "GeoNames", "CC BY 4.0", "India Post", "DataMeet", "Countries States Cities Database"]) assert.ok(about.includes(from), `${lang}: ${from}`);
+  }
 });

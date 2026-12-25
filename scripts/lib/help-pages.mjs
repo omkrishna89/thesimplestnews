@@ -16,6 +16,17 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
   const topics = (lang) => groups.map((g) => h(lang === "hi" ? g.hi : g.en)).join(", ");
   const backup = backupWriter(site);
   const updated = "25 December 2026";
+  // who made the maps, names and PIN codes with which a reader's place is found (src/assets/js/place.js)
+  const link = (address, text) => `<a href="${address}" rel="noopener">${text}</a>`;
+  const odbl = link("https://opendatacommons.org/licenses/odbl/", "ODbL");
+  const credits = `<ul>
+<li>${link("https://lgdirectory.gov.in/", "Local Government Directory")}, Government of India</li>
+<li>© ${link("https://www.openstreetmap.org/copyright", "OpenStreetMap contributors")} (${odbl})</li>
+<li>${link("https://www.geonames.org/", "GeoNames")} (${link("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0")})</li>
+<li>${link("https://www.indiapost.gov.in/", "India Post")}, Government of India</li>
+<li>${link("https://datameet.org/", "DataMeet")}</li>
+<li>dr5hn, ${link("https://github.com/dr5hn/countries-states-cities-database", "Countries States Cities Database")} (${odbl})</li>
+</ul>`;
   // only when Google Analytics is switched on in config/site.json
   const gaHi = site.analytics?.ga4
     ? `<h2>विज़िटर गिनती (Google Analytics)</h2>
@@ -41,6 +52,10 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <li>जो वेबसाइट robots.txt से रोबोट को मना करती हैं, उनके पेज हम नहीं पढ़ते।</li>
 <li>उत्तर प्रदेश, बिहार, मध्य प्रदेश, राजस्थान, दिल्ली, हरियाणा, झारखंड, उत्तराखंड, छत्तीसगढ़ और हिमाचल प्रदेश की ज़िला और तहसील स्तर की खबरें भी।</li>
 </ul>
+<h2>आपकी जगह</h2>
+<p>अपने ज़िले और राज्य की खबरों के लिए ऊपर 📍 दबाएं। फिर GPS से अपनी जगह ढूंढें, या अपने शहर, तहसील, ज़िले का नाम या पिन कोड लिखें। आपका फ़ोन जगह का नाम खुद ढूंढता है, हमारी अपनी साइट की नक्शा फ़ाइलों से। आपकी सही जगह किसी को नहीं भेजी जाती और कहीं सेव नहीं होती (<a href="${base}/privacy/">प्राइवेसी पॉलिसी</a>)।</p>
+<p>नक्शे, जगहों के नाम और पिन कोड हमने इनसे बनाए हैं (फ़ोन के लिए छोटा करके और जोड़कर)। इन सबका धन्यवाद:</p>
+${credits}
 <p>AI से गलती हो सकती है। ज़रूरी फ़ैसले से पहले मूल खबर ज़रूर पढ़ें। गलती दिखे तो ${mail} पर बताएं।</p>
 <h2>कौन चलाता है</h2>
 <p>${name ? `<b>${titleHi}:</b> ${name}। ` : ""}साइट पर छपने वाली हर खबर की ज़िम्मेदारी संपादक की है। खबरें कैसे चुनी और लिखी जाती हैं, यह हमारी <a href="${policy}">संपादकीय नीति</a> में है।</p>`,
@@ -54,6 +69,10 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <li>We don't read pages of websites that ask robots to stay away (robots.txt).</li>
 <li>District and tehsil news for Uttar Pradesh, Bihar, Madhya Pradesh, Rajasthan, Delhi, Haryana, Jharkhand, Uttarakhand, Chhattisgarh and Himachal Pradesh.</li>
 </ul>
+<h2>Your place</h2>
+<p>For the news of your district and state, tap 📍 at the top. Then find your place with GPS, or type the name of your town, tehsil or district, or your PIN code. Your phone finds the name of the place by itself, with map files from our own site. Your exact position is not sent to anybody and is not stored (<a href="${base}/privacy/">Privacy Policy</a>).</p>
+<p>We made the maps, names of places and PIN codes from these sources (joined, and made smaller for phones). Thanks to all of them:</p>
+${credits}
 <p>AI can make mistakes. Please read the original story before any important decision. Found a mistake? Write to ${mail}.</p>
 <h2>Who runs it</h2>
 <p>${name ? `<b>${titleEn}:</b> ${name}. ` : ""}The editor is responsible for everything the site publishes. How stories are chosen and written: our <a href="${policy}">Editorial Policy</a>.</p>`,
@@ -128,12 +147,14 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
       hi: `<h1>प्राइवेसी पॉलिसी</h1>
 <p>अपडेट: ${updated}</p>
 <h2>आपकी जगह (Location)</h2>
-<p>आसपास, तहसील, ज़िला और राज्य की खबरें दिखाने के लिए:</p>
+<p>आपके ज़िले और राज्य की खबरें दिखाने के लिए:</p>
 <ul>
-<li>अगर आप "मेरी सही जगह (GPS)" दबाकर इजाज़त देते हैं, तो आपका ब्राउज़र आपकी जगह के निर्देशांक BigDataCloud (और ज़रूरत पड़ने पर OpenStreetMap Nominatim) को भेजता है, ताकि आपके गांव/कस्बे, तहसील और ज़िले का नाम पता चले।</li>
-<li>GPS के बिना, BigDataCloud आपके इंटरनेट पते (IP) से आपकी अनुमानित जगह बताता है।</li>
-<li>आपकी जगह सिर्फ़ आपके अपने फ़ोन/कंप्यूटर (ब्राउज़र की localStorage) में रहती है। हम उसे अपने पास नहीं रखते।</li>
+<li><b>GPS से:</b> अगर आप “मेरी जगह ढूंढें (GPS)” दबाते हैं और अनुमति देते हैं, तो आपका फ़ोन जगह का नाम खुद ढूंढता है, हमारी अपनी साइट की नक्शा फ़ाइलों से। (इसके लिए वह हमारी साइट से आपके आसपास के बड़े इलाके का नक्शा लेता है, करीब 100 किलोमीटर का।) आपकी सही जगह किसी को नहीं भेजी जाती और कहीं सेव नहीं होती।</li>
+<li><b>लिखकर या चुनकर:</b> आप जो शहर, तहसील, ज़िला या पिन कोड लिखते हैं, वह भी आपके फ़ोन में ही ढूंढा जाता है।</li>
+<li>सिर्फ़ राज्य, ज़िले और शहर या तहसील के नाम रखे जाते हैं, और वे आपके अपने फ़ोन या कंप्यूटर में ही रहते हैं (ब्राउज़र की localStorage में)। वे हमारे पास नहीं आते।</li>
+<li><b>पहला अंदाज़ा:</b> जब तक आपने अपनी जगह नहीं चुनी है, BigDataCloud आपके इंटरनेट पते (IP) से आपके शहर का अंदाज़ा लगाता है। यह अंदाज़ा ज़्यादा से ज़्यादा 7 दिन चलता है और आपके फ़ोन में ही रहता है। जगह चुनने के बाद BigDataCloud से कुछ नहीं पूछा जाता।</li>
 </ul>
+<p>नक्शे और नाम कहां से आते हैं: <a href="${base}/about/">हमारे बारे में</a>।</p>
 <h2>आपकी पसंद</h2>
 <p>भाषा, लाइट/डार्क, और "आपकी पसंद" क्रम के लिए आपने कौन-सी खबरें खोलीं — यह सब सिर्फ़ आपके ब्राउज़र में रहता है।</p>
 <h2>खोज (Search)</h2>
@@ -151,12 +172,14 @@ ${gaHi}<h2>होस्टिंग</h2>
       en: `<h1>Privacy Policy</h1>
 <p>Updated: ${updated}</p>
 <h2>Your location</h2>
-<p>To show Local, Tehsil, District and State news:</p>
+<p>To show the news of your district and state:</p>
 <ul>
-<li>If you tap "Use my exact place (GPS)" and allow it, your browser sends your coordinates to BigDataCloud (and, if needed, OpenStreetMap Nominatim) to find the name of your village/town, tehsil and district.</li>
-<li>Without GPS, BigDataCloud estimates your approximate area from your internet (IP) address.</li>
-<li>Your area is kept only on your own phone or computer (the browser's localStorage). We don't store it.</li>
+<li><b>With GPS:</b> if you tap “Find my place (GPS)” and allow it, your phone finds the name of the place by itself, with map files from our own site. (For this it loads the map of a wide area around you from our site, about 100 km across.) Your exact position is not sent to anybody and is not stored.</li>
+<li><b>By typing or tapping:</b> the town, tehsil, district or PIN code that you type is looked up on your phone too.</li>
+<li>Only the names of your state, district and town or tehsil are kept, and only on your own phone or computer (in the browser's localStorage). They don't come to us.</li>
+<li><b>The first guess:</b> as long as you have not set your place, BigDataCloud guesses your town from your internet (IP) address. This guess is used for 7 days at most and stays on your phone. After you have set your place, BigDataCloud is not asked anything.</li>
 </ul>
+<p>Where the maps and names come from: <a href="${base}/about/">About us</a>.</p>
 <h2>Your preferences</h2>
 <p>Your language, light/dark choice, and the stories you open (used for the "Relevant" order) stay only in your browser.</p>
 <h2>Search</h2>

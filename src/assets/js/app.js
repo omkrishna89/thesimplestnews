@@ -1,6 +1,7 @@
 // The Simplest News — everything that happens in the browser. Small and without frameworks, so it stays fast.
 import { T, TABS, PLACE_TABS, ago, esc, istDay, itemHTML, slug, stockFile, storyHTML, thumb } from "./ui.js";
 import { foldText, gdeltItems, gdeltQuery, gdeltUrl, googleNewsUrl, parseQuery, rank } from "./search.js";
+import { placePanel, placeText } from "./panel.js";
 
 const D = document;
 const H = D.documentElement;
@@ -18,7 +19,8 @@ const $ = (s, el = D) => el.querySelector(s);
 const $$ = (s, el = D) => [...el.querySelectorAll(s)];
 const jsonCache = new Map();
 const getJSON = (p) => {
-  if (!jsonCache.has(p)) jsonCache.set(p, fetch(base + p).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  // (no internet just now: not remembered, so it is asked for again the next time)
+  if (!jsonCache.has(p)) jsonCache.set(p, fetch(base + p).then((r) => (r.ok ? r.json() : null)).catch(() => (jsonCache.delete(p), null)));
   return jsonCache.get(p);
 };
 const index = () => getJSON("/data/index.json");
@@ -84,8 +86,22 @@ function refreshTimes(el = D) {
 }
 refreshTimes();
 
-// ---------- the reader's area ----------
-let loc = store.get("loc", null);
+// ---------- the reader's place ----------
+// "loc" on this phone = their own place: typed, tapped or found with GPS (panel.js). Until there is one, "locGuess" is a
+// rough guess from their internet address (approx). It is shown as a question ("Jaipur?"), looked up again after a day
+// (so it changes when the answer changes) and forgotten after 7 days. It never replaces the reader's own place.
+const PLACE_V = 2; // the version of a saved place: one from before is repaired once
+const DAY = 86400e3;
+let own = store.get("loc", null);
+let guess = store.get("locGuess", null);
+if (own?.approx) {
+  // (before, a guess was saved like the reader's own place)
+  store.set("locGuess", (guess ||= own));
+  store.set("loc", (own = null));
+}
+const guessDays = () => (Date.now() - (guess?.at || 0)) / DAY;
+let loc = own || (guessDays() < 7 ? guess : null);
+const placeKey = (l) => [l?.c, l?.s, l?.d, l?.t, l?.l].join("/");
 
 async function canon(s, name) {
   const P = await placesData();
@@ -96,121 +112,114 @@ async function canon(s, name) {
 }
 const clean = (n = "") => String(n).replace(/\b(district|tehsil|block|taluk|taluka|subdivision)\b/gi, "").replace(/\s+/g, " ").trim();
 
-async function fromBDC(d, approx) {
+// BigDataCloud's answer for an internet address -> a place like the ones of place.js
+async function fromBDC(d) {
   const P = await placesData();
   if (!d || !P) return null;
-  if (d.countryCode && d.countryCode !== "IN") return { c: "world", approx, names: { l: d.city || d.locality || d.countryName } };
+  const town = d.city || d.locality || "";
+  if (d.countryCode && d.countryCode !== "IN") return { c: "world", approx: true, names: { l: town || d.countryName }, at: Date.now() };
   let s = P.iso[d.principalSubdivisionCode] || "";
   if (!s) for (const [code, st] of Object.entries(P.states)) if (slug(st.en) === slug(d.principalSubdivision)) s = code;
   if (!s) return null;
   const adm = d.localityInfo?.administrative || [];
   const dist = adm.find((a) => a.adminLevel === 5 && /district/i.test(a.name || "")) || adm.find((a) => a.adminLevel === 5);
   const teh = adm.find((a) => a.adminLevel === 6 && /tehsil|taluk|block|subdivision|mandal/i.test(a.name || ""));
-  const town = d.city || d.locality || "";
   return {
     c: "in",
     s,
     d: dist ? await canon(s, dist.name) : "",
     t: teh ? slug(teh.name) : "",
     l: town ? slug(town) : "",
-    approx,
+    approx: true,
     names: { d: clean(dist?.name), t: clean(teh?.name), l: town },
     at: Date.now(),
   };
 }
 
-async function fromOSM(a) {
-  const P = await placesData();
-  if (!a || !P) return null;
-  if (a.country_code && a.country_code !== "in") return { c: "world", names: { l: a.city || a.town || a.country } };
-  let s = "";
-  for (const [code, st] of Object.entries(P.states)) if (slug(st.en) === slug(a.state)) s = code;
-  if (!s) return null;
-  const town = a.village || a.town || a.city || a.suburb || a.hamlet || "";
-  return { c: "in", s, d: a.state_district ? await canon(s, a.state_district) : "", t: a.county ? slug(a.county) : "", l: town ? slug(town) : "", approx: false, names: { d: clean(a.state_district), t: clean(a.county), l: town }, at: Date.now() };
+let asking = null; // (one request at a time: the top bar and the District tab may both need it)
+function guessFromInternet() {
+  if (own || guessDays() < 1) return Promise.resolve();
+  return (asking ||= (async () => {
+    try {
+      const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en", { signal: AbortSignal.timeout?.(8000) });
+      const l = await fromBDC(await r.json());
+      if (l && !own) store.set("locGuess", (guess = l));
+    } catch {}
+    if (!own) loc = guessDays() < 7 ? guess : null;
+    asking = null;
+  })());
 }
 
-async function guessFromInternet() {
-  try {
-    const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en", { signal: AbortSignal.timeout(8000) });
-    const l = await fromBDC(await r.json(), true);
-    if (l) store.set("loc", (loc = l));
-  } catch {}
-  return loc;
-}
+// place.js: names, PIN codes and maps. Loaded only when it is needed; null when it can't be (asked for again next time)
+let placeJob = null;
+const placeModule = () => (placeJob ||= import("./place.js").catch(() => (placeJob = null)));
 
-function gps() {
-  const btn = $("[data-loc-chip]");
-  if (!navigator.geolocation) return alert(T[lang].gpsDenied);
-  if (btn) {
-    btn.disabled = true;
-    btn.classList.add("is-busy");
-  }
-  navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      const { latitude: la, longitude: lo } = pos.coords;
-      let l = null;
-      try {
-        const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${la}&longitude=${lo}&localityLanguage=en`, { signal: AbortSignal.timeout(10000) });
-        l = await fromBDC(await r.json(), false);
-      } catch {}
-      if (!l || !l.d) {
-        try {
-          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${la}&lon=${lo}&zoom=14&addressdetails=1&accept-language=en`, { signal: AbortSignal.timeout(10000) });
-          l = (await fromOSM((await r.json()).address)) || l;
-        } catch {}
-      }
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.remove("is-busy");
-      }
-      if (!l) return alert(T[lang].noPlace);
-      store.set("loc", (loc = l));
-      showPlace();
-      if (list.ready && PLACE_TABS.has(list.tab)) loadAndRender();
-    },
-    () => {
-      if (btn) {
-        btn.disabled = false;
-        btn.classList.remove("is-busy");
-      }
-      alert(T[lang].gpsDenied);
-    },
-    { enableHighAccuracy: false, timeout: 15000, maximumAge: 6 * 3600e3 },
-  );
+function setPlace(l) {
+  store.set("loc", (loc = own = { ...l, approx: false, at: Date.now(), v: PLACE_V }));
+  store.set("locGuess", (guess = null));
+  showPlace();
+  reloadPlace();
 }
-$("[data-loc-chip]")?.addEventListener("click", gps);
+const reloadPlace = () => view?.tab && PLACE_TABS.has(list.tab) && loadAndRender();
 
-// The reader's place in the top bar: "📍 Sanganer" on phones, "📍 Sanganer, Jaipur, Rajasthan" on computers.
-// Tapping it finds the exact place with GPS.
+// A place saved before this version: its district gets today's spelling, once
+async function repairPlace() {
+  const was = own;
+  const l = (await placesData()) && (await (await placeModule())?.fixLoc(was).catch(() => null));
+  if (!l || own !== was) return; // (no internet just now, or a new place was chosen meanwhile)
+  store.set("loc", (loc = own = { by: "gps", ...l, v: PLACE_V }));
+  showPlace();
+  if (placeKey(own) !== placeKey(was)) reloadPlace();
+}
+// The place was changed on another page, and "Back" shows this page as it was left
+addEventListener("pageshow", (e) => {
+  const l = e.persisted && store.get("loc", null);
+  if (!l || placeKey(l) === placeKey(own)) return;
+  loc = own = l;
+  showPlace();
+  reloadPlace();
+});
+
+// The panel "Your place": opened by the button in the top bar, and by the buttons in an empty District or State tab
+const panel = placePanel({
+  lang: () => lang,
+  fine,
+  page: placesData,
+  place: placeModule,
+  loc: () => loc,
+  save: setPlace,
+  news(l) {
+    const tab = l.d ? "district" : "state";
+    if (!view?.tab) location.href = `${base}/all/${tab}/`;
+    else if (list.tab !== tab) setTab(tab);
+  },
+});
+D.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-loc-chip], [data-set-place]");
+  if (!b) return;
+  closePop();
+  panel.open(b);
+});
+
+// The reader's place in the top bar: "📍 Sanganer" on phones, "📍 Sanganer, Jaipur, Rajasthan" on computers,
+// "📍 Jaipur?" while it is only a guess
 async function showPlace() {
   const chip = $("[data-loc-chip]");
   if (!chip) return;
-  const L = T[lang];
-  const short = $("[data-loc-short]", chip);
-  const full = $("[data-loc-full]", chip);
   chip.hidden = false;
-  if (!loc) {
-    short.textContent = full.textContent = L.setPlace;
-    chip.classList.add("is-approx");
-    chip.title = L.useGps;
-    return;
-  }
-  const P = await placesData();
-  const key = loc.d ? `${loc.s}/${loc.d}` : "";
-  const hiD = P?.names?.[key];
-  const dName = lang === "hi" && hiD ? hiD : loc.names?.d || "";
-  const lName = lang === "hi" && P?.names?.[`${key}/${loc.l}`] ? P.names[`${key}/${loc.l}`] : loc.names?.l || "";
-  const st = P?.states?.[loc.s]?.[lang] || "";
-  const parts = [lName, dName && dName !== lName ? dName : "", st].filter(Boolean);
-  full.textContent = parts.join(", ") || L.setPlace;
-  short.textContent = lName || dName || st || L.setPlace;
-  chip.classList.toggle("is-approx", !!loc.approx);
-  chip.title = loc.approx ? `${parts.join(", ")} (${L.approx}) — ${L.useGps}` : `${parts.join(", ")} — ${L.useGps}`;
+  const P = loc && (await placesData());
+  const L = T[lang].place;
+  const t = loc && placeText(loc, lang, P);
+  const name = t?.short && (loc.approx ? `${t.short}?` : t.bar);
+  $("[data-loc-short]", chip).innerHTML = !name ? esc(L.set) : `<span>${esc(t.short)}</span>${loc.approx ? "?" : ""}`;
+  $("[data-loc-full]", chip).textContent = name || L.setYours;
+  chip.classList.toggle("is-approx", !name || !!loc.approx);
+  chip.title = name && loc.approx ? L.guess(t.short) : name || L.setYours;
+  chip.setAttribute("aria-label", !name ? L.setYours : `${L.title}: ${name}${loc.approx ? "" : lang === "hi" ? "।" : "."} ${L.change}`);
 }
 
 // ---------- lists: which stories, in what order ----------
-const list = { ready: false, dynamic: false, loading: 0, tab: view?.tab, groups: [], q: "", query: null, rank: null, sort: store.get("sort", "newest"), day: "all", date: "", from: "", to: "", keys: [], loaded: [], ids: new Set(), ofStock: new Set(), days: [], next: 0, shown: 30, items: [] };
+const list = { ready: false, dynamic: false, loading: 0, tab: view?.tab, groups: [], q: "", query: null, rank: null, sort: store.get("sort", "newest"), day: "all", date: "", from: "", to: "", keys: [], loaded: [], ids: new Set(), ofStock: new Set(), days: [], next: 0, fill: null, shown: 30, items: [] };
 const PLACE_KEY_TABS = new Set(["district"]); // this tab reads the district's list and filters it here
 
 // The groups shown: one or more, picked with the group buttons (remembered on this phone). None = all news.
@@ -271,8 +280,9 @@ function inTab(it, tab) {
   if (tab === "world") return true;
   if (tab === "country") return it.sc !== "world";
   if (!loc || loc.c !== "in" || it.p[0] !== loc.s) return false;
-  return tab === "state" || it.p[1] === loc.d;
+  return tab === "state" || ofDistrict(it);
 }
+const ofDistrict = (it) => !!loc.d && it.p[1] === loc.d;
 
 function keep(it) {
   const { tab } = list;
@@ -282,7 +292,7 @@ function keep(it) {
     // the place tabs only news from the reader's state / district
     if (!dayWanted(istDay(it.t * 1000))) return false;
     if (PLACE_TABS.has(tab) && !(loc?.c === "in" && it.p[0] === loc.s)) return false;
-    if (PLACE_KEY_TABS.has(tab) && it.p[1] !== loc.d) return false;
+    if (PLACE_KEY_TABS.has(tab) && !ofDistrict(it)) return false;
   } else if (PLACE_KEY_TABS.has(tab)) {
     if (!inGroups(it)) return false;
   }
@@ -293,7 +303,7 @@ function keep(it) {
 // the stories), and for names typed by the reader that aren't in the list, the search files (all stories of a day).
 async function loadWatch() {
   const idx = await index();
-  Object.assign(list, { keys: [], loaded: [], ids: new Set(), ofStock: new Set(), next: 0, days: [] });
+  Object.assign(list, { keys: [], loaded: [], ids: new Set(), ofStock: new Set(), next: 0, days: [], fill: null });
   if (!idx) return;
   const have = idx.stocks?.[lang] || {};
   const listed = watch.filter((w) => w.s && have[w.s]).map((w) => getJSON(`/data/${lang}/stock/${stockFile(w.s)}.json`));
@@ -381,6 +391,8 @@ function order(items) {
 // A search: the stories with more of the words first, each part in the reader's order (newest first, …).
 // Other websites' news (found for the same words) joins the first part, by time.
 function arrange(items) {
+  // a district with little news: its own stories first, then its state's
+  if (list.fill) return [...order(items.filter(ofDistrict)), ...order(items.filter((it) => !ofDistrict(it)))];
   const ext = extItems();
   if (!searching() || !list.rank) return order([...items, ...ext]);
   const by = new Map();
@@ -549,8 +561,8 @@ const daysOf = (idx, keys) => [...new Set(keys.flatMap((k) => idx.days[k] || [])
 async function loadDays() {
   const idx = await index();
   const keys = keysFor(list.tab);
-  Object.assign(list, { keys, loaded: [], ids: new Set(), next: 0, days: [] });
-  if (!keys.length || !idx) return;
+  Object.assign(list, { keys, loaded: [], ids: new Set(), next: 0, days: [], fill: null });
+  if (!idx) return;
   list.days = daysOf(idx, keys);
   // one day first (small and fast); a second one only when the first is nearly empty.
   // For the reader's own stocks: older days too, until enough news about them is found.
@@ -562,6 +574,20 @@ async function loadDays() {
   }
   const want = watching() ? 15 : 40;
   while (list.loaded.filter(keep).length < want && list.next < list.days.length && (watching() || list.next < 2)) await loadMore(1);
+  if (list.tab === "district" && loc?.c === "in" && keys === list.keys) await fillFromState(idx);
+}
+
+// The District tab when the district has little news (fewer than 5 stories for the chosen days and groups): its state's
+// newest stories follow below its own, under "More from Rajasthan", and the button "More news" goes on with the state's.
+async function fillFromState(idx) {
+  const { keys } = list;
+  const few = (n) => list.loaded.filter(keep).length < n;
+  if (few(5)) await loadMore(list.days.length); // first the district's other days
+  const P = await placesData();
+  if (keys !== list.keys || !few(5)) return; // (another list was opened meanwhile, or enough news after all)
+  const more = keysFor("state");
+  Object.assign(list, { keys: more, days: daysOf(idx, more), next: 0, fill: P?.states?.[loc.s] || {} });
+  while (more === list.keys && few(40) && list.next < Math.min(2, list.days.length)) await loadMore(1);
 }
 
 async function loadMore(n = 1) {
@@ -582,13 +608,19 @@ async function loadMore(n = 1) {
   }
 }
 
-function emptyText() {
-  if (list.loading) return T[lang].searching;
-  if (!loc && PLACE_TABS.has(list.tab)) return T[lang].finding;
-  if (searching()) return T[lang].noResults(list.q, list.span || 1);
+function emptyHTML() {
+  const L = T[lang].place;
+  const ask = (text, btn) => `${esc(text)}<br><button type="button" class="btn" data-set-place aria-haspopup="dialog">${esc(btn)}</button>`;
+  if (list.loading) return esc(T[lang].searching);
+  if (PLACE_TABS.has(list.tab)) {
+    if (!loc) return asking ? esc(L.finding) : ask(L.unknown, L.setYours);
+    if (loc.c !== "in") return ask(L.abroad, L.setIndia);
+    if (!loc.d && list.tab === "district") return ask(L.noDistrict, L.setDistrict);
+  }
+  if (searching()) return esc(T[lang].noResults(list.q, list.span || 1));
   // "No news about TCS in the last 3 days."
-  if (watching()) return list.watchNames && list.span ? T[lang].noStockNewsDays(list.watchNames, list.span) : T[lang].noStockNews;
-  return T[lang].empty;
+  if (watching()) return esc(list.watchNames && list.span ? T[lang].noStockNewsDays(list.watchNames, list.span) : T[lang].noStockNews);
+  return esc(T[lang].empty);
 }
 
 function adSlot() {
@@ -630,10 +662,13 @@ function render() {
   // while a search reads its files: "Searching…" (not the old stories, and not "No news" yet)
   const shown = list.loading ? [] : list.items.slice(0, list.shown);
   const ctx = rctx();
-  const html = (a) => a.map((it) => itemHTML(it, lang, ctx)).join("");
-  chunks[0].innerHTML = shown.length ? html(shown.slice(0, 6)) : `<p class="empty">${esc(emptyText())}</p>`;
-  chunks[1].innerHTML = html(shown.slice(6, 18));
-  chunks[2].innerHTML = html(shown.slice(18));
+  // "More from Rajasthan" stands before the first story that is not from the reader's district (see fillFromState)
+  const cut = list.fill ? shown.findIndex((it) => !ofDistrict(it)) : -1;
+  const heading = `<h2 class="list__more">${esc(T[lang].place.moreFrom(list.fill?.[lang] || T[lang].tabs.state))}</h2>`;
+  const html = (from, to) => shown.slice(from, to).map((it, i) => (from + i === cut ? heading : "") + itemHTML(it, lang, ctx)).join("");
+  chunks[0].innerHTML = (shown.length && cut ? "" : `<p class="empty">${emptyHTML()}</p>`) + html(0, 6);
+  chunks[1].innerHTML = html(6, 18);
+  chunks[2].innerHTML = html(18);
   $$(".ad", el).forEach((a, i) => (a.style.display = shown.length > (i === 0 ? 6 : 18) ? "" : "none"));
   const more = $("[data-more]");
   if (more) more.hidden = !!list.loading || (searching() && !shown.length) || !(list.items.length > list.shown || list.next < list.days.length);
@@ -645,9 +680,11 @@ async function loadAndRender() {
   if (!view?.tab) return;
   const my = ++gen;
   if (PLACE_TABS.has(list.tab) && !loc) {
+    const guessed = guessFromInternet();
     render();
-    await guessFromInternet();
+    await guessed;
     showPlace();
+    if (my !== gen) return;
   }
   outside(); // other news websites (slow), at the same time as our own files; hidden when not searching
   if (searching()) {
@@ -1775,5 +1812,13 @@ if (view?.tab) {
     history.replaceState(history.state, "", pathFor(list.tab));
   }
 } else fitGroups();
-if (!loc) guessFromInternet().then(showPlace);
-else showPlace();
+showPlace();
+if (!own) {
+  const before = loc;
+  guessFromInternet().then(() => {
+    if (placeKey(loc) === placeKey(before)) return;
+    showPlace();
+    if (before) reloadPlace(); // (without any place the list has waited for the answer itself)
+  });
+} else if (own.v !== PLACE_V) (window.requestIdleCallback || setTimeout)(repairPlace);
+panel.resume($("[data-loc-chip]"));

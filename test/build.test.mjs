@@ -173,8 +173,13 @@ test("the website builds and has the key pages", () => {
   assert.doesNotMatch(home, /Hardik Pandya|Not sorted yet/, "only topics Gemini sorted into the site's groups");
   assert.doesNotMatch(read("business/index.html"), /data-trends/, "only on Home");
   assert.deepEqual(JSON.parse(read("data/trends.json")).map((t) => t.q), ["cockroach janta party"]);
-  // app.js loads ui.js and search.js with their versions, so a phone never mixes new and old files
-  assert.match(read("assets/js/app.js"), /from "\.\/ui\.js\?v=[0-9a-f]{10}"/);
-  assert.match(read("assets/js/app.js"), /from "\.\/search\.js\?v=[0-9a-f]{10}"/);
+  // app.js loads its other files with their versions, so a phone never mixes new and old files
+  const app = read("assets/js/app.js");
+  assert.match(app, /from "\.\/search\.js\?v=[0-9a-f]{10}"/);
+  assert.match(app, /from "\.\/panel\.js\?v=[0-9a-f]{10}"/);
+  const ui = /from "\.\/ui\.js\?v=[0-9a-f]{10}"/;
+  assert.match(app, ui);
+  assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in both, so ui.js is loaded once");
+  if (fs.existsSync(path.join(out, "assets/js/place.js"))) assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"\)/);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
