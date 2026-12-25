@@ -5,11 +5,13 @@
 // A day must never get lost:
 //  - the news database forgets a day only when the robot has seen its file in the branch, at the start of a later run;
 //  - when GitHub doesn't answer, nothing is saved and nothing is forgotten: the next run does it;
-//  - a save is refused when the branch was changed meanwhile, or when a day would be missing after it.
+//  - a save is refused when the branch was changed meanwhile, or when a day would be missing after it;
+//  - when somebody deletes the branch, the next run puts it back.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { DATA_DIR } from "./db.mjs";
 import * as places from "./places.mjs";
 import { ROOT, config, hash, istDay, log, sleep } from "./util.mjs";
 
@@ -25,6 +27,7 @@ Every file here is one day of news of the website that is more than 7 days old. 
 const DAY_FILE = /^\d{4}-\d\d-\d\d\.json\.gz$/;
 const fileOf = (day) => path.join(OLD_DIR, `${day}.json.gz`);
 const listFile = path.join(OLD_DIR, "list.json");
+const lastFile = path.join(DATA_DIR, "old.txt"); // the branch's last commit; it is saved with the news database
 
 function git(args, { input, encoding = "utf8" } = {}) {
   const r = spawnSync("git", args, { cwd: REPO, input, encoding, timeout: 5 * 60e3, maxBuffer: 1e9 });
@@ -76,20 +79,37 @@ export function forgetDays(db, limits) {
   return [...gone].sort();
 }
 
-// Asks GitHub for the list of the saved days, without the files
+// The list of the saved days in a commit on GitHub, without the files. null: GitHub did not give it
+function listOf(commit) {
+  if (git(["fetch", "-q", "--depth=1", "--no-tags", "--filter=blob:none", "origin", `+${commit}:${TIP}`]).code) return null;
+  const files = must(["ls-tree", TIP]).split("\n").map((l) => /^\d+ blob (\w+)\t(\d{4}-\d\d-\d\d)\.json\.gz$/.exec(l)).filter(Boolean);
+  return { sha: must(["rev-parse", TIP]), days: Object.fromEntries(files.map(([, id, day]) => [day, id])), fix: /^fix: (\w+)$/m.exec(must(["log", "-1", "--format=%B", TIP]))?.[1] || "" };
+}
+// GitHub says that there is no such branch: this is the first run ever, or somebody has deleted it. GitHub still has the
+// last commit of a deleted branch for some time, so the branch is put back.
+function noBranch() {
+  const begin = { sha: "", days: {}, fix: "" };
+  const last = fs.existsSync(lastFile) && fs.readFileSync(lastFile, "utf8").trim();
+  if (!last) return begin;
+  const asked = git(["fetch", "-q", "--no-tags", "--filter=blob:none", "origin", last]); // (not with a depth: such a commit can't be pushed)
+  if (/not our ref|unadvertised object/.test(asked.err)) {
+    log('[old] the branch "old" was deleted, and GitHub does not have its days any more: a new one begins');
+    return begin;
+  }
+  if (asked.code || git(["push", "-q", "origin", `${last}:${BRANCH}`]).code) return null;
+  log('[old] somebody has deleted the branch "old": it is back now');
+  return listOf(BRANCH);
+}
+// Asks GitHub which days are saved
 export async function look({ wait = 5000 } = {}) {
-  fs.mkdirSync(OLD_DIR, { recursive: true });
+  for (const dir of [OLD_DIR, DATA_DIR]) fs.mkdirSync(dir, { recursive: true });
   for (const f of fs.readdirSync(OLD_DIR)) if (f === "list.json" || DAY_FILE.test(f)) fs.rmSync(path.join(OLD_DIR, f));
   for (let i = 1; i <= 3; i++) {
     const asked = git(["ls-remote", "--exit-code", "--heads", "origin", BRANCH]);
-    let list = null;
-    if (asked.code === 2) list = { sha: "", days: {}, fix: "" }; // GitHub answered: there is no such branch yet
-    else if (!asked.code && !git(["fetch", "-q", "--depth=1", "--no-tags", "--filter=blob:none", "origin", `+${BRANCH}:${TIP}`]).code) {
-      const files = must(["ls-tree", TIP]).split("\n").map((l) => /^\d+ blob (\w+)\t(\d{4}-\d\d-\d\d)\.json\.gz$/.exec(l)).filter(Boolean);
-      list = { sha: must(["rev-parse", TIP]), days: Object.fromEntries(files.map(([, id, day]) => [day, id])), fix: /^fix: (\w+)$/m.exec(must(["log", "-1", "--format=%B", TIP]))?.[1] || "" };
-    }
+    const list = asked.code === 2 ? noBranch() : asked.code ? null : listOf(BRANCH);
     if (list) {
       fs.writeFileSync(listFile, JSON.stringify(list));
+      if (list.sha) fs.writeFileSync(lastFile, list.sha);
       const days = Object.keys(list.days);
       log(`[old] ${days.length} older days are saved${days.length ? ` (${days[0]} to ${days.at(-1)})` : ""}`);
       return list;
@@ -148,11 +168,16 @@ export const readDay = (day, remove) => corrected(JSON.parse(textOf(day)), remov
 function correctSaved(days, remove) {
   fetchDays(days);
   return days.filter((d) => {
-    const before = textOf(d);
-    const after = corrected(JSON.parse(before), remove);
-    if (JSON.stringify(after) === before) return false;
-    writeDay(after);
-    return true;
+    try {
+      const before = textOf(d);
+      const after = corrected(JSON.parse(before), remove);
+      if (JSON.stringify(after) === before) return false;
+      writeDay(after);
+      return true;
+    } catch (e) {
+      log(`[old] the saved file of ${d} is broken, so it stays as it is: ${e.message}`);
+      return false;
+    }
   });
 }
 // Saves the days that have left the last 7 and are not in the branch yet, and the corrections in the older ones.

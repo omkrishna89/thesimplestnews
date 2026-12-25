@@ -44,10 +44,11 @@ async function read(path, opt) {
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 }
 const files = new Map();
-function file(path, opt) {
+// (null: it could not be read. It is asked for again next time, and not taken from the browser's own copies.)
+function file(path, opt = files.get(path) === null ? { cache: "reload" } : undefined) {
   if (opt || !files.has(path)) {
     const job = read(path, opt).then((text) => (/^[[{]/.test(text) ? JSON.parse(text) : text.split("\n")));
-    job.catch(() => files.delete(path)); // (no internet just now: asked again next time)
+    job.catch(() => files.set(path, null));
     files.set(path, job);
   }
   return files.get(path);

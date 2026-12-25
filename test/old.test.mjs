@@ -27,9 +27,9 @@ const NOTES = new Map();
 let site = new Map();
 let asked = [];
 let served = (body) => body;
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, { cache } = {}) => {
   const f = url.replace("/x/old/", "");
-  asked.push(f);
+  asked.push(cache ? `${f} ${cache}` : f);
   if (served === "offline") throw new TypeError("Failed to fetch");
   const body = site.get(f);
   return { ok: !!body, status: body ? 200 : 404, arrayBuffer: async () => new Uint8Array(served(Buffer.from(body))).buffer };
@@ -139,6 +139,15 @@ test("no internet is not 'Page not found', and the next try works", async () => 
   served = (body) => body;
   assert.equal((await old.dayRows(day, ["in/all"], "en")).length, 1);
   assert.equal((await old.story(it.s.id)).en.h, "Bridge opened");
+
+  // half a file: the next try does not take the browser's own copy of it again
+  served = (body) => body.subarray(0, body.length / 2);
+  const next = await publish({ [day]: [it] });
+  await assert.rejects(next.dayRows(day, ["in/all"], "en"));
+  served = (body) => body;
+  asked = [];
+  assert.equal((await next.dayRows(day, ["in/all"], "en")).length, 1);
+  assert.deepEqual(asked, [`${day}/l.gz reload`, `${day}/en0.gz`]);
 });
 
 test("the search in older days finds the same stories as the search in the last days, newest day first", async () => {

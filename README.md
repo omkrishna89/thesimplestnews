@@ -262,8 +262,9 @@ The borders are only good for finding a district's name: never draw them as a ma
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
   more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.
-  **Please don't delete the branch `old`:** the older days are only there. A smaller `oldDays` deletes days from it for good, a smaller
-  `maxSiteMB` only takes them off the website. The log of every **Update news** run says how big the site is and how many days it has.
+  **Please don't delete the branch `old`:** the older days are only there. (After a mistake the next run puts it back, as long as GitHub
+  still has its files.) A smaller `oldDays` deletes days from it for good, a smaller `maxSiteMB` only takes them off the website. The log
+  of every **Update news** run says how big the site is and how many days it has.
 - **GitHub Pages limits:** the site must stay under 1 GB (with 7 days of news it is about 520 MB, with 90 days about 700–880 MB), publishing
   it must take less than 10 minutes, and about 100 GB of visits a month. If the **deploy** part of a run takes more than 5 minutes, make
   `maxSiteMB` in `config/site.json` smaller, for example 700.

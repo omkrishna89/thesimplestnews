@@ -12,7 +12,7 @@ import { ROOT, hash, log } from "./util.mjs";
 const CACHE = path.resolve(ROOT, process.env.OLD_CACHE || ".cache/old");
 const inCache = (name) => path.join(CACHE, name);
 const PART = "part.json.gz"; // not for the website: what the files of words and ids are made of
-const SIZES = "sizes.json"; // how big the days are, also those that did not fit: these are not fetched again and again
+const SIZES = "sizes.json"; // how big the folders are; also of days that did not fit: these are not fetched again and again
 
 // Everything that decides how the files look: the code of the build, the settings it uses, and the editor's corrections
 function codeOf(file, seen = new Set()) {
@@ -26,7 +26,16 @@ function versionOf(fix) {
   return hash([JSON.stringify([[...fix.remove].sort(), [...fix.notes]]), ...used.map((f) => fs.readFileSync(f, "utf8"))].join("\n"), 8);
 }
 const sizeOf = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).reduce((n, e) => n + (e.isFile() ? fs.statSync(path.join(e.parentPath || e.path, e.name)).size : 0), 0);
-// A folder of files, complete or not there at all
+const sizesOf = () => {
+  try {
+    return JSON.parse(fs.readFileSync(inCache(SIZES), "utf8"));
+  } catch {
+    return {}; // no cache, or a broken one: everything is made again
+  }
+};
+// Is a folder there with all its files? (GitHub may stop in the middle of unpacking its cache, and says nothing then)
+const isWhole = (name, sizes) => fs.existsSync(inCache(name)) && sizeOf(inCache(name)) === sizes[name];
+// A folder of files, complete or not there at all. Returns its size.
 function writeAll(name, files) {
   const tmp = inCache(`${name}.tmp`);
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -34,7 +43,9 @@ function writeAll(name, files) {
     fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
     fs.writeFileSync(path.join(tmp, f), data);
   }
+  fs.rmSync(inCache(name), { recursive: true, force: true });
   fs.renameSync(tmp, inCache(name));
+  return sizeOf(inCache(name));
 }
 
 // stories: the news database's (for "which days"); make(day): the files of a saved day (dayFiles in old-files.mjs);
@@ -51,10 +62,10 @@ export function addOldDays({ out, stories, make, fix, room }) {
   if (!list) for (const name of cached()) if (!days.has(name.slice(0, 10))) days.set(name.slice(0, 10), name); // GitHub did not answer: as in the last run
   const { first, oldest } = daysOf(stories);
   const names = [...days].filter(([d]) => d < first && d >= oldest).sort((a, b) => (a[0] < b[0] ? 1 : -1));
-  const sizes = fs.existsSync(inCache(SIZES)) ? JSON.parse(fs.readFileSync(inCache(SIZES), "utf8")) : {};
+  const sizes = sizesOf();
   let n = 0;
   const fit = names.filter(([, name]) => (n += sizes[name] || 0) <= room);
-  const missing = fit.filter(([, name]) => !fs.existsSync(inCache(name))).map(([d]) => d);
+  const missing = fit.filter(([, name]) => !isWhole(name, sizes)).map(([d]) => d);
   try {
     fetchDays(missing);
   } catch (e) {
@@ -67,17 +78,17 @@ export function addOldDays({ out, stories, make, fix, room }) {
   let made = 0;
   let left = names.length - fit.length; // days that there is no room for
   for (const [i, [day, name]] of fit.entries()) {
-    if (!fs.existsSync(inCache(name))) {
+    if (missing.includes(day)) {
       try {
         const { files, part } = make(readDay(day, fix.remove));
-        writeAll(name, { ...files, [PART]: zlib.gzipSync(JSON.stringify(part)) });
+        // (its size: with the day's part of the words and ids, which is about as big as they are)
+        sizes[name] = writeAll(name, { ...files, [PART]: zlib.gzipSync(JSON.stringify(part)) });
         made++;
       } catch (e) {
         log(`[old] ${day} is left out: ${e.message}`); // (its file could not be fetched, or something in it is odd)
         continue;
       }
     }
-    sizes[name] = sizeOf(inCache(name)); // (with the day's part of the words and ids, which is about as big as they are)
     if (bytes + sizes[name] > room) {
       left += fit.length - i;
       break;
@@ -86,25 +97,30 @@ export function addOldDays({ out, stories, make, fix, room }) {
     used.push([day, name]);
   }
   if (left) log(`[old] ${left} saved days are not on the website: it would get too big (maxSiteMB in config/site.json)`);
-  fs.writeFileSync(inCache(SIZES), JSON.stringify(Object.fromEntries(names.filter(([, name]) => sizes[name]).map(([, name]) => [name, sizes[name]]))));
   const withNews = used.filter(([, name]) => fs.existsSync(path.join(inCache(name), "hi0.gz")));
-  if (!withNews.length) return [];
 
   // the words and ids of all of them together
   const v = hash(withNews.map(([, name]) => name).join(), 8);
   const shared = `all-${v}`;
-  if (!fs.existsSync(inCache(shared))) {
+  const isThere = !withNews.length || isWhole(shared, sizes);
+  if (!isThere) {
     const part = (name) => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(inCache(name), PART))));
-    writeAll(shared, sharedFiles(withNews.map(([day, name]) => [day, part(name)]), v));
+    sizes[shared] = writeAll(shared, sharedFiles(withNews.map(([day, name]) => [day, part(name)]), v));
   }
+  const known = [shared, ...names.map(([, name]) => name)].filter((name) => sizes[name]);
+  fs.writeFileSync(inCache(SIZES), JSON.stringify(Object.fromEntries(known.map((name) => [name, sizes[name]]))));
+  if (!withNews.length) return [];
+
   const to = path.join(out, "old");
   for (const [day, name] of withNews) fs.cpSync(inCache(name), path.join(to, day), { recursive: true, filter: (f) => !f.endsWith(PART) });
   fs.cpSync(inCache(shared), to, { recursive: true });
 
-  // the next run needs only these; the workflow saves the folder when it is a new one (.github/workflows/update.yml)
-  const keep = new Set([shared, SIZES, ...used.map(([, name]) => name)]);
-  if (list) for (const f of fs.readdirSync(CACHE)) if (!keep.has(f)) fs.rmSync(inCache(f), { recursive: true, force: true });
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `old=${v}\n`);
+  // the next run needs only these; the workflow keeps the folder when there is something new (.github/workflows/update.yml)
+  if (list) {
+    const keep = new Set([shared, SIZES, ...used.map(([, name]) => name)]);
+    for (const f of fs.readdirSync(CACHE)) if (!keep.has(f)) fs.rmSync(inCache(f), { recursive: true, force: true });
+    if ((made || !isThere) && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, "old=new\n");
+  }
   const count = fs.readdirSync(to, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
   const total = sizeOf(to);
   log(`[old] ${withNews.length} older days on the website (${withNews.at(-1)[0]} to ${withNews[0][0]}): ${(total / 1e6).toFixed(1)} MB in ${count} files · ${made} days made now · ${((Date.now() - t0) / 1000).toFixed(1)} s`);

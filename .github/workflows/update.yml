@@ -85,9 +85,8 @@ jobs:
         continue-on-error: true
         run: node scripts/old.mjs save
 
-      # The finished files of the older days, from an earlier run. (Not there: the build makes them again.)
+      # The finished files of the older days, from the last run that made new ones. (Not there: the build makes them again.)
       - name: Get the files of the older days
-        id: old-files
         continue-on-error: true
         uses: actions/cache/restore@v6
         with:
@@ -107,12 +106,12 @@ jobs:
           PATH_PREFIX: ${{ steps.pages.outputs.base_path }}
 
       - name: Keep the files of the older days for the next run
-        if: steps.build.outputs.old != '' && steps.old-files.outputs.cache-matched-key != format('old-files-{0}', steps.build.outputs.old)
+        if: steps.build.outputs.old == 'new'
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: .cache/old
-          key: old-files-${{ steps.build.outputs.old }}
+          key: old-files-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload the website
         uses: actions/upload-pages-artifact@v5

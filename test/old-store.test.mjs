@@ -25,7 +25,7 @@ function github() {
   hub = fs.mkdtempSync(path.join(tmp, "hub-"));
   git(hub, "init", "-q", "--bare");
   for (const k of ["allowFilter", "allowAnySHA1InWant"]) git(hub, "config", `uploadpack.${k}`, "true"); // (as on GitHub)
-  fs.rmSync(process.env.OLD_CACHE, { recursive: true, force: true });
+  for (const dir of [process.env.OLD_CACHE, process.env.DATA_DIR]) fs.rmSync(dir, { recursive: true, force: true });
 }
 // The start of a run of the robot: a new copy of the repository, which has nothing of the branch "old"
 async function run({ silent = false } = {}) {
@@ -182,6 +182,46 @@ test("corrections reach the saved days: a removed story is gone, all others and 
   assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["b12"], ["b13"]]);
 });
 
+test("a saved file that is broken does not stop the corrections of the other days", async () => {
+  github();
+  await run();
+  save(dbOf(news(9)));
+  const { days } = await run();
+  const broken = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: hub, input: "broken", encoding: "utf8" }).trim();
+  const tree = execFileSync("git", ["mktree"], { cwd: hub, input: `100644 blob ${broken}\t2026-03-12.json.gz\n100644 blob ${days["2026-03-13"]}\t2026-03-13.json.gz\n`, encoding: "utf8" }).trim();
+  git(hub, "update-ref", "refs/heads/old", git(hub, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", "-m", "by hand", tree));
+  await run();
+  save(dbOf(news(7)), { remove: new Set(["a13"]) });
+  assert.deepEqual(idsOn("2026-03-13"), ["b13"]);
+  assert.equal((await run()).days["2026-03-12"], broken, "it stays as it is");
+  const before = branch();
+  save(dbOf(news(7)), { remove: new Set(["a13"]) });
+  assert.deepEqual([branch(), localDays().size], [before, 0], "and the files are not read again in every run");
+});
+
+test("somebody deletes the branch: the next run puts it back", async () => {
+  github();
+  await run();
+  save(dbOf(news(9)));
+  await run(); // (this run writes down the number of the branch's last commit, for the "data" branch)
+  const db = dbOf(news(10, "2026-03-21"));
+  save(db); // one day more, which the news database forgets only later
+  git(hub, "update-ref", "-d", "refs/heads/old");
+  assert.equal(await run({ silent: true }), null, "GitHub does not answer: nothing happens yet");
+  await run();
+  assert.deepEqual(saved(), ["2026-03-12", "2026-03-13"]);
+  assert.deepEqual(forgetDays(db), ["2026-03-12", "2026-03-13"]);
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-12", "2026-03-13", "2026-03-14"]);
+  assert.deepEqual(idsOn("2026-03-12"), ["a12", "b12"]);
+  // GitHub has thrown the commit away as well: a new branch begins
+  git(hub, "update-ref", "-d", "refs/heads/old");
+  git(hub, "gc", "-q", "--prune=now");
+  assert.deepEqual((await run()).days, {});
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-14"]);
+});
+
 test("the same news from another website, when its story has moved to the older days", async () => {
   github();
   await run();
@@ -196,7 +236,7 @@ test("the same news from another website, when its story has moved to the older 
 
 test("a news database that is there but broken stops the run; none at all is a new start", () => {
   assert.deepEqual(loadDB().stories, []);
-  fs.mkdirSync(process.env.DATA_DIR);
+  fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.DATA_DIR, "db.json.gz"), "broken");
   assert.throws(loadDB, /could not read/);
 });
@@ -257,6 +297,36 @@ test("the website: newest days first, finished files are used again, only the ne
   await run({ silent: true });
   assert.deepEqual(site(db.stories), three);
   assert.deepEqual(made, []);
+});
+
+test("the website: files that GitHub's cache gives back only in part are made again", async () => {
+  github();
+  const db = dbOf(news(9));
+  await run();
+  save(db);
+  const cache = process.env.OLD_CACHE;
+  const told = path.join(tmp, "output");
+  // builds the site, and says whether there is something new to keep for the next run
+  const build = () => {
+    process.env.GITHUB_OUTPUT = told;
+    fs.writeFileSync(told, "");
+    site(db.stories);
+    process.env.GITHUB_OUTPUT = "";
+    return fs.readFileSync(told, "utf8") === "old=new\n";
+  };
+  assert.equal(build(), true);
+  const files = everything();
+  assert.equal(build(), false, "nothing new");
+  const lose = (start, name) => fs.rmSync(path.join(cache, fs.readdirSync(cache).find((d) => d.startsWith(start)), name));
+  for (const [what, days] of [[["2026-03-13", "s0.gz"], ["2026-03-13"]], [["all-", "id/a1.gz"], []], [["2026-03-12", "part.json.gz"], ["2026-03-12"]]]) {
+    lose(...what);
+    assert.deepEqual([build(), made, everything() === files], [true, days, true], `${what} is there again`);
+  }
+  fs.writeFileSync(path.join(cache, "sizes.json"), "{");
+  assert.deepEqual([build(), made.length, everything() === files], [true, 2, true]);
+  await run({ silent: true });
+  fs.rmSync(cache, { recursive: true });
+  assert.equal(build(), false, "GitHub does not answer: what is here is not kept, the next run would have too little");
 });
 
 test("the website: a removed story is gone from the files, lists, words and links of the older days; a note is added", async () => {
