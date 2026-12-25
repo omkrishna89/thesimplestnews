@@ -10,7 +10,7 @@
 //  5. forgets the days before the 7 newest (written or not, so the search finds a whole week) when they are saved
 //     among the older days (scripts/old.mjs), and saves everything in .data/db.json.gz
 // Options: --no-fetch (skip feeds), --no-ai (skip Gemini), MOCK_AI=1 (fake answers, for testing the site only)
-import { inHindi, isNotSaid } from "./lib/answers.mjs";
+import { hindiDates, inHindi, isNotSaid } from "./lib/answers.mjs";
 import { readArticle, allowedByRobots } from "./lib/article.mjs";
 import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
@@ -20,6 +20,8 @@ import { forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
+import { badHindi, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
+import { plainWords } from "./lib/plain-words.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
 import { clip, config, get, hash, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
 import { groupsFromWords } from "./lib/words.mjs";
@@ -322,7 +324,7 @@ function noteLimit() {
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
 // What each run did (kept in the database as db.runLog): requests, stories written, and how often Gemini was busy
-const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "" };
+const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0 };
 let runTries = Infinity; // set by ai(): this run's share of the free limit, in tries
 const SORT_SMALL = 50; // a busy Gemini takes small requests more easily
 const CF_BATCH = 100; // headlines in one request to Cloudflare's AI (headlines only: its free daily allowance is small)
@@ -631,6 +633,48 @@ async function writeStories(maxRequests, geminiOff = false) {
   }
 }
 
+// ---------- texts with letters of the wrong language ----------
+// (scripts/lib/letters.mjs) The new stories' texts are written again at once. Older stories wait for the last three hours
+// of Cloudflare's day (it ends at midnight UTC, 5:30 in India): what is then left of the robot's part would be lost.
+const LETTERS_BATCH = 40; // texts a request: about 40 neurons
+const LETTERS_MAX = 5; // requests a run
+async function fixLetters() {
+  // dates need no AI: "24 Dec 2026" -> "24 दिसंबर 2026"
+  for (const s of db.stories) if (s.a?.hi?.q) s.a.hi.q = s.a.hi.q.map((v) => (badHindi(v) ? hindiDates(v) : v));
+  if (MOCK || !workerReady()) return;
+  const [fresh, older] = [[], []];
+  for (const s of db.stories) {
+    if (s.s !== "ok" || !s.a || s.a.lt >= 2) continue; // (lt: how often its texts were asked for already)
+    for (const x of wrongTexts(s.a)) (s.a.at > now - 3 * 3600e3 ? fresh : older).push({ s, x });
+  }
+  const list = [...fresh, ...(new Date(now).getUTCHours() >= 21 ? older.sort((a, b) => b.s.p - a.s.p) : [])].slice(0, LETTERS_MAX * LETTERS_BATCH);
+  const asked = new Set();
+  let good = 0;
+  for (let i = 0; i < list.length; i += LETTERS_BATCH) {
+    const part = list.slice(i, i + LETTERS_BATCH);
+    const texts = part.map(({ x }) => x);
+    const prompt = lettersPrompt(texts);
+    if (Date.now() - started > RUN_BUDGET_MS - 60e3 || cfLeft(db, "write") < neuronsOf({ model: CF_WRITER, usage: { completion_tokens: 30 * part.length } }, prompt)) break;
+    try {
+      const out = await workerAI(prompt, 80 * part.length + 300, { models: [CF_WRITER], timeoutMs: 80000 });
+      cfUse(db).write += neuronsOf(out, prompt);
+      readLetters(out.text, texts).forEach((t, j) => {
+        asked.add(part[j].s);
+        if (!t) return;
+        const { s, x } = part[j];
+        putText(s.a, x, plainWords(x.lang === "hi" ? hindiDates(t) : t, x.lang));
+        good++;
+      });
+    } catch (err) {
+      log(`[letters] ${String(err.message).slice(0, 160)} — once more in the next run`);
+      break;
+    }
+  }
+  for (const s of asked) s.a.lt = (s.a.lt || 0) + 1;
+  runStats.letters = good;
+  if (fresh.length || asked.size) log(`[letters] ${good} texts with letters of the wrong language written again (${fresh.length} in new stories, ${older.length} in older ones)`);
+}
+
 // Sorting first (new news can only be shown once it is sorted), then writing — together never more than this
 // run's share of today's free limit (scripts/lib/pace.mjs)
 const SORT_MAX = 4; // requests per run; a big pile of unsorted headlines is sorted over several runs
@@ -669,6 +713,7 @@ async function ai() {
   }
   const sorted = await sortNew(Math.min(SORT_MAX, budget), geminiOff);
   await writeStories(budget - sorted, geminiOff);
+  await fixLetters();
   saveTries();
   db.aiShape.v = requestShapes.get();
   if (db.cfUse) {
@@ -676,8 +721,8 @@ async function ai() {
     log(`[ai] Cloudflare's free AI today (UTC): the robot used ${Math.round(u.sort + u.write)} neurons (${Math.round(u.sort)} sorting ${u.sorted} headlines, ${Math.round(u.write)} writing ${u.stories} stories); ${cfLeft(db, "write")} left`);
   }
   // this run in a few numbers (the last 200 runs, about 4 days)
-  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr } = runStats;
-  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
+  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters } = runStats;
+  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
 }
 
 // "Trending now": what India searches on Google (sorted into the site's groups in step 2)

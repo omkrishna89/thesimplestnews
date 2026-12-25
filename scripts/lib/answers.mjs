@@ -38,12 +38,13 @@ const WEEKDAYS = {
   en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
   hi: ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"],
 };
-// "Friday, 25 December" inside a Hindi text -> "शुक्रवार, 25 दिसंबर"
-const EN_MONTH = MONTHS.en.join("|");
+// "Friday, 25 December" inside a Hindi text -> "शुक्रवार, 25 दिसंबर"; "24 Dec 2026" -> "24 दिसंबर 2026"
+const EN_MONTH = "Jan(?:uary|\\.)?|Feb(?:ruary|\\.)?|Mar(?:ch|\\.)?|Apr(?:il|\\.)?|May|June?|July?|Aug(?:ust|\\.)?|Sep(?:tember|t\\.?|\\.)?|Oct(?:ober|\\.)?|Nov(?:ember|\\.)?|Dec(?:ember|\\.)?";
 export function hindiDates(s) {
-  const month = (m) => MONTHS.hi[MONTHS.en.findIndex((x) => x.toLowerCase() === m.toLowerCase())];
+  const month = (m) => MONTHS.hi[MONTHS.en.findIndex((x) => x.slice(0, 3).toLowerCase() === m.slice(0, 3).toLowerCase())];
   return String(s)
-    .replace(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH})\\b`, "gi"), (_, d, m) => `${d} ${month(m)}`)
+    .replace(new RegExp(`^(${EN_MONTH})$`), (m) => month(m))
+    .replace(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)? (${EN_MONTH})(?![A-Za-z])`, "gi"), (_, d, m) => `${d} ${month(m)}`)
     .replace(new RegExp(`\\b(${EN_MONTH}) (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, "gi"), (_, m, d) => `${d} ${month(m)}`)
     .replace(new RegExp(`\\b(${EN_MONTH})(?=,? \\d{4}(?!\\d))`, "gi"), (m) => month(m))
     .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAYS.hi[WEEKDAYS.en.indexOf(d)]);
@@ -79,8 +80,13 @@ export function withDate(answer, lang, published, what = "") {
 }
 
 const DEVA = /[ऀ-ॿ]/;
+// Letters of two languages in one word ("रामayan", "विदisha"), letters of a third one ("गैپ"), or stray signs
+const GLUED = /\p{Script=Devanagari}\p{Script=Latin}{2,}|\p{Script=Latin}{2,}\p{Script=Devanagari}/u;
+const FOREIGN = /[^\p{Script=Latin}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/u;
+const ODD = /[\u3000-\u303f\uff00-\uffef\u2060-\u206f\ufffd<>{}\\]/u;
+export const mixedUp = (s) => GLUED.test(s) || FOREIGN.test(s) || ODD.test(s);
 const said = (x) => (isNotSaid(x) ? "" : String(x).trim()); // a name, or "" when it says nothing
-export const inHindi = (x) => (DEVA.test(x || "") ? said(x) : ""); // a Hindi name must be in Hindi letters
+export const inHindi = (x) => (DEVA.test(x || "") && !mixedUp(x) ? said(x) : ""); // a Hindi name must be in Hindi letters
 const tokens = (x) => foldText(x || "").trim().split(" ").filter(Boolean); // spellings folded: Billari = Bilari
 const joined = (x) => tokens(String(x || "").replace(/[\s-]+/g, "")).join(""); // a name as one word: "Bihar Sharif" = "Biharsharif"
 const same = (a, b) => !!a && !!b && joined(a) === joined(b);
