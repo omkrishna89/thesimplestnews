@@ -212,13 +212,13 @@ test("place: every way in which the GPS button can fail", async () => {
 test("place: typing finds the place, in Hindi, in English and misspelled", async () => {
   // typed -> the first answer: its name, state/district/town
   const first = `
-jai = Jaipur rj/jaipur/; Jaipur = Jaipur rj/jaipur/; सांगानेर = सांगानेर rj/jaipur/sanganer; sanganer = Sanganer rj/jaipur/sanganer; jaypur rajasthan = Jaipur rj/jaipur/; kanpr = Kanpur up/kanpur-nagar/kanpur;
+jai = Jaipur rj/jaipur/; Jaipur = Jaipur rj/jaipur/; सांगानेर = सांगानेर rj/jaipur/sanganer; sanganer = Sanganer rj/jaipur/sanganer; jaypur = Jaipur rj/jaipur/; bareli = Bareilly up/bareilly/; patana = Patna br/patna/; jaypur rajasthan = Jaipur rj/jaipur/; kanpr = Kanpur up/kanpur-nagar/kanpur;
 कानपुर = कानपुर up/kanpur-nagar/kanpur; allahabad = Prayagraj up/prayagraj/; इलाहाबाद = प्रयागराज up/prayagraj/; gurgaon = Gurugram hr/gurugram/; बनारस = वाराणसी up/varanasi/; bombay = Mumbai City mh/mumbai/;
 barabanki = Barabanki up/barabanki/; बाराबंकी जिला = बाराबंकी up/barabanki/; लखनउ = लखनऊ up/lucknow/; lucknow district = Lucknow up/lucknow/; noida = Noida up/gautam-buddh-nagar/noida; sector 62 noida = Noida up/gautam-buddh-nagar/noida;
 vaishali nagar, jaipur, rajasthan = Jaipur rj/jaipur/; delhi = Delhi dl/delhi/; दिल्ली = दिल्ली dl/delhi/; chandigarh = Chandigarh ch/chandigarh/; rajasthan = Rajasthan rj//; उत्तर प्रदेश = उत्तर प्रदेश up//; up = Uttar Pradesh up//;
 स्वार = स्वार up/rampur/suar; brindavan = Vrindavan up/mathura/vrindavan; मुरेना = मुरैना mp/morena/; jamshedpur = Jamshedpur jh/east-singhbhum/jamshedpur; sikar rajasthan = Sikar rj/sikar/; aurangabad maharashtra = Aurangabad mh/chhatrapati-sambhajinagar/aurangabad`;
   const list = [...first.matchAll(/\s*(.+?) = (.+?) (\w\w)\/([\w-]*)\/([\w-]*)(?:;|$)/g)];
-  assert.equal(list.length, 31);
+  assert.equal(list.length, 34);
   for (const [, typed, name, s, d, l] of list) {
     const r = await suggest(typed, /[\u0900-\u097f]/.test(typed) ? "hi" : "en");
     assert.ok(r.length > 0 && r.length <= 8, typed);

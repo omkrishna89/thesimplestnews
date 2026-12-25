@@ -416,6 +416,10 @@ async function search(P, typed, only = null) {
   }
   if (lost && !found.length) throw lost; // (no internet: "not found" would be wrong)
   const big = (f) => Math.max(f.x.size, (!f.x.place && size[`${f.x.s}/${f.x.d}`]) || 0);
+  // "jaypur", "bareli": another spelling of a big city comes before much smaller places that have exactly this name
+  const same = found.filter((f) => !f.fit[0]);
+  const spelling = (f) => f.fit[0] === 0.4 && f.x.names.some((n) => !n.old && n.sound === q.sound);
+  for (const f of found) if (spelling(f) && same.every((o) => o.x.place && o.x.d !== f.x.d && big(o) < big(f) - 1)) f.fit = [0, 0];
   // "nearly" only helps when nothing begins like the typed text
   const good = found.some((f) => f.fit[0] < 2);
   return found.filter((f) => !good || f.fit[0] < 4).sort((a, b) => a.fit[0] - b.fit[0] || a.fit[1] - b.fit[1] || big(b) - big(a) || a.x.names[0].t.length - b.x.names[0].t.length);
