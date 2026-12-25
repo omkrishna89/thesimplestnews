@@ -24,7 +24,7 @@ const INDIA = { en: "India", hi: "भारत" };
 
 // "Not mentioned" in either language (Gemini sometimes writes the English words inside its Hindi answers,
 // and sometimes writes them where a place's name should be)
-const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|n\/?a|none|unknown|(?:कोई |इसकी )?जानकारी नहीं(?: है| दी गई(?: है)?)?|ज्ञात नहीं|उल्लेख नहीं(?: है)?)[.।!]*$/i;
+const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|information (?:is )?not available|n\/?a|none|unknown|(?:कोई |कुछ |इसकी )?जानका?री (?:उपलब्ध )?नहीं(?: है| दी गई(?: है)?)?|ज्ञात नहीं|उल्लेख नहीं(?: है)?)[.।!]*$/i;
 export const isNotSaid = (answer) => !String(answer ?? "").trim() || NOT_RE.test(String(answer).trim());
 export const fixNotSaid = (answers, lang) => answers.map((a) => (isNotSaid(a) ? NOT_SAID[lang] : a));
 
@@ -49,6 +49,8 @@ export function hindiDates(s) {
     .replace(new RegExp(`\\b(${EN_MONTH})(?=,? \\d{4}(?!\\d))`, "gi"), (m) => month(m))
     .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAYS.hi[WEEKDAYS.en.indexOf(d)]);
 }
+// … and "23 दिसंबर 2026" inside an English one -> "23 December 2026"
+export const englishDates = (s) => [["hi", MONTHS], ["hi", WEEKDAYS]].reduce((t, [l, names]) => names[l].reduce((x, n, i) => x.replace(new RegExp(`(?<![\\u0900-\\u097f])${n}(?![\\u0900-\\u097f])`, "g"), names.en[i]), t), String(s));
 const MONTH_RE = /\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b|(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\u0900-\u097f])/;
 const DAY_RE = /\b(?:sun|mon|tues|wednes|thurs|fri|satur)day\b|रविवार|इतवार|सोमवार|मंगलवार|बुधवार|गुरुवार|गुरूवार|बृहस्पतिवार|वीरवार|शुक्रवार|शनिवार/i;
 const DAY_ALIAS = { इतवार: 0, गुरूवार: 4, बृहस्पतिवार: 4, वीरवार: 4 };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hindiDates, inHindi } from "../scripts/lib/answers.mjs";
-import { badEnglish, badHindi, goodText, lettersPrompt, putText, readLetters, wrongTexts } from "../scripts/lib/letters.mjs";
+import { englishDates, hindiDates, inHindi, isNotSaid } from "../scripts/lib/answers.mjs";
+import { badEnglish, badHindi, fixDates, goodText, lettersPrompt, putText, readLetters, wrongTexts } from "../scripts/lib/letters.mjs";
 
 const NOT = { hi: "जानकारी नहीं", en: "Not mentioned" };
 // a story in the new form; only the given answers differ from "Not mentioned" (order: what who whom whose where when why which how …)
@@ -59,11 +59,24 @@ test("a text is taken only in the right letters, about as long and with the same
   const en = { lang: "en", text: "MLA Naman Bिक्सल Kongari", twin: "विधायक नमन बिक्सल कोंगाड़ी" };
   assert.ok(goodText("MLA Naman Bixal Kongari", en));
   assert.ok(!goodText("विधायक नमन बिक्सल कोंगाड़ी", en));
+  // a new name in English must sound like the Hindi one
+  const name = { lang: "en", text: "Tikaram जूली meets Raj ठाकरे before the मुखिया term ends", twin: "" };
+  assert.ok(goodText("Tikaram Jully meets Raj Thackeray before the village head's term ends", name));
+  assert.ok(!goodText("Tikaram Juhi meets Raj Thackeray before the mukhiya term ends", name));
+  assert.ok(goodText("Women's scheme Aatmanirbhar", { lang: "en", text: "Women's scheme Aatmनिर्भर", twin: "" }));
+  assert.ok(goodText("Kamal Singh Meena", { lang: "en", text: "Kamal ﺔ", twin: "कमल सिंह मीणा" })); // (the name stands in the Hindi text)
   assert.ok(goodText("5 करोड़ रुपये", { lang: "hi", text: "₹5 crore", twin: "" }));
   assert.ok(goodText("५ करोड़ रुपये", { lang: "hi", text: "₹5 crore", twin: "" }));
 });
 
-test("dates in a Hindi answer are put into Hindi without any AI", () => {
+test("dates in the wrong language need no AI; other ways to say \"not mentioned\"", () => {
+  const a = story({ 5: "24 Dec 2026", 1: "OpenAI" }, { 5: "शुक्रवार, 25 दिसंबर", 1: "Raj ठाकरे" });
+  fixDates(a);
+  assert.deepEqual([a.hi.q[5], a.en.q[5], a.hi.q[1], a.en.q[1]], ["24 दिसंबर 2026", "Friday, 25 December", "OpenAI", "Raj ठाकरे"]);
+  fixDates(undefined);
+  assert.equal(englishDates("23 दिसंबर 2026"), "23 December 2026");
+  for (const s of ["Information not available", "जानकारी उपलब्ध नहीं है", "कुछ जानकरी नहीं"]) assert.ok(isNotSaid(s), s);
+  for (const s of ["अज्ञात साइबर ठग", "जानकारी देकर", "Unknown attackers"]) assert.ok(!isNotSaid(s), s);
   const want = { "24 Dec 2026": "24 दिसंबर 2026", "Dec. 24, 2026": "24 दिसंबर, 2026", "Monday, 21 Dec 2026": "सोमवार, 21 दिसंबर 2026", "5 Sept": "5 सितंबर", January: "जनवरी", "March 2027": "मार्च 2027", Thursday: "गुरुवार", "शुक्रवार, 25 December": "शुक्रवार, 25 दिसंबर" };
   for (const [a, b] of Object.entries(want)) assert.equal(hindiDates(a), b);
   for (const s of ["15 marks", "20 Decent people", "3 Mayors", "2 Augustin Road", "25 दिसंबर", "This week"]) assert.equal(hindiDates(s), s);

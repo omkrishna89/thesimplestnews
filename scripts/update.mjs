@@ -20,7 +20,7 @@ import { forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
-import { badHindi, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
+import { fixDates, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
 import { plainWords } from "./lib/plain-words.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
 import { clip, config, get, hash, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
@@ -639,8 +639,7 @@ async function writeStories(maxRequests, geminiOff = false) {
 const LETTERS_BATCH = 40; // texts a request: about 40 neurons
 const LETTERS_MAX = 5; // requests a run
 async function fixLetters() {
-  // dates need no AI: "24 Dec 2026" -> "24 दिसंबर 2026"
-  for (const s of db.stories) if (s.a?.hi?.q) s.a.hi.q = s.a.hi.q.map((v) => (badHindi(v) ? hindiDates(v) : v));
+  for (const s of db.stories) fixDates(s.a);
   if (MOCK || !workerReady()) return;
   const [fresh, older] = [[], []];
   for (const s of db.stories) {

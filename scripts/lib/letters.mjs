@@ -2,12 +2,19 @@
 // ("Congress leader Rahul Gandhi") or mixes two alphabets inside a word ("रामayan", "Bिक्सल"). At the end of a run
 // Cloudflare's free AI writes these few texts again, all in one small request; what comes back is checked, and a text
 // that fails the check stays as it was.
-import { isNotSaid, mixedUp, QUESTIONS, WHERE } from "./answers.mjs";
+import { sound } from "../../src/assets/js/place.js";
+import { englishDates, hindiDates, isNotSaid, mixedUp, QUESTIONS, WHERE } from "./answers.mjs";
 
 const DEVA = /\p{Script=Devanagari}/u;
 // (short forms stay in English letters in Hindi too: "NASA", "UPI", "GST 2.0")
 export const badHindi = (s) => mixedUp(s) || (!DEVA.test(s) && /[a-z]{2}/.test(s));
 export const badEnglish = (s) => mixedUp(s) || DEVA.test(s);
+
+// What needs no AI: dates ("24 Dec 2026" -> "24 दिसंबर 2026", and the other way round)
+export function fixDates(a) {
+  if (a?.hi?.q) a.hi.q = a.hi.q.map((v) => (badHindi(v) ? hindiDates(v) : v));
+  if (a?.en?.q) a.en.q = a.en.q.map((v) => (badEnglish(v) ? englishDates(v) : v));
+}
 
 const ASK = { what: "What?", who: "Who?", whom: "Whom?", whose: "Whose?", where: "Where?", when: "When?", why: "Why?", which: "Which?", how: "How?", how_many: "How many?", how_much: "How much?", how_long: "How long?", how_often: "How often?", how_far: "How far?", how_old: "How old?" };
 
@@ -38,8 +45,9 @@ export function wrongTexts(a) {
 
 const one = (s) => String(s).replace(/\s+/g, " ").trim();
 export const lettersPrompt = (items) => `Some short texts of an Indian news website have letters of the wrong language in them. Write each one again, correctly, in the language that is named in front of it.
-- Hindi: simple spoken Hindi, everything in Devanagari letters. Names of people, places, parties, companies, products and schemes too, as Hindi newspapers write them: "Bharatiya Janata Party (BJP)" = "भारतीय जनता पार्टी (BJP)", "OpenAI" = "ओपनएआई", "Delhi Fire Services" = "दिल्ली फायर सर्विस", "Constitution of India" = "भारत का संविधान". Only short forms in capital letters stay as they are: BJP, UPI, NASA.
-- English: plain English, only English letters.
+- Hindi: everything in Devanagari letters. Names of people, places, parties, companies, products and schemes are written as Hindi newspapers write them: "Bharatiya Janata Party (BJP)" = "भारतीय जनता पार्टी (BJP)", "OpenAI" = "ओपनएआई", "Delhi Fire Services" = "दिल्ली फायर सर्विस". All other words are translated into simple spoken Hindi, not just spelled in Hindi letters: "Constitution of India" = "भारत का संविधान", "Working professionals" = "नौकरी करने वाले लोग", "AI generated photo" = "AI से बनी फोटो", "MLA Sanjay Singh" = "विधायक संजय सिंह", "under Rs 200" = "200 रुपये से कम". Only short forms in capital letters stay as they are: BJP, UPI, NASA.
+- English: plain English, only English letters; Indian names in their usual spelling: "ठाकरे" = "Thackeray", "जूली" = "Jully".
+- A word with two kinds of letters in it is broken. Write the whole word: "रामayan" = "रामायण", "Aatmनिर्भर" = "Aatmanirbhar", "इंडियाAI" = "इंडिया एआई".
 - Say exactly the same: nothing more, nothing less, the same names and the same numbers. No explanations. Marks like ** stay.
 - "Same text in the other language" is there to help you with names and broken words.
 
@@ -48,10 +56,19 @@ Answer with one line for each text: its number, a full stop, and the text in the
 ${items.map((x, i) => `${i + 1}. ${x.lang === "hi" ? "Hindi" : "English"}, ${x.kind}: ${one(x.text)}${x.twin ? ` | Same text in the other language: ${one(x.twin)}` : ""}`).join("\n")}`;
 
 const numbers = (s) => (String(s).replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d)).match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]+$/, "").replace(/,/g, "")).sort().join(" ");
-// Is `s` a good new version of the text? (right letters, about as long, the same numbers)
+// An English text: a new word with a capital letter must sound like a word that stood there, or in the Hindi text
+// ("जूली" -> "Jully", not "Juhi"): a wrong name would be worse than wrong letters
+const near = (a, b) => a === b || (a[0] === b[0] && Math.max(a.length, b.length) > 2 && Math.abs(a.length - b.length) < 2 && [...a].filter((c) => !b.includes(c)).length < 2);
+function namesFit(s, x) {
+  const parts = (t) => String(t).split(/[\s,;:()"“”'’.।/-]+/).filter(Boolean);
+  const old = new Set(parts(x.text));
+  const sounds = [...old, ...parts(x.twin)].map(sound);
+  return parts(s).every((w) => old.has(w) || !/^[A-Z]/.test(w) || sounds.some((t) => near(sound(w), t)));
+}
+// Is `s` a good new version of the text? (right letters, about as long, the same names and numbers)
 export function goodText(s, x) {
   if (!s || isNotSaid(s)) return false;
-  if (x.lang === "hi" ? !DEVA.test(s) || mixedUp(s) : badEnglish(s) || !/[A-Za-z]/.test(s)) return false;
+  if (x.lang === "hi" ? !DEVA.test(s) || mixedUp(s) : badEnglish(s) || !/[A-Za-z]/.test(s) || !namesFit(s, x)) return false;
   const [was, now] = [Math.max(one(x.text).length, one(x.twin || "").length), s.length];
   if (now > was * 1.8 + 15 || now < was * 0.3) return false;
   return numbers(s) === numbers(x.text) || (!!x.twin && numbers(s) === numbers(x.twin));
