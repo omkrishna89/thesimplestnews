@@ -739,7 +739,7 @@ function checked(o, lang, published = 0, part = false, most = 4) {
   if (said.filter((s) => wrongLang(s, lang)).length > 2) return null; // written in the wrong language: the next model is asked
   const q = said.map((s, i) => (part && !(QUESTIONS[i] in o) ? null : !s || s.length > 220 || NOT_RE.test(s) || wrongLang(s, lang) ? NOT : s));
   const many = QUESTIONS.indexOf("how_many");
-  if (noCount(q[many] || "")) q[many] = NOT;
+  if (noCount((q[many] || "").replace(/\baged (\d+)/gi, "$1 years"))) q[many] = NOT;
   if (!p.length && q.every((a) => a === NOT || a === null)) return null;
   if (part && q[QUESTIONS.indexOf("when")] === null) return { h: tidy(own(say(o.h)), lang), p, q };
   // the article does not tell the day (or only the website's stamp does): then "When?" is not answered
