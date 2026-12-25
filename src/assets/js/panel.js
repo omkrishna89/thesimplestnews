@@ -246,7 +246,8 @@ ${near.length ? `<p>${esc(L.near)}</p><div class="pl__btns">${near.map((n, i) =>
   const towns = (st, d, before, name) => async () => ({
     head: L.whichTown(name),
     up: before,
-    items: [{ name: L.all(name), loc: d.loc }, ...(await (await names()).places(st.s, d.d, lang))],
+    // (the town Chandigarh is the same as "All of Chandigarh")
+    items: [{ name: L.all(name), loc: d.loc }, ...(await (await names()).places(st.s, d.d, lang)).filter((p) => p.name !== name)],
   });
   // what was typed: a PIN code or a name
   async function typedList() {

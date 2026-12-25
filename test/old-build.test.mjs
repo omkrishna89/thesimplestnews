@@ -81,6 +81,8 @@ test("a day that has left the 7 newest: from the database to the reader", async 
     assert.match(html, /data-old-story data-share="https:\/\/news\.example\/x\/old\/\?s="/);
     assert.match(html, /<script type="module" src="\/x\/assets\/js\/old-page\.js\?v=[0-9a-f]{10}">/);
     assert.match(html, /Page not found/);
+    const names = JSON.parse(/data-groups="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"));
+    for (const g of Object.values(groups)) assert.deepEqual(names[g.slug], { icon: g.icon, hi: g.hi, en: g.en }, "the full names of the groups");
   }
   assert.match(read("assets/js/app.js"), /import\("\.\/old\.js\?v=[0-9a-f]{10}"\)/, "loaded only when it is needed");
   assert.match(read("assets/js/old.js"), /from "\.\/ui\.js\?v=[0-9a-f]{10}"/);

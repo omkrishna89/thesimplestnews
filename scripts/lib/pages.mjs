@@ -242,9 +242,10 @@ ${sidebar()}
   // says where the story is.
   function oldPage({ path, title, scripts: [script, ...more] }) {
     const text = (lang, notFound, home) => `<div class="l-${lang}" lang="${lang}"><h1>${notFound}</h1><p><a href="${url("/")}">${home}</a></p></div>`;
+    const names = Object.fromEntries(groups.map(({ slug, icon, hi, en }) => [slug, { icon, hi, en }]));
     const body = `<script>{const id=(/\\/story\\/(\\w+)\\/?$/.exec(location.pathname)||/[?&]s=(\\w+)/.exec(location.search)||[])[1];if(id){document.documentElement.setAttribute("data-old","");document.head.append(Object.assign(document.createElement("link"),{rel:"preload",as:"fetch",crossOrigin:"",href:"${url("/old/id/")}"+id.slice(0,2)+".gz"}))}}</script>
 ${more.map((f) => `<link rel="modulepreload" href="${f}">`).join("")}
-<main id="main" class="wrap wrap--text" data-old-story data-share="${esc(abs("/old/?s="))}" data-proxy="${esc(ctx.proxyWide)}">
+<main id="main" class="wrap wrap--text" data-old-story data-share="${esc(abs("/old/?s="))}" data-proxy="${esc(ctx.proxyWide)}" data-groups="${esc(JSON.stringify(names))}">
 <p class="empty old__wait">${biT("loading")}</p>
 <div class="main prose old__none">${text("hi", "यह पेज नहीं मिला", "होम पेज पर जाएं")}${text("en", "Page not found", "Go to the home page")}</div></main>
 <script type="module" src="${script}"></script>`;

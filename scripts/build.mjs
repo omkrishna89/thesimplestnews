@@ -444,7 +444,7 @@ const size = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e)
 const newest = size(OUT);
 try {
   const make = (day) => {
-    for (const [k, v] of Object.entries(day.names)) db.names[k] ||= v; // (Hindi names of places the database doesn't know any more)
+    for (const [k, v] of Object.entries(day.names)) hindiNames[k] ||= v; // (of places the database doesn't know any more)
     return dayFiles(day.stories.map((s) => itemOf({ ...s, s: "ok" })).filter((it) => it.g.length), {
       keysOf,
       cap: (list, key) => capDay(list, capOf(key)),

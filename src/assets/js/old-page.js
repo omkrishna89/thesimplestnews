@@ -9,12 +9,7 @@ const main = D.querySelector("[data-old-story]");
 const base = D.body.dataset.base || "";
 const id = (/\/story\/(\w+)\/?$/.exec(location.pathname) || /[?&]s=(\w+)/.exec(location.search) || [])[1];
 
-// the site's groups, from the buttons at the top: { crime: { icon, hi, en } }
-const groups = {};
-for (const a of D.querySelectorAll(".gnav .chip[data-g]")) {
-  const [icon, hi, en] = [...a.children].map((x) => x.textContent);
-  groups[a.dataset.g] = { icon, hi, en };
-}
+const groups = JSON.parse(main.dataset.groups); // { politics: { icon, hi, en } }
 
 async function show() {
   let s = null;
