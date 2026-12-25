@@ -192,7 +192,7 @@ function namesCountry(text, lang, countries = {}) {
 // "Gorakhnath Temple, Gorakhpur" -> "Gorakhnath Temple"
 function spotOf(place, own, p, lang) {
   const known = knownOf(p);
-  const given = lang === "en" ? said(place.spot) : inHindi(place.spot_hi);
+  const given = lang === "en" ? (DEVA.test(place.spot || "") ? "" : said(place.spot)) : inHindi(place.spot_hi); // (each language in its own letters)
   if (given && !tokens(given).every((t) => known.has(t) || GENERIC.has(t))) return tidy(given);
   const extra = new Set(tokens(own).filter((t) => !known.has(t) && !GENERIC.has(t)));
   if (!extra.size) return "";

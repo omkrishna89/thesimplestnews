@@ -1371,15 +1371,22 @@ function pageBtn(id, st, it) {
   const src = u ? `<a class="it__src" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(name)} ↗</a>` : "";
   return `<div class="it__go"><a class="btn btn--go" href="${base}/story/${id}/">${esc(L.openPage)} →</a>${src}</div>`;
 }
-let suppressClick = null;
+// Lifting the finger after a hold can make a click, wherever the finger is by then (the headline, the box that has just
+// opened, its ✕ or the dark layer): that click does nothing
+let held = false;
+D.addEventListener(
+  "click",
+  (e) => {
+    if (!held) return;
+    held = false;
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
 D.addEventListener("click", async (e) => {
   const a = e.target.closest(".it__link");
   if (!a) return;
-  if (suppressClick === a) {
-    e.preventDefault();
-    suppressClick = null;
-    return;
-  }
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
   const art = a.closest(".it");
   e.preventDefault();
@@ -1533,12 +1540,13 @@ if (pop) {
   D.addEventListener(
     "touchstart",
     (e) => {
+      held = false; // (a new touch: its click counts)
       const a = e.target.closest(".it__link");
       if (!a || a.closest("[data-web]")) return;
       start = { x: e.touches[0].clientX, y: e.touches[0].clientY, a };
       popAsk++; // (a box still waiting for its story must not open over this one)
       pressTimer = setTimeout(() => {
-        suppressClick = a;
+        held = true;
         navigator.vibrate?.(15);
         openPop(a.closest(".it"), true);
       }, 1000);
@@ -1547,11 +1555,12 @@ if (pop) {
   );
   const cancel = () => clearTimeout(pressTimer);
   D.addEventListener("touchmove", (e) => start && (Math.abs(e.touches[0].clientX - start.x) > 10 || Math.abs(e.touches[0].clientY - start.y) > 10) && cancel(), { passive: true });
-  D.addEventListener("touchend", () => {
+  const lifted = () => {
     cancel();
-    if (suppressClick) setTimeout(() => (suppressClick = null), 400); // (only the click that belongs to the hold is ignored)
-  }, { passive: true });
-  D.addEventListener("touchcancel", cancel, { passive: true });
+    if (held) setTimeout(() => (held = false), 400); // (the click comes at once, or not at all)
+  };
+  D.addEventListener("touchend", lifted, { passive: true });
+  D.addEventListener("touchcancel", lifted, { passive: true });
   D.addEventListener("contextmenu", (e) => e.target.closest(".it__link") && e.preventDefault());
 }
 
