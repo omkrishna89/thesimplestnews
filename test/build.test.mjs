@@ -52,7 +52,7 @@ test("the website builds and has the key pages", () => {
   const indexNowOut = path.join(tmp, "indexnow.json");
   const corrections = path.join(tmp, "corrections.json");
   fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "https://thesimplestnews.com/story/iii999/", remove: true }, { story: "aaa111", note_en: "The district was wrong.", note_hi: "ज़िला गलत था।", date: "17 Nov 2026" }] }));
-  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, PATH_PREFIX: "/thesimplestnews", SITE_URL: "https://omkrishna89.github.io", INDEXNOW_OUT: indexNowOut, CORRECTIONS_FILE: corrections }, stdio: "pipe" });
+  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), PATH_PREFIX: "/thesimplestnews", SITE_URL: "https://omkrishna89.github.io", INDEXNOW_OUT: indexNowOut, CORRECTIONS_FILE: corrections }, stdio: "pipe" });
   const read = (p) => fs.readFileSync(path.join(out, p), "utf8");
   const home = read("index.html");
   assert.match(home, /English headline/);
@@ -113,7 +113,7 @@ test("the website builds and has the key pages", () => {
   }
   assert.equal(idx.stocks.hi.RELIANCE, 1);
   assert.equal(idx.stocks.en.RELIANCE, undefined, "a Hindi story without its summary yet is not in the English files");
-  assert.ok(idx.span >= 1, "how many days of news the site has");
+  assert.ok(idx.days.search.length >= 1 && Array.isArray(idx.old), "the days of news the site has");
   // search: every story of the day in a small form; a written story carries "k" and the other language's words
   assert.ok(idx.days.search.includes(day));
   const sHi = JSON.parse(read(`data/hi/search/${day}.json`));

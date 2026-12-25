@@ -8,6 +8,7 @@ test("corrections: a story is named by its address or its id", () => {
   assert.equal(storyId("https://thesimplestnews.com/story/96665c1da439/"), "96665c1da439");
   assert.equal(storyId("thesimplestnews.com/story/96665c1da439"), "96665c1da439");
   assert.equal(storyId(" 96665c1da439 "), "96665c1da439");
+  assert.equal(storyId("https://thesimplestnews.com/old/?s=96665c1da439"), "96665c1da439", "a story that is more than 7 days old");
   assert.equal(storyId("https://thesimplestnews.com/"), "", "not a story's address");
   assert.equal(storyId(undefined), "");
 });

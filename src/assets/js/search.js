@@ -57,7 +57,7 @@ export function foldText(s) {
   return out;
 }
 
-const STOP = new Set(
+export const STOP = new Set(
   (
     "a an and are as at be by for from has have how in is it its of on or that the this to was were what when where which who why will with " +
     "news latest today about vs live update updates " +
@@ -95,7 +95,7 @@ function longForm(acr) {
   }
 }
 // Headlines Like This One (most words capitalised) are skipped there: "Titan Company Share Price" is not TCS
-function titleCased(h) {
+export function titleCased(h) {
   const ws = (String(h || "").match(/\p{L}[\p{L}\p{M}'’-]*/gu) || []).filter((w) => /^[a-z]/i.test(w));
   return ws.length >= 4 && ws.filter((w) => /^[A-Z]/.test(w)).length >= ws.length * 0.6;
 }
@@ -107,7 +107,7 @@ function wordIn(it, text, w, re) {
 const initialsIn = (it, text, ini, fi, re) => (text.includes(` ${fi} `) && rawHas(it, ini)) || longIn(it, re);
 
 // Typing mistakes: words of the stories that differ from the typed word by one letter (two for long words)
-function near(a, b, max) {
+export function near(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return false;
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {

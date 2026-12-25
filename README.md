@@ -18,7 +18,7 @@ It costs nothing to run:
 | Feature | How it works |
 | --- | --- |
 | News from many websites | 377 free news feeds: national (NDTV, The Hindu, ThePrint, India Today, BBC Hindi, Aaj Tak…), world, the groups, 10 states and **275 districts** (UP, Bihar, MP, Rajasthan, Delhi, Haryana, Jharkhand, Uttarakhand, Chhattisgarh, Himachal). List: `config/sources.json` |
-| Shortest headline + 3–4 points + 15 answers | Gemini reads the full article (only where the website's robots.txt allows) and writes both languages. **Points:** one simple sentence each, with a label made for that story and its key names in bold. **Answers:** as few words as possible; what the story does not say is shown as "Not mentioned" / "जानकारी नहीं". **Simple words:** hard words are explained in brackets, and newspaper words that still slip in are swapped for everyday ones (`config/words-en.json`, `config/words-hi.json`). Stories written before 25 December 2026 have the older 9 answers and no points (they leave after 7 days) |
+| Shortest headline + 3–4 points + 15 answers | Gemini reads the full article (only where the website's robots.txt allows) and writes both languages. **Points:** one simple sentence each, with a label made for that story and its key names in bold. **Answers:** as few words as possible; what the story does not say is shown as "Not mentioned" / "जानकारी नहीं". **Simple words:** hard words are explained in brackets, and newspaper words that still slip in are swapped for everyday ones (`config/words-en.json`, `config/words-hi.json`). Stories written before 25 December 2026 have the older 9 answers and no points |
 | Fast on phones | The lists carry only headlines; a tap fetches the story's own small page (about 8 KB), so a list loads in half the data |
 | "Where?" = the complete location | Always `[exact spot,] place (tehsil X, district Y), state, country`, e.g. **Sadar Hospital, Supaul (tehsil Supaul, district Supaul), Bihar, India** — in Hindi **जैदपुर (तहसील नवाबगंज, ज़िला बाराबंकी), उत्तर प्रदेश, भारत**. The website builds it from the place details Gemini gives with every story, so old and new stories look the same. A part that is not known is left out (the tehsil is never guessed). News about a whole state, the whole country or several places keeps Gemini's words (**Bihar, India** · **Bihar and Jharkhand, India**); news from outside India has no tehsil or district (**Paris, France**). Code: `scripts/lib/answers.mjs` |
 | 11 groups — and only these | Scams & Fraud (online, bank and UPI frauds, fake calls, digital arrest, job/loan/investment scams, big money scams and corruption), Startups, AI, Business, Stock Market, Politics, Govt Schemes, Bank & Money, Farming & Mandi, Tech & Mobiles, Science & Space. Every other story (cricket and sports, films, crime, accidents, weather, religion, jobs and exam results, health, schools and colleges, cars and bikes, gold and silver prices…) is left out, so all news fits in Gemini's free limit. **All scam and fraud news is only in Scams & Fraud** (not also in Bank & Money, Business…). List: `config/groups.json` |
@@ -27,18 +27,18 @@ It costs nothing to run:
 | A story's groups | The AI picks them when it writes the story. Before that: the groups it sorted the headline into; before sorting, the news feed's group and clear words in the headline (सेंसेक्स, IPO → Stocks…). Words: `config/words.json` |
 | Stocks | On Stock Market there is one search bar, like on every page: while typing it also suggests stocks (Hindi or English, about 145 big companies, e.g. Reliance = रिलायंस). Tap a suggestion to follow that stock: then only news about the followed stocks shows, from Stock Market and Business (remembered as the reader's watchlist). **Enter** still searches the news |
 | Area tabs on every group | District · State · Country · World. **World shows all news** (India’s and the rest of the world’s). The reader's place comes from **GPS (one tap)**; without GPS it is guessed from their internet connection. A nearly empty tab shows a link like "See 94 stories in Country →" |
-| Search | The search box on Home (and 🔍 in the top bar of every page) looks through every story of the last 7 days, in both languages, with the same tabs, sort and day choices. Spellings are forgiven (janata = janta, bharatiya = bhartiya, हिन्दी = हिंदी, कॉकरोच = कोकरोच) and small typing mistakes too; rare words count most (a common word like "party" may be missing); short forms work both ways (Cockroach Janta Party = CJP). Code: `src/assets/js/search.js` |
+| Search | The search box on Home (and 🔍 in the top bar of every page) looks through every story of the last 7 days, in both languages, with the same tabs, sort and day choices. If it finds little, it goes on through the **older days (up to 90)** by itself; else the button **Search older news** does that. Spellings are forgiven (janata = janta, bharatiya = bhartiya, हिन्दी = हिंदी, कॉकरोच = कोकरोच) and small typing mistakes too; rare words count most (a common word like "party" may be missing); short forms work both ways (Cockroach Janta Party = CJP). Code: `src/assets/js/search.js` |
 | News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its points and 15 answers from the article right then: they appear part by part, the first point after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
 | 🔥 Trending | Only on Home, under the search box: what India searches on Google right now (Google Trends' free feed, every 30 minutes; Hindi and English topics, only the ones in our groups). Names are written properly (rajat patidar → **Rajat Patidar**, ben vs mah → **Bengal vs Maharashtra**). One line; **More ▾** shows the rest. Tap a topic to search it |
 | Click a headline | 1st click: the points and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
 | Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the points and all the answers |
-| Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to) |
+| Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to), up to 90 days back. At the end of a list, **Older news** goes on with the days before the last 7, one day at a time |
 | Page width | The news uses the full width. A right-hand column appears only for the side ad, once AdSense is on |
 | Look | Dark by default, **Light** button next to हिंदी / English. The language follows the phone; the reader's choice is remembered |
 | Ads | Google AdSense spots on every page (banner, in the lists, right-hand column, end of story) + Auto ads |
 | Trust pages | About (with the editor, **Om Krishna, Founder & Editor**), **Editorial Policy** (how stories are chosen and written by AI, corrections, independence), Contact (grievance officer), Privacy Policy, Terms, Disclaimer. Every story page tells Google its author (The Simplest News Desk), publisher and editorial policy. Editor: `config/site.json` → `editor` |
 | Corrections | A wrong story can be removed, or get a dated correction note at its top — see "Fix or remove a wrong story" below |
-| Stories kept | 7 days, also the ones Gemini has not written (so the search finds a whole week). Gemini writes a story only in its first 36 hours; until then it shows "summary coming soon", after that just its headline and link |
+| Stories kept | **90 days.** The 7 newest days: every story, also the ones Gemini has not written (so the search finds a whole week). The days before: the written stories, in small compressed files that the reader's browser opens — in the lists, the search, the Stocks page and from links to old stories (see "Older days" in section 4). Gemini writes a story only in its first 36 hours; until then it shows "summary coming soon", after that just its headline and link |
 | Search engines | Sitemaps for Google and Bing; after every update the new story pages are sent to Bing, Yahoo, Yandex and others through **IndexNow**, so they appear within minutes |
 | Visitor statistics | Google Analytics, once its Measurement ID is in `config/site.json` (Step 9). It loads after the page, so reading is not slowed |
 
@@ -181,7 +181,7 @@ All settings are plain files in `config/`. Edit them on GitHub (pencil icon) and
 
 | File | What it holds |
 | --- | --- |
-| `config/site.json` | Name, address, email, AdSense ids, Google Analytics id, Search Console code, the simple-headlines Worker's address, IndexNow key, how many days to keep, Gemini settings |
+| `config/site.json` | Name, address, email, AdSense ids, Google Analytics id, Search Console code, the simple-headlines Worker's address, IndexNow key, how many days to keep (`keepDays`, `oldDays`, `maxSiteMB`), Gemini settings |
 | `config/groups.json` | The 11 news groups (name in Hindi/English, icon) |
 | `config/words.json` | Clear words that put a story into a group before the AI has written it |
 | `config/words-en.json`, `config/words-hi.json` | Newspaper words and the everyday words the site writes instead (nabbed → caught, सर्वोच्च न्यायालय → सुप्रीम कोर्ट), one pair a line, used from top to bottom |
@@ -204,6 +204,9 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
 4. **Commit changes.** The site changes with the next update (within 30 minutes), or run **Update news** by hand.
    If the file has a typing mistake (like a missing comma), the site keeps working without the corrections and the run's log says so.
 
+Both also work for stories that are more than 7 days old (their address looks like `https://thesimplestnews.com/old/?s=96665c1da439`).
+An older story that was removed is gone for good: taking the line out again does not bring it back.
+
 ---
 
 ## 4. Good to know
@@ -224,7 +227,14 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
-- **GitHub Pages limits:** the site must stay under 1 GB (with 7 days of news it is about 520 MB) and about 100 GB of visits a month.
+- **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
+  repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
+  more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.
+  **Please don't delete the branch `old`:** the older days are only there. A smaller `oldDays` deletes days from it for good, a smaller
+  `maxSiteMB` only takes them off the website. The log of every **Update news** run says how big the site is and how many days it has.
+- **GitHub Pages limits:** the site must stay under 1 GB (with 7 days of news it is about 520 MB, with 90 days about 700–880 MB), publishing
+  it must take less than 10 minutes, and about 100 GB of visits a month. If the **deploy** part of a run takes more than 5 minutes, make
+  `maxSiteMB` in `config/site.json` smaller, for example 700.
   If the site becomes very popular, move it to **Cloudflare Pages** (also free, no visit limit).
 - **The 30-minute schedule:** cron-job.org (Step 8) starts the update every 30 minutes. GitHub's own timer is only a backup:
   it often starts late, and GitHub pauses it in repositories with no changes for 60 days (**Actions** → **Update news** → **Enable workflow**).
@@ -249,13 +259,17 @@ npm test                            # tests
 node scripts/check-feeds.mjs        # check every news feed
 ```
 
+(`git clone --single-branch` leaves out the branches `data` and `old`, which are big. `node scripts/old.mjs get` before a build puts the older days on your test site.)
+
 | Path | What it is |
 | --- | --- |
-| `scripts/update.mjs` | Reads feeds, reads articles, asks Gemini, keeps 7 days (database: `.data/db.json.gz`, saved in the `data` branch) |
+| `scripts/update.mjs` | Reads feeds, reads articles, asks Gemini, keeps the 7 newest days (database: `.data/db.json.gz`, saved in the `data` branch) |
+| `scripts/old.mjs` | The older days: `scripts/lib/old-store.mjs` saves them in the `old` branch, `old-files.mjs` and `old-site.mjs` make their compressed files for the website (`/old/`) |
 | `scripts/build.mjs` | Makes every page and the data files the pages load (`/data/{hi,en}/…/{day}.json`) |
 | `scripts/lib/` | Feed reader, article reader (robots.txt), Gemini, the answers (complete "Where?"), places, Google Trends, page templates |
 | `worker/rewrite.js` | The free Cloudflare Worker that writes other websites' headlines and stories in simple words (Step 10) |
 | `src/assets/js/app.js` | Everything in the browser: answers, pop-up, hold on phones, sort, days, tabs, GPS, language, light/dark |
 | `src/assets/js/ui.js` | Shared by the build and the browser: labels in both languages and the HTML of a story |
+| `src/assets/js/old.js` | Reads the older days in the browser (lists, search, stocks, one story); `old-page.js` shows an older story from its link (`404.html`) |
 | `src/assets/css/style.css` | The look (dark and light) |
 | `.github/workflows/update.yml` | Runs everything every 30 minutes and publishes to GitHub Pages |

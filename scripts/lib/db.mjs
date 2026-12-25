@@ -17,7 +17,8 @@ export function loadDB() {
     db.names ||= {};
     return db;
   } catch (err) {
-    if (err.code !== "ENOENT") console.warn(`[db] could not read ${FILE}: ${err.message} (starting empty)`);
+    // (a file that is there but broken stops the run: starting empty would replace a whole week of news by nothing)
+    if (err.code !== "ENOENT") throw new Error(`could not read ${FILE}: ${err.message}`);
     return { v: 1, stories: [], seen: {}, feeds: {}, names: {} };
   }
 }

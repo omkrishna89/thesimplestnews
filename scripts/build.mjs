@@ -11,7 +11,10 @@ import { STATES, placesForBrowser } from "./lib/places.mjs";
 import { ROOT, config, log } from "./lib/util.mjs";
 import { boldWords, istDay, stockFile, unbold } from "../src/assets/js/ui.js";
 import { HELP_PAGES } from "./lib/help-pages.mjs";
-import { readCorrections } from "./lib/corrections.mjs";
+import { loadCorrections } from "./lib/corrections.mjs";
+import { dayFiles } from "./lib/old-files.mjs";
+import { addOldDays } from "./lib/old-site.mjs";
+import { daysOf } from "./lib/old-store.mjs";
 import { display } from "./lib/trends.mjs";
 import { groupsFromWords, wordTest } from "./lib/words.mjs";
 
@@ -19,17 +22,7 @@ const OUT = path.resolve(ROOT, process.env.OUT_DIR || "_site");
 const site = config("site.json");
 const groups = config("groups.json").list;
 const COUNTRIES_HI = config("countries.json").hi; // Hindi names of countries, for the "Where?" answer
-// Wrong stories the editor removed or corrected (config/corrections.json). A mistake in the file must not stop the site.
-const FIX = (() => {
-  const file = process.env.CORRECTIONS_FILE || path.join(ROOT, "config", "corrections.json");
-  if (!fs.existsSync(file)) return readCorrections(null);
-  try {
-    return readCorrections(JSON.parse(fs.readFileSync(file, "utf8")));
-  } catch (e) {
-    log("build", `config/corrections.json has a mistake, so no corrections are used: ${e.message}`);
-    return readCorrections(null);
-  }
-})();
+const FIX = loadCorrections(); // wrong stories the editor removed or corrected (config/corrections.json)
 const SLUGS = new Set(groups.map((g) => g.slug));
 const siteUrl = (process.env.SITE_URL || site.url).replace(/\/$/, "");
 const base = (process.env.PATH_PREFIX || "").replace(/\/$/, "");
@@ -66,12 +59,19 @@ function copyDir(src, dst) {
 copyDir(path.join(ROOT, "src/assets"), path.join(OUT, "assets"));
 const sha = (text) => crypto.createHash("sha1").update(text).digest("hex").slice(0, 10);
 const ver = (rel) => sha(fs.readFileSync(path.join(ROOT, "src", rel)));
-// app.js loads ui.js and search.js: their addresses get a version too, so a phone never mixes a new app.js
-// with an old ui.js from its cache (and app.js's own version changes when one of them changes)
-const appFile = path.join(OUT, "assets/js/app.js");
-const appJs = fs.readFileSync(appFile, "utf8").replace(/from "\.\/([\w-]+\.js)"/g, (m, f) => `from "./${f}?v=${ver(`assets/js/${f}`)}"`);
-fs.writeFileSync(appFile, appJs);
-const assets = { css: `${base}/assets/css/style.css?v=${ver("assets/css/style.css")}`, js: `${base}/assets/js/app.js?v=${sha(appJs)}` };
+// app.js loads other files (ui.js, search.js, panel.js; place.js only when it is needed), and they load files too. All
+// these addresses get a version, so a phone never mixes a new app.js with an old ui.js from its cache (a file's own
+// version changes when a file that it loads changes)
+const jsVers = new Map();
+function jsVer(name) {
+  if (jsVers.has(name)) return jsVers.get(name);
+  const file = path.join(OUT, "assets/js", name);
+  const text = fs.readFileSync(file, "utf8").replace(/\b(from |import\()"\.\/([\w-]+\.js)"/g, (m, how, f) => `${how}"./${f}?v=${jsVer(f)}"`);
+  fs.writeFileSync(file, text);
+  jsVers.set(name, sha(text));
+  return sha(text);
+}
+const assets = { css: `${base}/assets/css/style.css?v=${ver("assets/css/style.css")}`, js: `${base}/assets/js/app.js?v=${jsVer("app.js")}` };
 
 // ---------- stories ----------
 const db = loadDB();
@@ -105,8 +105,10 @@ function placeName(s, lang) {
 const guessImp = (s) => Math.max(2, Math.min(6, (s.pr || 5) - 2));
 
 // The site shows ONLY news in its groups (config/groups.json). "skip" = Gemini found a story is in none of them.
-const masters = db.stories.filter((s) => s.s !== "dup" && s.s !== "skip" && !FIX.remove.has(s.id)); // removed by the editor: gone everywhere
-const items = masters.map((s) => {
+// The 7 newest days have pages of their own; the days before them are at the end of this file ("older days").
+const { first } = daysOf(db.stories, site);
+const masters = db.stories.filter((s) => s.s !== "dup" && s.s !== "skip" && !FIX.remove.has(s.id) && istDay(s.p) >= first); // removed by the editor: gone everywhere
+const itemOf = (s) => {
   const ok = s.s === "ok" && s.a;
   // Groups: the AI's (which already include the news feed's own group). Before the AI has written a story:
   // the groups Gemini sorted its headline into — or, before that, the feed's group plus groups from clear
@@ -134,7 +136,8 @@ const items = masters.map((s) => {
     pn: placeName(s, l),
   });
   return { s, ok, loc: s.loc || { c: "in" }, sc: common.sc, g, m: common.m, t: common.t, day: istDay(s.p), hi: lang("hi"), en: lang("en") };
-}).filter((it) => it.g.length); // not in any of the site's groups (yet): left out
+};
+const items = masters.map(itemOf).filter((it) => it.g.length); // not in any of the site's groups (yet): left out
 items.sort((a, b) => b.t - a.t);
 const dups = db.stories.filter((s) => s.s === "dup").length;
 log(`[build] ${items.length} stories in the site's groups (${items.filter((i) => i.ok).length} written by AI), ${dups} duplicates merged, ${db.stories.length - dups - items.length} left out (not in the site's groups)`);
@@ -151,6 +154,11 @@ const scopeKeys = (it) => {
 // Country/world lists hold only summarized stories plus unsummarized ones from national feeds.
 const listable = (it, key) => it.ok || key.startsWith("s-") || ["country", "world"].includes(it.s.lv) || it.s.lv === "state";
 
+const keysOf = (it) => [
+  ...scopeKeys(it).filter((sk) => listable(it, sk)).flatMap((sk) => [`${sk}/all`, ...it.g.map((g) => `${sk}/${g}`)]),
+  ...(it.loc.s && it.loc.d ? [`d/${it.loc.s}/${it.loc.d}`] : []),
+];
+
 const lists = new Map(); // "in/cricket" -> Map(day -> [items])
 const push = (key, it) => {
   if (!lists.has(key)) lists.set(key, new Map());
@@ -158,14 +166,7 @@ const push = (key, it) => {
   if (!m.has(it.day)) m.set(it.day, []);
   m.get(it.day).push(it);
 };
-for (const it of items) {
-  for (const sk of scopeKeys(it)) {
-    if (!listable(it, sk)) continue;
-    push(`${sk}/all`, it);
-    for (const g of it.g) push(`${sk}/${g}`, it);
-  }
-  if (it.loc.s && it.loc.d) push(`d/${it.loc.s}/${it.loc.d}`, it);
-}
+for (const it of items) for (const key of keysOf(it)) push(key, it);
 
 // A story in a list: only what the list shows. The points and answers of a written story ("k") are on its own page,
 // which app.js fetches when the reader opens the story. A story is in about 4 lists of each language, so this halves
@@ -177,6 +178,8 @@ const light = ({ b, q, ...v }) => (OLD_PAGES && q ? { ...v, q: q.slice(0, 9) } :
 const wordsOf = (v) => [v.h, v.x || "", ...(v.b || []).flat().map(unbold), ...(v.q || [])].join(" \n ");
 
 // Keep the most important ones when a day has too many, then newest first.
+// "all groups" lists: the 150 most important a day (World, which holds all news, 300)
+const capOf = (key) => (key.endsWith("/all") && key !== "world/all" ? 150 : LIST_CAP);
 const capDay = (arr, cap = LIST_CAP) => (arr.length <= cap ? arr : [...arr].sort((a, b) => b.m - a.m || b.t - a.t).slice(0, cap)).sort((a, b) => b.t - a.t);
 
 // index.days[key] = the days a list has (newest first); index.n[lang][key] = how many stories on each of those days
@@ -187,8 +190,7 @@ for (const [key, days] of lists) {
   index.n.hi[key] = [];
   index.n.en[key] = [];
   for (const day of ds) {
-    // "all groups" lists: the 150 most important a day (World, which holds all news, 300)
-    const capped = capDay(days.get(day), key.endsWith("/all") && key !== "world/all" ? 150 : LIST_CAP);
+    const capped = capDay(days.get(day), capOf(key));
     // a story without its summary yet is shown only in its own language
     for (const lang of ["hi", "en"]) {
       const out = capped.filter((it) => it.ok || it.s.l === lang).map((it) => light(it[lang]));
@@ -199,18 +201,19 @@ for (const [key, days] of lists) {
 }
 // The Stocks box: every story that mentions a listed company (any group, India or world), one small file per
 // company, so a phone loads only the news about the reader's own stocks. index.stocks[lang][SYMBOL] = how many.
-// index.span = how many days of news the site has (at most 7), for "No news about TCS in the last 3 days".
 const STOCKS = config("stocks.json")?.list || [];
 const anyStock = wordTest(STOCKS.flatMap((s) => s.k), { names: true }); // quick first look, then company by company
 const stockTests = STOCKS.map((s) => [s.s, wordTest(s.k, { names: true })]);
+const stocksIn = (it, lang) => {
+  const text = wordsOf(it[lang]);
+  return anyStock?.(text) ? stockTests.filter(([, test]) => test?.(text)).map(([sym]) => sym) : [];
+};
 index.stocks = {};
 for (const lang of ["hi", "en"]) {
   const found = new Map();
   for (const it of items) {
     if (!(it.ok || it.s.l === lang)) continue;
-    const text = wordsOf(it[lang]);
-    if (!anyStock?.(text)) continue;
-    for (const [sym, test] of stockTests) if (test?.(text)) (found.get(sym) || found.set(sym, []).get(sym)).push(light(it[lang]));
+    for (const sym of stocksIn(it, lang)) (found.get(sym) || found.set(sym, []).get(sym)).push(light(it[lang]));
   }
   index.stocks[lang] = {};
   for (const [sym, arr] of found) {
@@ -218,7 +221,6 @@ for (const lang of ["hi", "en"]) {
     index.stocks[lang][sym] = Math.min(arr.length, 100);
   }
 }
-index.span = Math.min(site.keepDays || 7, new Set(items.map((it) => it.day)).size);
 
 // Search: every story of a day in a small form (data/<lang>/search/<day>.json). "s" = the extra words to search in:
 // the other language's headline, both "what happened" and "who" answers, this language's "whose" and "which", the
@@ -357,7 +359,11 @@ for (const [key] of lists) {
 // help pages (about, contact, privacy, terms, disclaimer) and 404
 if (FIX.remove.size || FIX.notes.size) log("build", `corrections: ${FIX.remove.size} stories removed, ${FIX.notes.size} with a correction note`);
 for (const hp of HELP_PAGES(site, { groups, base })) emit(`${hp.slug}/index.html`, P.textPage({ path: `/${hp.slug}/`, title: `${hp.title} — The Simplest News`, hi: hp.hi, en: hp.en }), { prio: "0.3" });
-write("404.html", P.textPage({ path: "/404.html", title: "404 — The Simplest News", hi: `<h1>यह पेज नहीं मिला</h1><p><a href="${base}/">होम पेज पर जाएं</a></p>`, en: `<h1>Page not found</h1><p><a href="${base}/">Go to the home page</a></p>` }));
+// Links to a story that has no page of its own any more: GitHub Pages shows 404.html for them, which finds the story among
+// the older days (src/assets/js/old-page.js). /old/?s=<id> is the same page, for sharing an older story.
+const scripts = ["old-page.js", "old.js", "story.js", "search.js", "ui.js"].map((f) => `${base}/assets/js/${f}?v=${jsVer(f)}`);
+write("404.html", P.oldPage({ path: "/404.html", title: "404 — The Simplest News", scripts }));
+write("old/index.html", P.oldPage({ path: "/old/", title: "पुरानी खबर · Older news — The Simplest News", scripts }));
 
 // ---------- robots, sitemaps, ads.txt, app manifest ----------
 write("robots.txt", `User-agent: *\nAllow: /\nDisallow: /data/\n\nSitemap: ${ctx.siteUrl}/sitemap.xml\nSitemap: ${ctx.siteUrl}/news-sitemap.xml\n`);
@@ -401,5 +407,27 @@ write(
 );
 write(".nojekyll", "");
 
+// ---------- older days ----------
+// The days before the 7 newest, up to `oldDays` in all, as long as the site stays under `maxSiteMB` (config/site.json).
+// (a problem here never stops the website: then it has only the newest days)
 const size = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).size), 0);
-log(`[build] ${pages} pages (${storyPages} stories, ${placePages} places) · site ${(size(OUT) / 1e6).toFixed(1)} MB · ${((Date.now() - now) / 1000).toFixed(1)} s`);
+const newest = size(OUT);
+try {
+  const make = (day) => {
+    for (const [k, v] of Object.entries(day.names)) db.names[k] ||= v; // (Hindi names of places the database doesn't know any more)
+    return dayFiles(day.stories.map((s) => itemOf({ ...s, s: "ok" })).filter((it) => it.g.length), {
+      keysOf,
+      cap: (list, key) => capDay(list, capOf(key)),
+      stocksOf: (it) => [...new Set(["hi", "en"].flatMap((l) => stocksIn(it, l)))].map(stockFile),
+      notes: FIX.notes,
+    });
+  };
+  index.old = addOldDays({ out: OUT, stories: db.stories, make, fix: FIX, room: (site.maxSiteMB || 900) * 1e6 - newest });
+} catch (e) {
+  log(`[old] no older days on the website in this run: ${e.stack}`);
+  index.old = [];
+}
+writeJSON("data/index.json", index);
+
+const bytes = size(OUT);
+log(`[build] ${pages} pages (${storyPages} stories, ${placePages} places) · site ${(bytes / 1e6).toFixed(1)} MB${index.old.length ? ` (${((bytes - newest) / 1e6).toFixed(1)} MB of it older days)` : ""}, ${index.days.search.length + index.old.length} days of news · ${((Date.now() - now) / 1000).toFixed(1)} s`);

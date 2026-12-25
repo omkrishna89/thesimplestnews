@@ -238,7 +238,10 @@ const watching = () => !list.q && list.groups.length === 1 && list.groups[0] ===
 // summary. Spellings are forgiven and rare words count most (src/assets/js/search.js).
 const searching = () => !!list.q;
 const found = (it) => !!list.rank?.tiers.has(it);
-const reRank = () => (list.rank = rank(list.loaded, list.query || (list.query = parseQuery(list.q))));
+const reRank = () => {
+  list.rank = rank(list.loaded.filter((it) => !it.old), list.query || (list.query = parseQuery(list.q)));
+  for (const it of list.loaded) if (it.old) list.rank.tiers.set(it, it.tier); // older stories: weighed by old.js
+};
 // company news is often in Business, so the Stocks box looks there too
 const loadGroups = () => (watching() ? ["stock-market", "business"] : list.groups);
 
@@ -393,23 +396,162 @@ function arrange(items) {
   return [...by.keys()].sort((a, b) => b - a).flatMap((t) => order(by.get(t)));
 }
 
+// ---------- older days: the ones before the last 7 ----------
+// The website keeps them in small compressed files, and old.js reads these. It is loaded only when the reader picks an
+// old day, taps "Older news" at the end of a list, or searches. In list.days an older day is a function that reads it.
+let oldDays = []; // the older days the website has, newest first
+let firstDay = ""; // the first day it has news of
+let allDays = 0; // how many days it has in all
+function knowDays(idx) {
+  if (!idx || idx.old === oldDays) return;
+  oldDays = idx.old || [];
+  const days = [...(idx.days.search || []), ...oldDays];
+  allDays = days.length;
+  firstDay = days[days.length - 1] || "";
+  syncControls();
+}
+let oldJs = null;
+const oldNews = () =>
+  (oldJs ||= import("./old.js")
+    .catch(() => import(`./old.js?${Date.now()}`)) // (a browser may remember that it could not be loaded)
+    .then((old) => (old.start(base), old))
+    .catch((e) => {
+      oldJs = null;
+      throw e;
+    }));
+const picked = () => list.day === "pick" || list.day === "range";
+const finding = () => searching() || watching(); // older news is found by words, not day by day
+
+// What the button "Older news" does in the open list. left: the older days it can still go on with, asked: a search
+// has looked for older news, failed: what could not be read (no internet), none: it looked back to this day in vain
+const older = { of: null };
+function olderNow() {
+  if (older.of !== list.days) Object.assign(older, { of: list.days, left: list.day === "all" && !finding() ? [...oldDays] : [], asked: false, busy: false, failed: [], none: "" });
+  return older;
+}
+function olderStep(read) {
+  return async function step() {
+    const { days } = list;
+    if (!list.loaded.length && !older.busy) $("[data-lists]")?.classList.add("is-busy");
+    try {
+      return await read(await oldNews());
+    } catch {
+      if (days === list.days) olderNow().failed.push(step);
+      return [];
+    }
+  };
+}
+// (the District tab reads the district's list; its stories in the chosen groups are those that are also in these lists)
+const olderDay = (day, keys) => olderStep((old) => old.dayRows(day, keys, lang, PLACE_KEY_TABS.has(list.tab) ? list.groups.map((g) => keyFor("state", g)) : []));
+function pickedOlder(idx, keys) {
+  knowDays(idx);
+  return picked() && !finding() && keys.length ? oldDays.filter(dayWanted).map((d) => olderDay(d, keys)) : [];
+}
+// finds the older stories for a search or for the reader's own stocks; they are read some at a time
+function findOlder() {
+  const { days, ofStock } = list;
+  return olderStep(async (old) => {
+    const place = PLACE_TABS.has(list.tab) ? (list.tab === "state" ? loc.s : `${loc.s}/${loc.d}`) : "";
+    const found = searching() ? await old.search(list.query, place, dayWanted) : await old.stocks(watch.filter((w) => w.s).map((w) => stockFile(w.s)), watch.filter((w) => !w.s).map((w) => parseQuery(w.t)), dayWanted);
+    if (days !== list.days) return []; // the reader has opened another list meanwhile
+    const read = (some) => async () => {
+      const its = await some(lang);
+      its.forEach((it) => ofStock.add(it.i));
+      return its;
+    };
+    days.splice(list.next, 0, ...found.map((some) => olderStep(read(some))));
+    list.span = period(true);
+    return [];
+  });
+}
+// The days of the open list, for "No news about … in the last 7 days"
+function period(withOlder) {
+  if (list.day === "all") return allDays - (withOlder ? 0 : oldDays.length);
+  const [a, b] = { today: [today(), today()], yesterday: [shiftDay(today(), -1), shiftDay(today(), -1)], pick: [list.date, list.date], range: fromTo() }[list.day];
+  return T[lang].onDays(a, b);
+}
+
+// The button at the end of the list
+function showOlder() {
+  const more = $("[data-more]");
+  if (!more) return;
+  let box = $("[data-older]");
+  if (!box) {
+    box = D.createElement("div");
+    box.dataset.older = "";
+    box.innerHTML = `<p class="empty"></p><button type="button" class="btn btn--more"></button>`;
+    $("button", box).addEventListener("click", goOlder);
+    more.before(box);
+  }
+  const L = T[lang];
+  const o = olderNow();
+  const btn = $("button", box);
+  $("[data-lists]").classList.remove("is-busy");
+  if (o.busy || o.failed.length) more.hidden = true;
+  if (o.failed.length && !list.items.length) $("[data-lists] .empty")?.remove(); // (not "No news": it could not be read)
+  const next = finding() ? !o.asked && oldDays.some(dayWanted) && keyFor(list.tab, "all") : o.left.length && list.keys.length;
+  box.hidden = !list.ready || !!list.loading || !more.hidden || !(o.busy || o.failed.length || next);
+  btn.disabled = o.busy;
+  btn.textContent = o.busy ? (searching() ? L.searching : L.loading) : o.failed.length ? L.retry : searching() ? L.searchOlder(allDays) : L.older;
+  $("p", box).textContent = o.busy ? "" : o.failed.length ? L.olderFail : o.none ? L.olderNone(o.none) : "";
+}
+async function goOlder() {
+  const o = olderNow();
+  const { days } = list;
+  if (o.busy) return;
+  const had = list.items.length;
+  o.busy = true;
+  o.none = "";
+  showOlder();
+  if (o.failed.length) days.splice(list.next, 0, ...o.failed.splice(0));
+  else if (finding()) {
+    o.asked = true;
+    days.push(findOlder());
+  }
+  // days without news for this list are skipped, but not more than 10 at once
+  for (let i = 0; i < 10 && list.items.length === had && !o.failed.length; i++) {
+    if (list.next === days.length) {
+      if (!o.left.length) break;
+      o.none = o.left.shift();
+      days.push(olderDay(o.none, list.keys));
+    }
+    await more();
+    if (days !== list.days) return; // the reader has opened another list meanwhile
+  }
+  if (list.items.length > had || o.failed.length || !o.left.length) o.none = "";
+  o.busy = false;
+  redraw();
+  if (searching()) drawOx();
+}
+// By itself: a search that finds little in the last 7 days, and the reader's own stocks on an old day
+const wantsOlder = () => finding() && (searching() || picked()) && !olderNow().asked && oldDays.some(dayWanted) && keyFor(list.tab, "all") && list.items.filter((it) => !it.web).length < 10;
+// (key) => how many stories a list has on the older days that are open
+async function olderCounts() {
+  const days = picked() ? oldDays.filter(dayWanted) : [];
+  const counts = days.length ? await oldNews().then((old) => Promise.all(days.map(old.counts))).catch(() => []) : [];
+  return (key) => counts.reduce((n, count) => n + count(key), 0);
+}
+
 const today = () => istDay(Date.now());
 const shiftDay = (day, n) => istDay(Date.parse(`${day}T12:00:00+05:30`) + n * 86400e3);
+
+const fromTo = () => [list.from, list.to].sort(); // "Pick dates…" (they may be chosen the wrong way round)
 
 function dayWanted(d) {
   if (list.day === "today") return d === today();
   if (list.day === "yesterday") return d === shiftDay(today(), -1);
   if (list.day === "pick") return d === list.date;
-  if (list.day === "range") return (!list.from || d >= list.from) && (!list.to || d <= list.to);
+  if (list.day === "range") return d >= fromTo()[0] && d <= fromTo()[1];
   return true;
 }
 
+const daysOf = (idx, keys) => [...new Set(keys.flatMap((k) => idx.days[k] || []))].sort().reverse().filter(dayWanted).concat(pickedOlder(idx, keys));
 async function loadDays() {
   const idx = await index();
   const keys = keysFor(list.tab);
   Object.assign(list, { keys, loaded: [], ids: new Set(), next: 0, days: [] });
   if (!keys.length || !idx) return;
-  list.days = [...new Set(keys.flatMap((k) => idx.days[k] || []))].sort().reverse().filter(dayWanted);
+  list.days = daysOf(idx, keys);
   // one day first (small and fast); a second one only when the first is nearly empty.
   // For the reader's own stocks: older days too, until enough news about them is found.
   await loadMore(1);
@@ -425,9 +567,10 @@ async function loadDays() {
 async function loadMore(n = 1) {
   const idx = await index();
   const keys = list.keys;
-  const take = list.days.slice(list.next, list.next + n);
+  // (never two older days at once: they are bigger)
+  const take = list.days.slice(list.next, list.next + n).filter((d, i, all) => typeof all[i - 1] !== "function");
   list.next += take.length;
-  const files = await Promise.all(take.flatMap((d) => keys.filter((k) => idx?.days[k]?.includes(d)).map((k) => getJSON(`/data/${lang}/${k}/${d}.json`))));
+  const files = await Promise.all(take.flatMap((d) => (typeof d === "function" ? d() : keys.filter((k) => idx?.days[k]?.includes(d)).map((k) => getJSON(`/data/${lang}/${k}/${d}.json`)))));
   if (keys !== list.keys) return; // the reader switched to other groups meanwhile
   // a story in two picked groups is shown once
   for (const f of files) {
@@ -513,14 +656,16 @@ async function loadAndRender() {
     watchTests = [];
     list.loading = my;
     render();
-    list.span = (await index())?.span || 0;
+    knowDays(await index());
+    list.span = period();
     await loadDays();
     if (list.loading === my) list.loading = 0;
   } else if (watching()) {
     const entries = await watchEntries();
     watchTests = wordTests(entries.flatMap((w) => w.k));
     list.watchNames = entries.map((w) => (lang === "hi" ? w.hi || w.en : w.en || w.hi)).join(", ");
-    list.span = (await index())?.span || 0;
+    knowDays(await index());
+    list.span = period();
     await loadWatch();
   } else {
     watchTests = [];
@@ -535,11 +680,13 @@ async function loadAndRender() {
   listSig = sigOf(list.items);
   render();
   if (searching()) drawOx(); // other websites' news that arrived meanwhile: its simple headlines
+  if (wantsOlder()) goOlder();
 }
 
 // A nearly empty tab points to the tab with the most stories for the same groups:
 // "See 94 stories in Country →"
 async function seeMore() {
+  showOlder();
   let el = $("[data-seemore]");
   if (!el) {
     const box = $("[data-lists]");
@@ -561,11 +708,12 @@ async function seeMore() {
     const n = idx?.n?.[lang];
     if (!n) return;
     const gs = list.groups.length ? list.groups : ["all"];
+    const olderIn = await olderCounts();
     count = (tab) =>
       gs
         .map((g) => keyFor(tab, g))
         .filter(Boolean)
-        .reduce((sum, k) => sum + (idx.days[k] || []).reduce((s, d, i) => s + (dayWanted(d) ? n[k]?.[i] || 0 : 0), 0), 0);
+        .reduce((sum, k) => sum + olderIn(k) + (idx.days[k] || []).reduce((s, d, i) => s + (dayWanted(d) ? n[k]?.[i] || 0 : 0), 0), 0);
   }
   let best = null;
   for (const tab of ["state", "country", "world"]) {
@@ -586,12 +734,14 @@ D.addEventListener("click", (e) => {
 });
 
 async function more() {
-  if (list.items.length <= list.shown && list.next < list.days.length) {
+  const had = list.items.length;
+  // days that have nothing for this list are skipped, but not more than 10 at once
+  for (let i = 0; i < 10 && list.items.length === had && had <= list.shown && list.next < list.days.length && !olderNow().failed.length; i++) {
     await loadMore(1);
     if (searching()) reRank();
     // newly loaded (older) stories go below the ones already shown
     const known = new Set(list.items.map((i) => i.i));
-    list.items.push(...arrange(list.loaded.filter((it) => !known.has(it.i) && keep(it))));
+    list.items.push(...arrange(list.loaded.filter((it) => !known.has(it.i) && keep(it))).filter((it) => !known.has(it.i)));
   }
   list.shown += 30;
   redraw();
@@ -631,19 +781,14 @@ function syncControls() {
   $$("[data-sort]").forEach((s) => (s.value = list.sort));
   $$("[data-day]").forEach((s) => (s.value = list.day));
   const max = today();
-  const min = shiftDay(max, -6); // stories are kept 7 days
-  $$("[data-date]").forEach((i) => {
-    i.hidden = list.day !== "pick";
-    i.max = max;
-    i.min = min;
-    if (list.date) i.value = list.date;
-  });
+  const min = firstDay || shiftDay(max, -6);
+  if (picked() && oldDays.length) oldNews().catch(() => {}); // (ready when the reader has chosen the day)
+  $$("[data-date]").forEach((i) => (i.hidden = list.day !== "pick"));
   $$("[data-range]").forEach((r) => (r.hidden = list.day !== "range"));
-  for (const [sel, key] of [["[data-from]", "from"], ["[data-to]", "to"]]) {
+  for (const [sel, key] of [["[data-date]", "date"], ["[data-from]", "from"], ["[data-to]", "to"]]) {
     $$(sel).forEach((i) => {
-      i.max = max;
-      i.min = min;
-      if (list[key]) i.value = list[key];
+      // (only what is new: a date that is just being typed with a keyboard would be lost)
+      for (const [k, v] of [["max", max], ["min", min], ["value", list[key]]]) if (v && i[k] !== v) i[k] = v;
     });
   }
 }
@@ -669,18 +814,12 @@ $$("[data-day]").forEach((s) =>
     loadAndRender();
   }),
 );
-$$("[data-date]").forEach((i) =>
+// one day, or a range of days: From … To
+$$("[data-date], [data-from], [data-to]").forEach((i) =>
   i.addEventListener("change", () => {
-    list.date = i.value;
-    syncControls();
-    loadAndRender();
-  }),
-);
-// a range of days: From … To (swapped when typed the wrong way round)
-$$("[data-from], [data-to]").forEach((i) =>
-  i.addEventListener("change", () => {
-    list[i.hasAttribute("data-from") ? "from" : "to"] = i.value;
-    if (list.from && list.to && list.from > list.to) [list.from, list.to] = [list.to, list.from];
+    if (i.validity.badInput || i.value.startsWith("0")) return; // only half typed (the year 0002)
+    const key = i.hasAttribute("data-from") ? "from" : i.hasAttribute("data-to") ? "to" : "date";
+    list[key] = i.value || list[key]; // (a field that was emptied gets its day back)
     syncControls();
     loadAndRender();
   }),
@@ -1181,7 +1320,7 @@ function gdeltSpan() {
   if (list.day === "today") return range(today(), today());
   if (list.day === "yesterday") return range(shiftDay(today(), -1), shiftDay(today(), -1));
   if (list.day === "pick" && list.date) return range(list.date, list.date);
-  if (list.day === "range" && (list.from || list.to)) return range(list.from || shiftDay(today(), -6), list.to || today());
+  if (list.day === "range") return range(...fromTo());
   return "&timespan=3m";
 }
 async function outside(again = false) {
@@ -1330,9 +1469,11 @@ function storyOf(id) {
       return part("hi") && part("en") && a ? { hi: fix("hi") + part("hi"), en: fix("en") + part("en"), u: a.getAttribute("href"), src: { hi: src("hi"), en: src("en") }, g } : null;
     };
     // (the browser may still have the page as it was before an update: then it is asked for a new copy)
-    const job = read()
+    const at = list.loaded.find((x) => x.i === id)?.old; // an older story: from its file (old.js)
+    const job = (at ? oldNews().then((old) => old.open(id, at)) : read())
       .then((st) => st || read({ cache: "reload" }))
       .catch(() => null)
+      .then((st) => st || oldNews().then((old) => old.open(id)).catch(() => null)) // (its page is gone: an older story now)
       .then((st) => {
         if (!st) storyPages.delete(id); // (no internet just now: asked again next time)
         return st;
@@ -1600,6 +1741,7 @@ D.addEventListener(
   "error",
   (e) => {
     const img = e.target;
+    if (img.className === "pop__img") return img.remove(); // (photos of old news are often gone)
     if (img.tagName !== "IMG" || !img.dataset.full) return;
     if (img.src !== img.dataset.full) img.src = img.dataset.full;
     else img.style.visibility = "hidden";

@@ -159,7 +159,8 @@ export const domainOf = (u) => {
 };
 
 // "2026-11-03" in India time
-export const istDay = (t = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(t));
+const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ });
+export const istDay = (t = Date.now()) => dayFmt.format(new Date(t));
 
 export function parseDate(s) {
   if (!s) return NaN;

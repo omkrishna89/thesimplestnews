@@ -193,6 +193,12 @@ b, strong { font-weight: 600; }
 .seemore[hidden] { display: none; }
 .seemore a { color: var(--accent); text-decoration: none; }
 .seemore a:hover { text-decoration: underline; }
+/* older days: the button at the end of a list, and the page of an older story (404.html) */
+.lists { transition: opacity .2s; }
+.lists.is-busy { opacity: .4; }
+[data-older] .empty { padding-bottom: 0; }
+[data-older] .empty:empty, .old__wait, [data-old] .old__none { display: none; }
+[data-old] .old__wait { display: block; }
 
 .ctls { margin: 10px 0 2px; }
 .ctl__range { display: inline-flex; flex-wrap: wrap; gap: 8px; }

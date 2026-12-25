@@ -1,11 +1,7 @@
 // HTML of the website's pages (header, footer, group pages, story pages, place pages, help pages).
-import { T, TABS, PLACE_TABS, esc, itemHTML, storyHTML, unbold, clock, thumb } from "../../src/assets/js/ui.js";
+import { T, TABS, PLACE_TABS, esc, itemHTML, unbold } from "../../src/assets/js/ui.js";
+import { articleHTML, bi, biT } from "../../src/assets/js/story.js";
 import { backupWriter } from "./help-pages.mjs";
-
-// Text in both languages; the page shows one of them (html[data-lang]).
-export const bi = (hi, en, tag = "span", attrs = "") =>
-  `<${tag} class="l-hi" lang="hi"${attrs}>${hi}</${tag}><${tag} class="l-en" lang="en"${attrs}>${en}</${tag}>`;
-const biT = (key) => bi(esc(T.hi[key]), esc(T.en[key]));
 
 // Google Analytics (visitor statistics), only when config/site.json has a Measurement ID.
 // Its script loads 1 second after the page has finished, so reading is never slowed down.
@@ -187,37 +183,11 @@ ${sidebar()}
 
   function storyPage(s, related, keys = []) {
     const L = (lang) => s[lang];
-    const head1 = (lang) => `<h1 class="st__h">${esc(L(lang).h)}</h1>`;
-    const meta = (lang) =>
-      `<p class="st__meta">${esc(L(lang).src)} · <time datetime="${new Date(s.t * 1000).toISOString()}">${esc(clock(s.t, lang))}</time>${L(lang).pn ? ` · ${esc(L(lang).pn)}` : ""}</p>`;
-    const groupsLine = s.g.filter((x) => G[x]).map((x) => `<a class="chip chip--small" href="${url(`/${x}/`)}">${G[x].icon} ${bi(esc(G[x].hi), esc(G[x].en))}</a>`).join("");
-    const photo = s.img ? `<figure class="st__fig"><img src="${esc(thumb(s.img, 480, 270, ctx.proxyWide))}" data-full="${esc(s.img)}" alt="" loading="lazy" decoding="async" width="480" height="270"><figcaption>${biT("photo")}: ${bi(esc(s.hi.src), esc(s.en.src))}</figcaption></figure>` : "";
-    const sources = [{ u: s.u, pub: s.pub }, ...(s.also || [])]
-      .map((a) => `<li><a href="${esc(a.u)}" target="_blank" rel="noopener nofollow">${bi(esc(a.pub.hi), esc(a.pub.en))} ↗</a></li>`)
-      .join("");
-    // the editor's correction (config/corrections.json), at the top of the story
-    const fix = s.fix
-      ? ["hi", "en"].map((lang) => `<p class="st__fix l-${lang}" lang="${lang}"><b>${esc(T[lang].correction)}${s.fix.date ? ` (${esc(s.fix.date)})` : ""}:</b> ${esc(s.fix[lang])}</p>`).join("")
-      : "";
     const shareUrl = abs(`/story/${s.i}/`);
-    const share = `<div class="share">
-<a class="btn btn--wa" href="https://wa.me/?text=${encodeURIComponent(`${s.hi.h} ${shareUrl}`)}" target="_blank" rel="noopener">WhatsApp</a>
-<a class="btn" href="https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(s.en.h)}" target="_blank" rel="noopener">X</a>
-<a class="btn" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener">Facebook</a>
-<button type="button" class="btn" data-copy="${esc(shareUrl)}">${biT("copy")}</button>
-</div>`;
     const rel = (lang) => (related.length ? `<section class="rel l-${lang}" lang="${lang}"><h2>${esc(T[lang].related)}</h2>${related.map((r) => itemHTML(r[lang], lang, ctx.render)).join("")}</section>` : "");
     const body = `<main id="main" class="wrap">
 <div class="main">
-<article class="st" data-id="${s.i}">
-<div class="st__groups">${groupsLine}</div>
-${["hi", "en"].map((lang) => `<div class="l-${lang}" lang="${lang}">${head1(lang)}${meta(lang)}</div>`).join("")}
-${fix}
-${["hi", "en"].map((lang) => `<div class="st__ans l-${lang}" lang="${lang}">${storyHTML(L(lang), lang)}</div>`).join("")}
-${photo}
-<section class="st__src"><h2>${biT("sources")}</h2><ul>${sources}</ul></section>
-${share}
-</article>
+${articleHTML(s, { base, groups: G, shareUrl, proxy: ctx.proxyWide })}
 ${ad("story", "ad--story")}
 ${rel("hi")}${rel("en")}
 </div>
@@ -267,5 +237,19 @@ ${sidebar()}
     return page({ title, description: title, path, kind: "text" }, body, "");
   }
 
-  return { page, listPage, storyPage, placePage, textPage, trendsRow, bi, ad, url, abs };
+  // The page for a story of an older day (404.html and /old/): old-page.js puts the story here. "Page not found" shows
+  // when there is none. The first script hides that text while the story is looked for, and asks at once for the file that
+  // says where the story is.
+  function oldPage({ path, title, scripts: [script, ...more] }) {
+    const text = (lang, notFound, home) => `<div class="l-${lang}" lang="${lang}"><h1>${notFound}</h1><p><a href="${url("/")}">${home}</a></p></div>`;
+    const body = `<script>{const id=(/\\/story\\/(\\w+)\\/?$/.exec(location.pathname)||/[?&]s=(\\w+)/.exec(location.search)||[])[1];if(id){document.documentElement.setAttribute("data-old","");document.head.append(Object.assign(document.createElement("link"),{rel:"preload",as:"fetch",crossOrigin:"",href:"${url("/old/id/")}"+id.slice(0,2)+".gz"}))}}</script>
+${more.map((f) => `<link rel="modulepreload" href="${f}">`).join("")}
+<main id="main" class="wrap wrap--text" data-old-story data-share="${esc(abs("/old/?s="))}" data-proxy="${esc(ctx.proxyWide)}">
+<p class="empty old__wait">${biT("loading")}</p>
+<div class="main prose old__none">${text("hi", "यह पेज नहीं मिला", "होम पेज पर जाएं")}${text("en", "Page not found", "Go to the home page")}</div></main>
+<script type="module" src="${script}"></script>`;
+    return page({ title, description: title, path, noindex: true, kind: "text" }, body, "");
+  }
+
+  return { page, listPage, storyPage, placePage, textPage, oldPage, trendsRow, bi, ad, url, abs };
 }

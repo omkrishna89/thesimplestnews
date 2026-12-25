@@ -1,0 +1,293 @@
+// The store of older days (scripts/lib/old-store.mjs): a day must never get lost. A repository on this computer plays
+// GitHub. The same for the older days on the website (scripts/lib/old-site.mjs).
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
+import { after, test } from "node:test";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-old-"));
+const REPO = path.join(tmp, "repo");
+Object.assign(process.env, { OLD_REPO: REPO, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), DATA_DIR: path.join(tmp, "data"), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1", GITHUB_OUTPUT: "" });
+const { fetchDays, forgetDays, localDays, look, push, readList, save, shiftDay } = await import("../scripts/lib/old-store.mjs");
+const { addOldDays } = await import("../scripts/lib/old-site.mjs");
+const { dayFiles } = await import("../scripts/lib/old-files.mjs");
+const { loadDB } = await import("../scripts/lib/db.mjs");
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+let hub = "";
+const origin = (url) => git(REPO, "remote", "set-url", "origin", url);
+// a new, empty "GitHub"
+function github() {
+  hub = fs.mkdtempSync(path.join(tmp, "hub-"));
+  git(hub, "init", "-q", "--bare");
+  for (const k of ["allowFilter", "allowAnySHA1InWant"]) git(hub, "config", `uploadpack.${k}`, "true"); // (as on GitHub)
+  fs.rmSync(process.env.OLD_CACHE, { recursive: true, force: true });
+}
+// The start of a run of the robot: a new copy of the repository, which has nothing of the branch "old"
+async function run({ silent = false } = {}) {
+  fs.rmSync(REPO, { recursive: true, force: true });
+  fs.rmSync(process.env.OLD_DIR, { recursive: true, force: true });
+  fs.mkdirSync(REPO);
+  git(REPO, "init", "-q");
+  git(REPO, "remote", "add", "origin", silent ? path.join(tmp, "nowhere") : hub);
+  return look({ wait: 1 });
+}
+const branch = () => git(hub, "rev-parse", "refs/heads/old");
+const saved = () => git(hub, "ls-tree", "--name-only", "refs/heads/old").split("\n").filter((f) => f !== "README.md").map((f) => f.slice(0, 10));
+const dayOn = (day) => JSON.parse(zlib.gunzipSync(execFileSync("git", ["cat-file", "blob", `refs/heads/old:${day}.json.gz`], { cwd: hub })));
+const idsOn = (day) => dayOn(day).stories.map((s) => s.id);
+
+const TODAY = "2026-03-20"; // 7 newest days: 14 to 20 March
+const answers = (w) => Array.from({ length: 15 }, (_, i) => `${w} ${i}`);
+const story = (id, day, more = {}) => {
+  const p = Date.parse(`${day}T10:00:00+05:30`);
+  return {
+    id, u: `https://news.example/${id}`, src: "feed", pub: { en: "Amar Ujala", hi: "अमर उजाला" }, l: "hi", t: "Feed's headline", x: "Feed's text", img: "https://news.example/1.jpg", p, f: p,
+    lv: "district", st: "up", d: "barabanki", pr: 4, s: "ok", tr: 1, loc: { c: "in", s: "up", d: "barabanki" }, sc: "district", also: [{ u: "https://other.example/1", pub: { en: "Jagran", hi: "जागरण" } }],
+    a: { hi: { h: `तालाब ${id}`, p: [["क्या हुआ", "**तालाब** बिका।"]], q: answers("जवाब") }, en: { h: `Pond ${id}`, p: [["What happened", "A **pond** was sold."]], q: answers("answer") }, g: ["business"], imp: 5, scope: "district", place: { local: "Zaidpur", local_hi: "जैदपुर" }, at: p, by: "x" },
+    ...more,
+  };
+};
+// news of the last n days, 2 stories a day: a20, b20, a19, b19, …
+const news = (n, last = TODAY) => Array.from({ length: n }, (_, i) => shiftDay(last, -i)).flatMap((d) => ["a", "b"].map((x) => story(x + d.slice(8), d)));
+const dbOf = (stories) => ({ stories, names: { "up/barabanki": "बाराबंकी", "up/lucknow": "लखनऊ" } });
+const daysIn = (db) => [...new Set(db.stories.map((s) => shiftDay(new Date(s.p + 19800e3).toISOString().slice(0, 10), 0)))].sort();
+
+test("the first run: there is no branch yet; the day that has left the 7 newest is saved, and forgotten one run later", async () => {
+  github();
+  assert.deepEqual((await run()).days, {}, "GitHub answers that there is no such branch");
+  const db = dbOf([...news(8), story("raw", "2026-03-13", { s: "new", a: undefined }), story("twin", "2026-03-13", { s: "dup", dup: "a13" }), story("cricket", "2026-03-13", { s: "skip" })]);
+  assert.deepEqual(forgetDays(db), [], "not saved yet: nothing is forgotten");
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-13"]);
+  assert.equal(git(hub, "rev-list", "--count", "refs/heads/old"), "1", "one commit");
+  const day = dayOn("2026-03-13");
+  assert.deepEqual(day.stories.map((s) => s.id), ["a13", "b13"], "only stories that are written");
+  const { hi, en, g, imp, place } = db.stories.find((s) => s.id === "a13").a;
+  const { a, also, img, loc, p, pub, u } = day.stories[0];
+  assert.deepEqual([a.hi, a.en, a.g, a.imp, a.place], [hi, en, g, imp, place], "all points and answers in both languages, groups, place");
+  assert.deepEqual([also.length, img, loc.d, p, pub.hi, u], [1, "https://news.example/1.jpg", "barabanki", db.stories.find((s) => s.id === "a13").p, "अमर उजाला", "https://news.example/a13"]);
+  assert.deepEqual(day.names, { "up/barabanki": "बाराबंकी" }, "and the Hindi names of its places");
+  assert.equal(daysIn(db).length, 8, "the news database still has the day in this run");
+
+  await run();
+  assert.deepEqual(forgetDays(db), ["2026-03-13"]);
+  assert.deepEqual(daysIn(db)[0], "2026-03-14");
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-13"], "and the branch keeps it");
+});
+
+test("a run that stops in the middle, two saves in one run, and days without the robot", async () => {
+  github();
+  await run();
+  save(dbOf(news(8)));
+  // the next run stops before it saves (the news database is saved before): the day after it, two days are due
+  const db = dbOf(news(10, "2026-03-22"));
+  await run();
+  assert.deepEqual(forgetDays(db), ["2026-03-13"], "only the day that is in the branch");
+  assert.equal(daysIn(db)[0], "2026-03-14", "days that are not saved stay, how old they may be");
+  await run();
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-13", "2026-03-14", "2026-03-15"], "several days at once");
+  const before = branch();
+  save(db);
+  assert.equal(branch(), before, "saving again changes nothing");
+  // two weeks without the robot: everything the database holds is saved
+  const later = dbOf([...db.stories, story("new", "2026-04-05")]);
+  await run();
+  assert.deepEqual(forgetDays(later), ["2026-03-14", "2026-03-15"]);
+  save(later);
+  assert.deepEqual(saved(), Array.from({ length: 10 }, (_, i) => shiftDay("2026-03-13", i)));
+  assert.equal(git(hub, "rev-list", "--count", "refs/heads/old"), "1");
+});
+
+test("GitHub does not answer: nothing is saved and nothing is forgotten, the next run does it", async () => {
+  github();
+  await run();
+  save(dbOf(news(8)));
+  const before = branch();
+  const db = dbOf(news(9, "2026-03-21"));
+  assert.equal(await run({ silent: true }), null);
+  assert.equal(readList(), null);
+  assert.deepEqual(forgetDays(db), []);
+  save(db);
+  assert.equal(branch(), before);
+  assert.deepEqual([...localDays().keys()], ["2026-03-13", "2026-03-14"], "the website of this run shows them");
+  // GitHub is back only after the list was asked for: the same
+  origin(hub);
+  save(db);
+  assert.equal(branch(), before, "without the list nothing is overwritten");
+  await run();
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-13", "2026-03-14"]);
+});
+
+test("a save is refused when the branch has changed meanwhile, or when a day would be missing after it", async () => {
+  github();
+  await run();
+  save(dbOf(news(8)));
+  await run();
+  // another run was faster
+  const other = git(hub, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", "-m", "other", "refs/heads/old^{tree}");
+  git(hub, "update-ref", "refs/heads/old", other);
+  const db = dbOf(news(9, "2026-03-21"));
+  assert.throws(() => save(db), /rejected/);
+  assert.equal(branch(), other, "the branch is as it was");
+  assert.deepEqual(forgetDays(db), ["2026-03-13"], "the new day stays in the news database");
+
+  const list = await run();
+  assert.throws(() => push(list, {}, [], "x"), /would be missing/);
+  assert.throws(() => push(list, { "2026-03-14": list.days["2026-03-13"] }, [], "x"), /2026-03-13 would be missing/);
+  assert.equal(branch(), other);
+  save(db);
+  assert.deepEqual(saved(), ["2026-03-13", "2026-03-14"], "the next run saves it");
+});
+
+test("only days that are too old even for the older days are dropped", async () => {
+  github();
+  const limits = { keepDays: 7, oldDays: 10 };
+  await run();
+  save(dbOf(news(10)), { limits });
+  assert.deepEqual(saved(), ["2026-03-11", "2026-03-12", "2026-03-13"]);
+  await run();
+  save(dbOf(news(9, "2026-03-22")), { limits });
+  assert.deepEqual(saved(), ["2026-03-13", "2026-03-14", "2026-03-15"]);
+  const db = dbOf([story("old", "2026-01-01"), ...news(7)]);
+  assert.deepEqual(forgetDays(db, limits), ["2026-01-01"], "the news database does not keep such a day either");
+});
+
+test("corrections reach the saved days: a removed story is gone, all others and all other days stay", async () => {
+  github();
+  await run();
+  save(dbOf(news(9)));
+  const { days } = await run();
+  const remove = new Set(["a13"]);
+  save(dbOf(news(7)), { remove });
+  assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["a12", "b12"], ["b13"]]);
+  const now = await run();
+  assert.equal(now.days["2026-03-12"], days["2026-03-12"], "the file of the other day is the same");
+  const before = branch();
+  save(dbOf(news(7)), { remove });
+  assert.equal(branch(), before, "the same corrections again: nothing to do");
+  // GitHub stops answering before the saved days are read: the correction waits, and no day is lost
+  origin(path.join(tmp, "nowhere"));
+  save(dbOf(news(7)), { remove: new Set(["a13", "a12"]) });
+  assert.equal(branch(), before);
+  await run();
+  save(dbOf(news(7)), { remove: new Set(["a13", "a12"]) });
+  assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["b12"], ["b13"]]);
+});
+
+test("the same news from another website, when its story has moved to the older days", async () => {
+  github();
+  await run();
+  const db = dbOf([...news(8), story("raw", "2026-03-13", { s: "new", a: undefined })]);
+  save(db);
+  await run();
+  db.stories.push(story("twin", "2026-03-14", { s: "dup", dup: "a13" }), story("twin2", "2026-03-14", { s: "dup", dup: "raw", a: undefined }));
+  forgetDays(db);
+  const state = (id) => db.stories.find((s) => s.id === id)?.s;
+  assert.deepEqual([state("a13"), state("twin"), state("twin2")], [undefined, "dup", "new"], "it is not shown a second time; it takes the place of a story that was never written");
+});
+
+test("a news database that is there but broken stops the run; none at all is a new start", () => {
+  assert.deepEqual(loadDB().stories, []);
+  fs.mkdirSync(process.env.DATA_DIR);
+  fs.writeFileSync(path.join(process.env.DATA_DIR, "db.json.gz"), "broken");
+  assert.throws(loadDB, /could not read/);
+});
+
+// ---------- the older days on the website ----------
+const out = path.join(tmp, "site");
+let made = [];
+let corrections = new Map();
+const make = (day) => {
+  made.push(day.day);
+  const v = (s, l) => ({ i: s.id, t: s.p / 1000, h: s.a[l].h, src: s.pub[l], pn: "", img: s.img, g: s.a.g, m: s.a.imp, sc: s.sc, b: s.a[l].p, q: s.a[l].q });
+  const items = day.stories.map((s) => ({ s, ok: true, loc: s.loc, g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
+  return dayFiles(items, { keysOf: () => ["in/all"], cap: (x) => x, stocksOf: () => [], notes: corrections });
+};
+const site = (stories, { remove = new Set(), notes = new Map(), room = 1e9 } = {}) => {
+  made = [];
+  corrections = notes;
+  fs.rmSync(out, { recursive: true, force: true });
+  return addOldDays({ out, stories, make, fix: { remove, notes }, room });
+};
+const textOf = (f) => zlib.gunzipSync(fs.readFileSync(path.join(out, "old", f))).toString();
+const everything = () => fs.readdirSync(path.join(out, "old"), { recursive: true }).filter((f) => f.endsWith(".gz")).map(textOf).join("\n");
+
+test("the website: newest days first, finished files are used again, only the newest days when it gets too big", async () => {
+  github();
+  const db = dbOf(news(10));
+  await run();
+  save(db);
+  const three = ["2026-03-13", "2026-03-12", "2026-03-11"];
+  assert.deepEqual(site(db.stories), three);
+  assert.deepEqual(made, three);
+  const files = everything();
+  assert.ok(files.includes("Pond a13") && files.includes("तालाब b11"));
+
+  await run(); // (the next run has only the finished files; those of a new day are made)
+  assert.deepEqual(site(db.stories), three);
+  assert.deepEqual([made, localDays().size], [[], 0], "nothing is made again, and no saved day is fetched");
+  assert.equal(everything(), files);
+
+  const cache = process.env.OLD_CACHE;
+  const size = (day) => fs.readdirSync(cache).filter((d) => d.startsWith(day)).flatMap((d) => fs.readdirSync(path.join(cache, d)).map((f) => fs.statSync(path.join(cache, d, f)).size)).reduce((a, b) => a + b, 0);
+  const room = size("2026-03-13") + size("2026-03-12");
+  assert.deepEqual(site(db.stories, { room: room - 1 }), three.slice(0, 1));
+  assert.deepEqual(site(db.stories, { room }), three.slice(0, 2), "no room for the third day");
+  assert.ok(!everything().includes("a11"), "nothing of it is on the website, also not in the search");
+  await run();
+  assert.deepEqual(site(db.stories, { room }), three.slice(0, 2));
+  assert.deepEqual([made, localDays().size], [[], 0], "it is not fetched and made again to see that it does not fit");
+  assert.deepEqual(site(db.stories, { room: 0 }), []);
+  assert.ok(!fs.existsSync(path.join(out, "old")));
+
+  // GitHub's cache is empty: everything is fetched and made again
+  fs.rmSync(process.env.OLD_CACHE, { recursive: true });
+  assert.deepEqual(site(db.stories), three);
+  assert.equal(everything(), files);
+
+  // GitHub does not answer: the older days of the last run stay on the website
+  await run({ silent: true });
+  assert.deepEqual(site(db.stories), three);
+  assert.deepEqual(made, []);
+});
+
+test("the website: a removed story is gone from the files, lists, words and links of the older days; a note is added", async () => {
+  github();
+  const db = dbOf(news(9));
+  await run();
+  save(db);
+  site(db.stories);
+  assert.ok(["a13", "Pond a13"].every((t) => everything().includes(t)));
+  await run();
+  const fix = { remove: new Set(["a13"]), notes: new Map([["b13", { hi: "ज़िला गलत था।", en: "The district was wrong." }]]) };
+  save(dbOf(news(7)), fix);
+  assert.deepEqual(site(db.stories, fix), ["2026-03-13", "2026-03-12"]);
+  assert.ok(!everything().includes("a13"));
+  assert.match(textOf("2026-03-13/s0.gz"), /The district was wrong/);
+  assert.equal(JSON.parse(textOf("2026-03-13/l.gz"))["in/all"], "0", "one story is left in the day's list");
+  assert.deepEqual(fs.readdirSync(path.join(out, "old", "id")).sort(), ["a1.gz", "b1.gz"]);
+  assert.equal(textOf("id/a1.gz").split("\n").length, 1);
+
+  // the push failed: the removed story is not shown all the same
+  await run();
+  assert.ok(site(db.stories, { ...fix, remove: new Set(["a13", "a12"]) }).length === 2 && !everything().includes("a12"));
+});
+
+test("a saved day that cannot be fetched is left out, the others stay", async () => {
+  github();
+  const db = dbOf(news(9));
+  await run();
+  save(db);
+  await run();
+  fetchDays(["2026-03-12"]);
+  origin(path.join(tmp, "nowhere"));
+  assert.deepEqual(site(db.stories), ["2026-03-12"]);
+});

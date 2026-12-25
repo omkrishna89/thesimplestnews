@@ -7,8 +7,8 @@
 //     (when Gemini can't — still busy after waiting, or its free limit for today used up — Cloudflare's free AI
 //     writes, within the robot's part of its free daily allowance)
 //  4. updates gold/silver rates
-//  5. forgets stories older than 7 days (written or not, so the search finds a whole week), and saves
-//     everything in .data/db.json.gz
+//  5. forgets the days before the 7 newest (written or not, so the search finds a whole week) when they are saved
+//     among the older days (scripts/old.mjs), and saves everything in .data/db.json.gz
 // Options: --no-fetch (skip feeds), --no-ai (skip Gemini), MOCK_AI=1 (fake answers, for testing the site only)
 import { inHindi, isNotSaid } from "./lib/answers.mjs";
 import { readArticle, allowedByRobots } from "./lib/article.mjs";
@@ -16,6 +16,7 @@ import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
 import { NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, readSort, readWrite, requestShapes, setDeadline, sortHeadlines, sortPrompt, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
 import { googleDay, learnLimit, msToReset, runBudget } from "./lib/pace.mjs";
+import { forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
@@ -28,7 +29,6 @@ const args = new Set(process.argv.slice(2));
 const site = config("site.json");
 const FEEDS = config("sources.json").feeds;
 const STATE_NAMES = config("places.json").states;
-const KEEP_MS = (site.keepDays || 7) * 86400e3;
 const NEW_MS = 48 * 3600e3; // stories older than this are not added
 const AI_MAX_AGE = AI_HOURS * 3600e3; // older stories are not sent to Gemini any more (they show without a summary)
 const MOCK = process.env.MOCK_AI === "1";
@@ -704,16 +704,10 @@ async function extras() {
 // ---------- 5. forget old stories ----------
 function prune() {
   const before = db.stories.length;
-  const ids = new Set();
-  db.stories = db.stories.filter((s) => {
-    const keep = now - s.p < KEEP_MS;
-    if (keep) ids.add(s.id);
-    return keep;
-  });
-  for (const s of db.stories) if (s.s === "dup" && !ids.has(s.dup)) s.s = s.a ? "ok" : "new";
+  const days = forgetDays(db);
   for (const s of db.stories) if (s.s === "skip" && (s.a || s.x || s.img)) leaveOut(s); // (left out by an earlier version)
-  for (const [k, t] of Object.entries(db.seen)) if (now - t > KEEP_MS + 86400e3) delete db.seen[k];
-  log(`[prune] ${before - db.stories.length} old stories removed, ${db.stories.length} kept`);
+  for (const [k, t] of Object.entries(db.seen)) if (now - t > (site.keepDays + 1) * 86400e3) delete db.seen[k];
+  log(`[prune] ${before - db.stories.length} old stories removed${days.length ? ` (${days.join(", ")})` : ""}, ${db.stories.length} kept`);
 }
 
 // Gemini sometimes wrote "Not mentioned" where a place's name should be, or a Hindi name in other letters (such

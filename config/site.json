@@ -11,6 +11,8 @@
     "title_hi": "संस्थापक और संपादक"
   },
   "keepDays": 7,
+  "oldDays": 90,
+  "maxSiteMB": 900,
   "adsense": {
     "about": "Paste your AdSense publisher ID (ca-pub-...) after Google approves the site. Slot ids come from AdSense > Ads > By ad unit. Empty = that ad spot is not shown.",
     "client": "ca-pub-3030782557899421",

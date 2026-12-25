@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # saves the news database in the "data" branch
+  contents: write # saves the news database in the "data" branch, and the older days in the "old" branch
   pages: write
   id-token: write
 
@@ -33,12 +33,17 @@ jobs:
         uses: actions/checkout@v7
 
       # The news database lives in the "data" branch. It is replaced on every run, so it never grows.
+      # (2 = there is no such branch yet. If GitHub doesn't answer, the run stops: it would replace the news by nothing.)
       - name: Get the news database
         run: |
           mkdir -p .data
-          if git ls-remote --exit-code --heads origin data > /dev/null 2>&1; then
+          code=0
+          git ls-remote --exit-code --heads origin data > /dev/null || code=$?
+          if [ "$code" = 0 ]; then
             git fetch -q --depth=1 origin data
             git archive FETCH_HEAD | tar -x -C .data
+          elif [ "$code" != 2 ]; then
+            exit "$code"
           fi
           ls -la .data
 
@@ -50,6 +55,11 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      # The days before the 7 newest live in the "old" branch (scripts/lib/old-store.mjs): which ones are there?
+      - name: Look up the older days
+        continue-on-error: true
+        run: node scripts/old.mjs get
 
       # A problem here (a news site down, Gemini's free limit) never stops the website from being published.
       - name: Read the news and write the short versions
@@ -69,15 +79,40 @@ jobs:
           commit=$(git -c user.name="The Simplest News bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$tree" -m "News database $(date -u +%Y-%m-%dT%H:%MZ)")
           git push -q -f origin "$commit:refs/heads/data"
 
+      # A day that has left the 7 newest is saved there once. If this fails, the news database still has the day and the
+      # next run saves it.
+      - name: Save the older days
+        continue-on-error: true
+        run: node scripts/old.mjs save
+
+      # The finished files of the older days, from an earlier run. (Not there: the build makes them again.)
+      - name: Get the files of the older days
+        id: old-files
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/old
+          key: old-files
+          restore-keys: old-files-
+
       - name: Read GitHub Pages settings
         id: pages
         uses: actions/configure-pages@v6
 
       - name: Build the website
+        id: build
         run: node scripts/build.mjs
         env:
           SITE_URL: ${{ steps.pages.outputs.origin }}
           PATH_PREFIX: ${{ steps.pages.outputs.base_path }}
+
+      - name: Keep the files of the older days for the next run
+        if: steps.build.outputs.old != '' && steps.old-files.outputs.cache-matched-key != format('old-files-{0}', steps.build.outputs.old)
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/old
+          key: old-files-${{ steps.build.outputs.old }}
 
       - name: Upload the website
         uses: actions/upload-pages-artifact@v5

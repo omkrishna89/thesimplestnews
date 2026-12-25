@@ -3,12 +3,23 @@
 
 export const LANGS = ["hi", "en"];
 
+// "in the last 7 days" (n: how many), or the days the reader picked (n: a text, see onDays)
+const inDays = {
+  hi: (n) => (typeof n === "string" ? n : n > 1 ? `पिछले ${n} दिनों में` : "आज"),
+  en: (n) => (typeof n === "string" ? n : n > 1 ? `in the last ${n} days` : "today"),
+};
+
 export const T = {
   hi: {
     q: ["क्या", "कौन", "किसे", "किसका", "कहां", "कब", "क्यों", "कौन-सा", "कैसे", "कितने", "कितना", "कितने समय तक", "कितनी बार", "कितनी दूर", "कितना पुराना"],
     tabs: { local: "आसपास", tehsil: "तहसील", district: "ज़िला", state: "राज्य", country: "देश", world: "दुनिया" },
     sort: { newest: "सबसे नई", big: "बड़ी खबरें", important: "सबसे ज़रूरी", relevant: "आपकी पसंद" },
     days: { all: "सारे दिन", today: "आज", yesterday: "कल", pick: "दिन चुनें…", range: "तारीखें चुनें…" },
+    onDays: (a, b) => (a === b ? `${dayText(a, "hi")} को` : `${dayText(a, "hi")} से ${dayText(b, "hi")} तक`),
+    older: "पुरानी खबरें",
+    olderNone: (day) => `${dayText(day, "hi")} तक पीछे जाकर देखा, कोई खबर नहीं मिली।`,
+    olderFail: "पुरानी खबरें नहीं खुल सकीं। इंटरनेट देखें और फिर कोशिश करें।",
+    searchOlder: (n) => `पुरानी खबरों में भी खोजें (${n} दिन तक)`,
     sortLabel: "क्रम",
     dayLabel: "दिन",
     from: "से",
@@ -23,12 +34,12 @@ export const T = {
     stockRemove: "हटाएं",
     stockOnly: "सिर्फ़ इन शेयरों की खबरें:",
     noStockNews: "इन शेयरों की कोई खबर अभी नहीं मिली। और नाम जोड़ें या बाद में देखें।",
-    noStockNewsDays: (names, n) => `${n > 1 ? `पिछले ${n} दिनों में` : "आज"} ${names} की कोई खबर नहीं मिली। जैसे ही कोई खबर आएगी, यहां दिखेगी।`,
+    noStockNewsDays: (names, n) => `${inDays.hi(n)} ${names} की कोई खबर नहीं मिली। जैसे ही कोई खबर आएगी, यहां दिखेगी।`,
     search: "खोजें",
     searchPh: "खबर खोजें, जैसे: कॉकरोच जनता पार्टी",
     searchTitle: (q) => `“${q}” की खबरें`,
     searching: "खोज रहे हैं…",
-    noResults: (q, n) => `${n > 1 ? `पिछले ${n} दिनों में` : "आज"} हमारी साइट पर “${q}” की कोई खबर नहीं मिली। दूसरे शब्द आज़माएं, या नीचे दूसरी वेबसाइटों की खबरें देखें।`,
+    noResults: (q, n) => `${inDays.hi(n)} हमारी साइट पर “${q}” की कोई खबर नहीं मिली। दूसरे शब्द आज़माएं, या नीचे दूसरी वेबसाइटों की खबरें देखें।`,
     trending: "ट्रेंडिंग",
     oxWait: "पूरे इंटरनेट पर और खबरें खोज रहे हैं… इसमें 10–20 सेकंड लग सकते हैं।",
     oxFail: "इंटरनेट की खोज से अभी जवाब नहीं आया।",
@@ -85,6 +96,11 @@ export const T = {
     tabs: { local: "Local", tehsil: "Tehsil", district: "District", state: "State", country: "Country", world: "World" },
     sort: { newest: "Newest", big: "Big stories", important: "Most important", relevant: "Relevant" },
     days: { all: "All days", today: "Today", yesterday: "Yesterday", pick: "Pick a day…", range: "Pick dates…" },
+    onDays: (a, b) => (a === b ? `on ${dayText(a, "en")}` : `from ${dayText(a, "en")} to ${dayText(b, "en")}`),
+    older: "Older news",
+    olderNone: (day) => `Looked back to ${dayText(day, "en")}: no news found.`,
+    olderFail: "The older news could not be loaded. Check your internet and try again.",
+    searchOlder: (n) => `Search older news (up to ${n} days)`,
     sortLabel: "Sort",
     dayLabel: "Day",
     from: "From",
@@ -99,12 +115,12 @@ export const T = {
     stockRemove: "Remove",
     stockOnly: "Only news about:",
     noStockNews: "No news about these stocks yet. Add more names or check again later.",
-    noStockNewsDays: (names, n) => `No news about ${names} ${n > 1 ? `in the last ${n} days` : "today"}. It will show here as soon as there is some.`,
+    noStockNewsDays: (names, n) => `No news about ${names} ${inDays.en(n)}. It will show here as soon as there is some.`,
     search: "Search",
     searchPh: "Search news, e.g. cockroach janta party",
     searchTitle: (q) => `News about “${q}”`,
     searching: "Searching…",
-    noResults: (q, n) => `No news about “${q}” on our site ${n > 1 ? `in the last ${n} days` : "today"}. Try other words, or see other websites below.`,
+    noResults: (q, n) => `No news about “${q}” on our site ${inDays.en(n)}. Try other words, or see other websites below.`,
     trending: "Trending",
     oxWait: "Searching the whole internet for more news… this can take 10–20 seconds.",
     oxFail: "The internet search did not answer just now.",
@@ -189,6 +205,9 @@ const TZ = "Asia/Kolkata";
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ });
 export const istDay = (ms) => dayFmt.format(new Date(ms));
 
+// "18 दिसंबर", "18 December" (t: a time, or a day like "2026-12-18")
+const dayText = (t, lang) => new Intl.DateTimeFormat(lang === "hi" ? "hi-IN" : "en-IN", { timeZone: TZ, day: "numeric", month: "long" }).format(new Date(t));
+
 export function ago(sec, lang, now = Date.now()) {
   const L = T[lang].ago;
   const m = Math.max(0, Math.round((now - sec * 1000) / 60000));
@@ -197,6 +216,7 @@ export function ago(sec, lang, now = Date.now()) {
   const h = Math.round(m / 60);
   if (h < 24) return lang === "en" ? `${h}${L.h}` : `${h} ${L.h}`;
   const d = Math.round(h / 24);
+  if (d > 7) return dayText(sec * 1000, lang); // older news: its date
   return lang === "en" ? `${d}${L.d}` : `${d} ${L.d}`;
 }
 
@@ -244,6 +264,9 @@ export function storyHTML(item, lang) {
   const snip = item.x ? `<span class="qa__snip">${esc(item.x)}</span>` : "";
   return young(item) ? `<p class="qa__coming">${esc(T[lang].coming)}${snip}</p>` : snip ? `<p class="qa__coming">${snip}</p>` : "";
 }
+
+// The editor's correction (config/corrections.json), at the top of the story
+export const fixHTML = (fix, lang) => (fix ? `<p class="st__fix l-${lang}" lang="${lang}"><b>${esc(T[lang].correction)}${fix.date ? ` (${esc(fix.date)})` : ""}:</b> ${esc(fix[lang])}</p>` : "");
 
 // One story in a list. `href` = our story page (or the original website when Gemini hasn't written it yet).
 export function itemHTML(item, lang, ctx) {

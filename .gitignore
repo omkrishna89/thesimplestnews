@@ -1,6 +1,7 @@
 node_modules/
 _site/
 .data/
+.old/
 .cache/
 *.log
 .DS_Store
