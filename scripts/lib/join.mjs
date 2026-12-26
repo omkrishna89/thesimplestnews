@@ -114,7 +114,8 @@ export function joinTwo(a, b, { parts, partsOf }, onSite = new Set()) {
 //   since: stories that came out before this time stay as they are, too (they leave the 7 newest days)
 //   ask(asks, isSaved): Gemini's answers for up to MANY stories (readAsks in same.mjs), or null: it can't be asked now.
 //     isSaved: none of them is new
-// The new stories go first, then the saved ones, the newest first. A story that Gemini was not asked about, or that got no
+// The new stories go first, then the saved ones: those of the first day (it leaves the 7 newest days next, and after that
+// nothing can be joined any more), then the newest. A story that Gemini was not asked about, or that got no
 // answer, waits for the next run.
 export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone = new Set(), since = 0, ask }) {
   const count = { compared: 0, sure: 0, asked: 0, joined: 0, waiting: 0 };
@@ -138,7 +139,8 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
     if (!near.length || near[0].like < AGREE || (near[0].like >= SURE && !isNew(story))) decided.push(bySure({ story, near }));
     else doubt.push({ story, near });
   }
-  doubt.sort((a, b) => isNew(b.story) - isNew(a.story) || b.story.p - a.story.p);
+  const leavesNext = (s) => s.p < since + 24 * 3600e3;
+  doubt.sort((a, b) => isNew(b.story) - isNew(a.story) || leavesNext(b.story) - leavesNext(a.story) || b.story.p - a.story.p);
   for (let i = 0; i < doubt.length; i += MANY) {
     const asks = doubt.slice(i, i + MANY);
     const answers = await ask(asks, !asks.some((x) => isNew(x.story)));

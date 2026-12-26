@@ -194,6 +194,15 @@ test("no answer: the story waits for the next run, and the new ones go first the
   assert.deepEqual([last, get(db, "y").s, get(db, "y").ck], [[true], "ok", 1]);
 });
 
+test("the questions about saved stories: the day that leaves next goes first, then the newest", async () => {
+  const pair = (topic, ago) => [report(`${topic}1`, "mint", ago + 1, topic, { share: 0.6, ck: 1 }), report(`${topic}2`, "ndtv", ago, topic, { share: 0.6 })];
+  const db = database(...pair("bank", 40), ...pair("flood", 30), ...pair("vote", 3), ...pair("fair", 9));
+  const seen = [];
+  const onSite = ids("bank2", "flood2", "vote2"); // (fair2 is new)
+  await joinNews(db, { onSite, since: NOW - 50 * HOUR, ask: async (asks) => (seen.push(...asks.map((a) => a.story.id)), null) });
+  assert.deepEqual(seen, ["fair2", "flood2", "bank2", "vote2"]);
+});
+
 test("two stories are not joined through a third one: the text that is shown must be the same news, too", async () => {
   // "a" and "b" are one story, "b" is shown. Then "c" is the same as "a", but the next step after "b"
   const db = database(report("a", "mint", 9, "bank", { share: 0.6 }), report("b", "ndtv", 8, "bank", { share: 0.6 }));
