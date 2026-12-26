@@ -265,3 +265,12 @@ test("the order of the runs makes no difference: all at once or one after the ot
   const view = (db) => [get(db, "a").pub.en, get(db, "a").also.map((r) => r.u), get(db, "a").p, get(db, "a").p0];
   assert.deepEqual(view(once), view(steps));
 });
+
+test("very many reports: a newspaper's second link goes first, so every newspaper keeps one", async () => {
+  const links = (paper, n, first) => Array.from({ length: n }, (_, i) => ({ u: `https://${paper}.example/more${i}`, pub: PAPERS[paper], p: NOW - (first + i) * HOUR }));
+  const db = database(report("a", "mint", 5, "bank", { also: links("ndtv", 19, 10) }), report("b", "tv9", 3, "bank", { also: links("toi", 1, 40) }));
+  await joinNews(db, { ask: silent });
+  const { also } = get(db, "a");
+  assert.deepEqual([also.length, also[0].pub.en, also.at(-1).pub.en], [20, "Mint", "Times of India"], "the oldest link of all is its newspaper's only one");
+  assert.deepEqual(otherPapers(get(db, "a")).map((r) => r.pub.en), ["Mint", "NDTV", "Times of India"]);
+});

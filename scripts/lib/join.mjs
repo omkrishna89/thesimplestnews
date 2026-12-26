@@ -12,7 +12,7 @@ import { WHERE, isNotSaid, mixedUp } from "./answers.mjs";
 import { AGREE, ASK, CLOSEST, SURE, finder } from "./same.mjs";
 
 const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck"];
-const MOST_LINKS = 12;
+const MOST_LINKS = 20;
 export const MANY = 40; // stories in one question to Gemini
 
 const isWritten = (s) => !!(s.a?.hi?.h && s.a?.en?.h) && !s.bad; // (bad: nobody can read its Hindi, it is written again first)
@@ -76,7 +76,11 @@ export function joinTwo(a, b, { parts, partsOf }, onSite = new Set()) {
   const links = [...(story.also || []), ...(other.also || [])];
   const known = all.filter(isWritten).map(report);
   const urls = new Set([story.u]);
-  story.also = [...known, ...links].filter((r) => !urls.has(r.u) && urls.add(r.u)).sort((x, y) => (y.p || 0) - (x.p || 0)).slice(0, MOST_LINKS);
+  const newest = (x, y) => (y.p || 0) - (x.p || 0);
+  const also = [...known, ...links].filter((r) => !urls.has(r.u) && urls.add(r.u)).sort(newest);
+  // (too many: a newspaper's second link goes first, because the website shows only one of each)
+  const once = otherPapers({ pub: story.pub, also });
+  story.also = [...once, ...also.filter((r) => !once.includes(r))].slice(0, MOST_LINKS).sort(newest);
   fillGaps(story, all.filter(isWritten).sort((x, y) => y.p - x.p), { q: { ...other.fill?.q, ...story.fill?.q }, img: story.fill?.img || other.fill?.img });
   const aka = [...new Set([...(story.aka || []), ...(onSite.has(other.id) ? [other.id] : []), ...(other.aka || [])])];
   if (aka.length) story.aka = aka;
