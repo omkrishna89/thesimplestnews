@@ -118,12 +118,18 @@ test("nearly the same words, but another piece of news: Gemini is asked about ev
   assert.equal((await joinNews(make(), { onSite: ids("bjp", "congress"), ask: nobody })).joined, 1);
 });
 
-test("Gemini says 'same' although the words are far apart: that was wrong too often, so they stay two stories", async () => {
-  const db = database(report("a", "mint", 9, "bank", { share: 0.3 }), report("b", "ndtv", 8, "bank", { share: 0.3 }));
-  const x = finder(db.stories).like(get(db, "a"), get(db, "b"));
-  assert.ok(x > ASK && x < AGREE, `${x}`);
-  const count = await joinNews(db, { ask: async (asks) => asks.map((a) => a.near.map(() => "same")) });
-  assert.deepEqual([count.asked, count.joined], [1, 0]);
+test("the words are far apart: Gemini's 'same' was wrong too often then, so it doesn't count, and nobody is asked for it alone", async () => {
+  const [a, b, c] = [report("a", "mint", 9, "bank", { share: 0.3 }), report("b", "ndtv", 8, "bank", { share: 0.3 }), report("c", "tv9", 7, "bank", { share: 0.6 })];
+  const { like } = finder(database(a, b, c).stories);
+  for (const x of [like(a, b), like(a, c)]) assert.ok(x > ASK && x < AGREE, `${x}`);
+  const count = await joinNews(database(a, b), { ask: nobody });
+  assert.deepEqual([count.compared, count.waiting, count.joined, b.ck], [2, 0, 0, 1]);
+  // with a closer one it stands in the question, too
+  const d = report("d", "toi", 6, "bank", { share: 0.6 });
+  const db = database({ ...structuredClone(a), ck: 1 }, { ...structuredClone(c), ck: 1 }, d);
+  const seen = [];
+  await joinNews(db, { ask: async (asks) => (seen.push(asks.map((x) => x.near.map((o) => o.story.id))), asks.map((x) => x.near.map(() => "same"))) });
+  assert.deepEqual([seen, get(db, "d").dup, get(db, "a").s], [[[["c", "a"]]], "c", "ok"]);
 });
 
 test("no answer: the story waits for the next run, and the new ones go first then", async () => {

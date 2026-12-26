@@ -16,8 +16,8 @@ import { TZ } from "./util.mjs";
 const HOUR = 3600e3;
 export const WITHIN = 48 * HOUR; // two reports of the same news come out at most this long apart
 export const SURE = 0.95; // from here on the words decide alone
-export const ASK = 0.1; // below: surely another news story. Between ASK and SURE: Gemini decides …
-export const AGREE = 0.4; // … but its "same" counts only from here on (below, it was wrong too often)
+export const AGREE = 0.5; // from here on Gemini decides (below, its "same" was wrong too often)
+export const ASK = 0.1; // a question also shows the other older stories that are at least so much alike
 export const CLOSEST = 4; // so many older stories are compared with a new one
 
 // ---------- 1. the words ----------

@@ -112,7 +112,8 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), sinc
     const near = closest(story, (e) => isStory(e) && (checked.has(e) || isOlder(e, story))).filter((x) => x.like >= ASK).slice(0, CLOSEST);
     // (new stories: Gemini also looks at the sure ones, because now and then the words are wrong. "BJP releases its
     // manifesto for Birgaon" and "Congress releases its manifesto for Birgaon" are nearly the same words)
-    if (!near.length || (near[0].like >= SURE && !isNew(story))) decided.push(bySure({ story, near }));
+    // (the closest one is below AGREE: no answer could join them, so nobody is asked)
+    if (!near.length || near[0].like < AGREE || (near[0].like >= SURE && !isNew(story))) decided.push(bySure({ story, near }));
     else doubt.push({ story, near });
   }
   doubt.sort((a, b) => isNew(b.story) - isNew(a.story) || b.story.p - a.story.p);
