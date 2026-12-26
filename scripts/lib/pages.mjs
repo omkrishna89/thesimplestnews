@@ -193,7 +193,7 @@ ${rel("hi")}${rel("en")}
 </div>
 ${sidebar()}
 </main>`;
-    // what happened, in one sentence (the first point; the first answer of a story written before the points)
+    // what happened, in one sentence (the first one of the paragraph; the first answer of a story written before 25 December 2026)
     const gist = (lang) => unbold(L(lang).b?.[0]?.[1] || L(lang).q?.[0] || "");
     const jsonld = {
       "@context": "https://schema.org",

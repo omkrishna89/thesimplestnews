@@ -1,5 +1,3 @@
 [
-  { "set": "A", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2 },
-  { "set": "A", "lib": "gemini-s", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2 },
-  { "set": "A", "from": 3, "to": 5, "cloudflare": true, "attempts": 1 }
+  { "set": "A", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2, "note": "labels stay as a hidden help, the sentences go on from one another" }
 ]

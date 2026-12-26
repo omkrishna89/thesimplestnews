@@ -1274,7 +1274,7 @@ async function englishFor(q) {
     return "";
   }
 }
-// A story from the internet: its points and short answers, written by the free AI from the article when it is opened
+// A story from the internet: its paragraph and short answers, written by the free AI from the article when it is opened
 const webAnswers = new Map(store.get("oxStory2", []).filter((e) => Array.isArray(e) && Date.now() - e[2] < 3 * 86400e3).map(([k, v, t]) => [k, [v, t]]));
 // Being written just now: show(part) is called with every part that is ready, and a second look at the same story
 // follows the same answer
@@ -1496,7 +1496,7 @@ ${shown.some((it) => !it.tr) ? `<p class="ox__credit">${L.oxCredit('<a href="htt
 }
 D.addEventListener("click", (e) => e.target.closest("[data-ox-retry]") && outside(true));
 
-// ---------- one story: its points and answers ----------
+// ---------- one story: its paragraph and answers ----------
 // A story the AI has written: they are on its own page, in both languages (the lists carry only what a list shows).
 // Returns { hi, en: the page's HTML of them, u, src: { hi, en }: the original website }, or null when it can't be read.
 const ownPage = (art) => $(".it__link", art)?.getAttribute("href") === `${base}/story/${art.dataset.id}/`;

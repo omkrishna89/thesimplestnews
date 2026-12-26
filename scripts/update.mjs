@@ -2,7 +2,7 @@
 //  1. reads all due news feeds and keeps the new stories (last 48 hours), and "Trending now" (Google Trends India)
 //  2. Google Gemini sorts the new headlines and trending topics into the site's groups (others are left out)
 //  3. reads the full article of the most important new stories (only where robots.txt allows), and Gemini
-//     writes them in 3-4 short points + the shortest headline + short answers to 15 questions, in Hindi and
+//     writes them in one short paragraph + the shortest headline + short answers to 15 questions, in Hindi and
 //     English — within this run's share of the free limit
 //     (when Gemini can't — still busy after waiting, or its free limit for today used up — Cloudflare's free AI
 //     writes, within the robot's part of its free daily allowance)

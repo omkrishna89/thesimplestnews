@@ -133,7 +133,7 @@ const itemOf = (s) => {
   const lang = (l) => ({
     ...common,
     h: ok ? s.a[l].h : s.t,
-    // b: the story in 3-4 labelled points; q: the answers ("Where?" is the complete location: place (tehsil, district),
+    // b: the story in 3-4 sentences (see paragraphHTML in ui.js); q: the answers ("Where?" is the complete location: place (tehsil, district),
     // state, country). Both are only on the story's own page (see `light` below).
     ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), q: siteAnswers(s, l, { states: STATES, names: hindiNames, countries: COUNTRIES_HI }) } : s.x ? { x: s.x } : {}),
     src: s.pub?.[l] || s.pub?.en || "",
@@ -176,14 +176,14 @@ const push = (key, it) => {
 };
 for (const it of items) for (const key of keysOf(it)) push(key, it);
 
-// A story in a list: only what the list shows. The points and answers of a written story ("k") are on its own page,
+// A story in a list: only what the list shows. The paragraph and answers of a written story ("k") are on its own page,
 // which app.js fetches when the reader opens the story. A story is in about 4 lists of each language, so this halves
 // what phones load, and keeps the site far below GitHub's limit (1 GB).
-// (A page that was opened before the points came looks for the first 9 answers here: they stay until 3 January 2027.)
+// (A page that was opened before 25 December 2026 looks for the first 9 answers here: they stay until 3 January 2027.)
 const OLD_PAGES = now < Date.parse("2027-01-03T00:00:00+05:30");
 const light = ({ b, q, ...v }) => (OLD_PAGES && q ? { ...v, q: q.slice(0, 9) } : v);
 // all the words of a story in one language
-const wordsOf = (v) => [v.h, v.x || "", ...(v.b || []).flat().map(unbold), ...(v.q || [])].join(" \n ");
+const wordsOf = (v) => [v.h, v.x || "", ...(v.b || []).map(([, s]) => unbold(s)), ...(v.q || [])].join(" \n ");
 
 // Keep the most important ones when a day has too many, then newest first.
 // "all groups" lists: the 150 most important a day (World, which holds all news, 300)
@@ -231,8 +231,8 @@ for (const lang of ["hi", "en"]) {
 
 // Search: every story of a day in a small form (data/<lang>/search/<day>.json). "s" = the extra words to search in:
 // the other language's headline, both "what happened" and "who" answers, this language's "whose" and "which", the
-// names the AI made bold in the points of both languages, and the names in the other English answers (or the feed's own
-// short text). "k" = written: its points and answers are on its own page.
+// names the AI made bold in the paragraph of both languages, and the names in the other English answers (or the feed's own
+// short text). "k" = written: its paragraph and answers are on its own page.
 // The search takes neighbouring capital words for a name's short form ("BJP" = Bharatiya Janata Party). So the parts are
 // set apart by "·", and most of them are in small letters: "Delhi, Mumbai" must not be found as "DM".
 const names = (it) => [...new Set(["hi", "en"].flatMap((l) => (it[l].b || []).flatMap(([, d]) => boldWords(d))))];

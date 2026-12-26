@@ -99,7 +99,7 @@ export async function story(id, at) {
   }
   return null;
 }
-// What opens under a headline: { hi, en: the points and answers, u, src: the original website, g }
+// What opens under a headline: { hi, en: the paragraph and answers, u, src: the original website, g }
 export async function open(id, at) {
   const s = await story(id, at);
   const part = (l) => fixHTML(s.fix, l) + storyHTML(s[l], l);

@@ -1,5 +1,5 @@
 // The compressed files of older days for the website (what is in them: src/assets/js/old.js). Every story keeps what a
-// reader sees: headline, points and answers in both languages, place, groups, time, photo address, sources with links.
+// reader sees: headline, paragraph and answers in both languages, place, groups, time, photo address, sources with links.
 import zlib from "node:zlib";
 import { COLUMNS, ROWS, STORIES, numberOf, pack } from "../../src/assets/js/old.js";
 import { STOP, foldText, titleCased } from "../../src/assets/js/search.js";
