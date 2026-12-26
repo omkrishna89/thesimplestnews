@@ -1,5 +1,5 @@
-# TEMPORARY, removed before this branch is merged: tries new writing instructions with Cloudflare's free AI on a few
-# real stories. It saves nothing and publishes nothing (read-only permissions).
+# TEMPORARY, removed before this branch is merged: tries the new writing instructions with the real Gemini and with
+# Cloudflare's free AI on a few real stories. It saves nothing and publishes nothing (read-only permissions).
 name: Try the new writing (test)
 on:
   push:
@@ -11,6 +11,10 @@ jobs:
   try:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [try-writing, try-worker]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -18,6 +22,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/try-worker.mjs
+      - run: node scripts/${{ matrix.what }}.mjs
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

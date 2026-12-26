@@ -338,7 +338,12 @@ test("a story of which only the headline or a sentence or two is known gets no i
     globalThis.fetch = reply([s]);
     return (await fresh.summarize([{ ...story, text }])).results[0].en.p.map(([label]) => label);
   };
-  assert.deepEqual(await points("Pond auctioned"), ["The money", "Also"]);
+  for (const text of ["", story.title, `${story.title}. ${story.title}`]) {
+    assert.deepEqual(await points(text), ["The money"], "only the headline: one sentence");
+    assert.match(JSON.stringify(requestBody([{ ...story, text }]).contents), /Text: \(only the headline is known\)/);
+  }
+  assert.deepEqual(await points(`${story.title}. A farmer from the village paid the highest price.`), ["The money", "Also"]);
+  assert.doesNotMatch(JSON.stringify(requestBody([story]).contents), /only the headline/);
   assert.equal((await points("The pond in Zaidpur was auctioned for 1.53 crore. ".repeat(5))).length, 3);
   assert.deepEqual(await points("The pond in Zaidpur was auctioned for 1.53 crore. ".repeat(12)), ["The money", "Also", "Good to know", "And"], "the same label again and again: every sentence stays");
 });
@@ -385,10 +390,10 @@ test("news for none of the site's groups: Gemini writes nothing, and the robot i
   assert.doesNotMatch(user(story), /Always write/);
 });
 
-test("two slips of Cloudflare's AI cost no story and no sentence", () => {
+test("slips of Cloudflare's AI cost no story and no sentence", () => {
   const s = answer.stories[0];
   const texts = ["The pond was sold.", 'He said, "text", "label" and left.', "The council gets the money.", "It is spent on roads."];
-  const good = JSON.stringify({ stories: [{ ...s, en: { ...s.en, points: texts.map((x, i) => ({ text: x, label: `Label, ${i}` })) } }] });
+  const good = JSON.stringify({ stories: [{ ...s, en: { easy: ["pond = small lake"], ...s.en, points: texts.map((x, i) => ({ text: x, label: `Label, ${i}` })) } }] });
   const read = (raw) => readWrite(raw, [{ title: "Pond", text: "The pond in Zaidpur was auctioned. ".repeat(20) }])[0]?.en.p.map(([, x]) => x);
   assert.deepEqual(read(good), texts);
   const comma = good.replaceAll('{"text":', '{"text",').replace('"label":"Label, 1"', '"label", "Label, 1"'); // {"text","The pond …"}
@@ -398,6 +403,10 @@ test("two slips of Cloudflare's AI cost no story and no sentence", () => {
   assert.equal(JSON.parse(joined).stories[0].en.points.length, 1);
   assert.deepEqual(read(joined), texts);
   assert.deepEqual(read(`\`\`\`json\n${good.replaceAll('"},{"text":', '", "text", ')}\n\`\`\``), texts, "both at once");
+  const braces = good.replace(/"easy":\[[^\]]*\]/, '"easy": {\n "pond = small lake",\n "auction = sale" }'); // {"a = b", "c = d"}
+  assert.notEqual(braces, good);
+  assert.throws(() => JSON.parse(braces));
+  assert.deepEqual(read(braces), texts);
   const first = '{"stories":[{"points":[{"label":"A","text":"x"},{"label":"B","text":"y"}]}]}'; // (the label first is no slip)
   assert.deepEqual(parseAnswer(first), JSON.parse(first));
 });

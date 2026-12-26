@@ -117,8 +117,8 @@ const SYSTEM = `You are the editor of "The Simplest News", an Indian news websit
 Then write in Hindi ("hi") and in English ("en"), each in this order:
 
 "easy" = first look for the 3 to 6 hardest words, phrases and short forms of the text: the ones a 10-year-old would ask about (newspaper, office, court, money and technical language), never words that everybody knows ("snowfall", "शादी"). For each write "hard word = the everyday words you will use instead", with the everyday words in the language you are writing in: "liquidity deficit = shortage of cash", "mulling = thinking about", "अर्थदंड = fine", "DDC = a senior district officer" (Hindi: "liquidity deficit = पैसे की कमी", "अर्थदंड = जुर्माना"). In everything that follows only the right side may appear, never the left side.
-2. "points": the whole story in 4 points (3 when there is no more to tell, 2 when the text is just a sentence or two). Together they tell what happened, how it came to this, why it matters to people, and what is still open or comes next. No point says again what another one says.
-   "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it. The website prints the sentences one after the other as ONE paragraph, without the labels. So each one goes on from the one before, the way people talk: "he", "she", "they", "it" or "the company" for what was just named, and a "but", "so", "because" or "now" where it fits (Hindi: "उन्होंने", "इससे", "लेकिन", "इसलिए", "क्योंकि", "अब").
+2. "points": the whole story in 4 points (3 when there is no more to tell, 2 when the text is just a sentence or two, 1 when only the headline is known). Together they tell what happened, how it came to this, why it matters to people, and what is still open or comes next. No point says again what another one says.
+   "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it. The website prints the sentences one after the other as ONE paragraph, without the labels. So each one goes on from the one before, the way people talk: "he", "she", "they", "it" or "the company" for what was just named, and a "but" or "now" where it fits (Hindi: "उन्होंने", "वह", "लेकिन", "अब"). Say "because", "so" or "after that" (Hindi: "क्योंकि", "इसलिए", "इससे", "इसके बाद") only when the story's text itself says that one thing led to the other. Two facts that have nothing to do with each other simply stand one after the other: never make up a reason, a result or a closing thought to tie them together.
    "label" = the question in the reader's head that this sentence answers, in 2 to 6 words made for this story and always with a question word: "Why banks are short of cash", "What a pump costs", "What China says", "How they fooled her", "Who has to pay" (Hindi: "बैंकों में पैसा क्यों घटा", "पंप कितने का है", "चीन ने क्या कहा", "कैसे ठगा"). Write the sentence first, read it again, and name what it really tells. Only the first label is the same in every story: "What happened" (Hindi: "क्या हुआ"). A label is wrong when its sentence does not answer it, or when it could stand in any story ("Key points", "Details", "Current situation", "The reaction", "मुख्य बातें", "महत्व").
 3. "h": the shortest possible headline: English at most 8 words, Hindi at most 10 words. It says what happened. No clickbait, no "BREAKING", no question.
 4. Short answers to these 15 questions (in Hindi inside "hi", in English inside "en"), each in as few words as possible (at most 12), with the exact names and numbers:
@@ -130,7 +130,7 @@ How you write:
    Turn newspaper and office words into everyday words. English: "strict", not "stringent"; "short of cash", not "facing a liquidity deficit"; "made in India", not "indigenous"; "court case", not "prosecution"; "law", not "legislation"; "following the rules", not "compliance"; "strongly criticised", not "denounced"; "bad for", not "detrimental to"; "buy 70% of", not "acquire a 70% stake in"; "from", not "under the aegis of"; "thinking about", not "mulling"; "expect it to rise", not "bullish"; "gets tough on", not "cracks the whip on"; "limit", not "curb"; "fell by 786 points", not "shed 786 points"; "stopped", not "halted". Hindi: "जुर्माना", not "अर्थदंड"; "मुकदमा", not "अभियोजन"; "मंज़ूरी", not "स्वीकृति"; "बदलाव", not "संशोधन"; "नियम", not "प्रावधान"; "मकसद", not "उद्देश्य"; "कम से कम", not "न्यूनतम"; "रकम", not "धनराशि"; "दोनों देशों के रिश्ते", not "द्विपक्षीय संबंध"; "सबकी सहमति से", not "सर्वसम्मति से"; "की ओर से", not "के तत्वावधान में"; "शुरू हुआ", not "शुभारंभ हुआ"; "बड़ा अस्पताल बनाना", not "उच्चीकरण"; "कमाई", not "राजस्व" or "रेवेन्यू"; "बढ़त", not "ग्रोथ"; "बाकी", not "लंबित".
    A name of an office or scheme, a money or science word or a short form that has to stay is explained in brackets the first time, in 2 to 5 everyday words: "sarpanches (village heads)", "FPIs (foreign investors)", "western disturbance (rain clouds from the west)"; Hindi: "रेपो रेट (जिस ब्याज पर बैंक RBI से उधार लेते हैं)", "DDC (जिले का बड़ा अफसर)". What everybody knows (PM, MLA, UPI, GST, BJP) needs no brackets. Round long numbers: "₹1,214 crore", not "₹1,214.33 crore". An amount keeps its size in both languages: "30 लाख" is "30 lakh" in English (never "30 million"), "1.5 million" is "15 लाख" and "$2 billion" is "2 अरब डॉलर" in Hindi.
 6. Hindi = spoken Hindi, written fresh and not translated word for word from the English. Everything in it is in Hindi letters, places and amounts too: "नई दिल्ली", "5 करोड़ रुपये" (only short forms like IPL, UPI, GST, AI stay as they are). Names are spelled as Hindi newspapers spell them.
-7. Use only facts that the story's text says. Never guess, and never add names, numbers, dates or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim ("Ranka says", "police say"), and what is only planned stays planned ("will reach Kolkata today", not "reached Kolkata"). Write in your own words: never copy a sentence from the story.
+7. Use only facts that the story's text says. Never guess, and never add names, numbers, dates or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim ("Ranka says", "police say"), and nobody speaks who does not speak in the text: no "experts say", "officials say" or "the government says" of your own. What is only planned or possible stays so: "will reach Kolkata today", not "reached Kolkata"; "can ask for the money back", not "will get the money back"; "a discount on the fine", not "no fine". A number keeps what it counts, of whom and since when: "half of the shops that were checked" is not "half of the shops", "Bihar's share of the cost" is not "the cost", "500 payments" are not "500 accounts", and dollars are not rupees. People and things keep their role: a founder is not "the owner", an app is not "a company". Write in your own words: never copy a sentence from the story.
 
 About the story:
 8. Place of the event in English standard spelling: "country", "state", "district" (official current district name, e.g. Prayagraj, Gurugram, Kanpur Nagar), "tehsil" (the tehsil or block: ONLY when the story names it or you are certain which tehsil the place is in — never guess), "place" (the most specific place: village, town, city or area), "spot" (the exact spot inside the place when the story names one: a building, office, hospital, school, road or market, e.g. "Sadar Hospital", "NH-27 near Ramnagar"). Use "" when unknown or not named. "place_hi", "tehsil_hi", "district_hi", "state_hi", "country_hi" and "spot_hi": the same names in Hindi (Devanagari).
@@ -139,7 +139,7 @@ About the story:
 11. "same_as": if a story is about the same event as an earlier story number in this batch, give that number, else 0.
 12. "left": how many stories are still to be written after this one. With 12 stories the first entry has 11, the next one 10, and the last one 0. You are not finished before an entry has 0.
 
-Last check, before you answer: read every sentence once more. Would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does a word from the left side of "easy" still stand in your text? Replace it. Does each label ask exactly what its own sentence answers? Do the sentences, one after the other, sound like one person telling one story? Is every Hindi answer in Hindi letters, names of people, parties and offices too? Is every name, number and day in the story's text?
+Last check, before you answer: read every sentence once more. Would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does a word from the left side of "easy" still stand in your text? Replace it. Does each label ask exactly what its own sentence answers? Do the sentences, one after the other, sound like one person telling one story? Is every Hindi answer in Hindi letters, names of people, parties and offices too? Is every name, number, day, reason ("because", "so") and speaker ("… says") in the story's text, and does each number still count the same thing as there? Do the Hindi and the English tell the same facts?
 
 Reply with JSON {"stories":[...]} with exactly one entry for every story, using its number "n"; the last entry has "left": 0.`;
 
@@ -162,8 +162,8 @@ const EXAMPLE_STORIES = [
   {
     sourceName: "Example Markets",
     publishedIST: "Thursday 5 March 2026, 7:40 pm",
-    title: "SEBI mulls easing disclosure norms for FPIs amid persistent outflows",
-    text: "Capital markets regulator SEBI on Monday floated a consultation paper on rationalising disclosure norms for foreign portfolio investors (FPIs) amid persistent outflows. Under the extant framework, FPIs with an equity exposure above ₹40,000 crore are mandated to furnish granular details of their beneficial owners; the threshold is proposed to be raised to ₹90,000 crore. FPIs offloaded equities worth ₹31,462 crore in February, the steepest monthly outflow in two years. Analysts are bullish on the move, but transparency advocates cautioned that it could facilitate round-tripping of domestic money. Comments have been invited till 20 March.",
+    title: "SEBI mulls easing disclosure norms for FPIs to stem persistent outflows",
+    text: "Capital markets regulator SEBI on Monday floated a consultation paper on rationalising disclosure norms for foreign portfolio investors (FPIs) in a bid to stem persistent outflows. Under the extant framework, FPIs with an equity exposure above ₹40,000 crore are mandated to furnish granular details of their beneficial owners; the threshold is proposed to be raised to ₹90,000 crore. FPIs offloaded equities worth ₹31,462 crore in February, the steepest monthly outflow in two years. Analysts are bullish on the move, but transparency advocates cautioned that it could facilitate round-tripping of domestic money. Comments have been invited till 20 March.",
   },
   {
     sourceName: "Example Samachar",
@@ -180,15 +180,15 @@ const EXAMPLE_ANSWERS = [
     hi: {
       easy: ["accorded approval = मंज़ूरी दी", "cultivator = किसान", "beneficiary = जिसे पंप मिलेगा", "remit = देना", "borne by the exchequer = सरकार देगी"],
       points: [
-        { text: "**सोनापुर** सरकार **40,000 किसानों** को खेत सींचने के लिए सोलर पंप देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
+        { text: "**सोनापुर** सरकार खेत सींचने के लिए **40,000 सोलर पंप** लगवाएगी, ताकि किसानों को डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
         { text: "एक पंप करीब 2 लाख रुपये का है, लेकिन किसान को सिर्फ **20,000 रुपये** देने होंगे, क्योंकि बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
         { text: "पहले उन किसानों की बारी आएगी जिनके पास 5 एकड़ से कम ज़मीन है, और फॉर्म **31 मार्च** तक भरे जा सकते हैं।", label: "पंप पहले किसे मिलेगा" },
         { text: "पर विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
       ],
-      h: "40,000 किसानों को मिलेंगे सस्ते सोलर पंप",
+      h: "किसानों को मिलेंगे 40,000 सस्ते सोलर पंप",
       what: "किसानों को कम दाम में सोलर पंप मिलेंगे",
       who: "सोनापुर सरकार",
-      whom: "40,000 किसान, पहले कम ज़मीन वाले",
+      whom: "किसान, पहले 5 एकड़ से कम ज़मीन वाले",
       whose: "सोनापुर सरकार की योजना",
       when: "बुधवार, 4 मार्च को मंज़ूरी मिली",
       why: "ताकि किसानों को डीज़ल न खरीदना पड़े",
@@ -205,15 +205,15 @@ const EXAMPLE_ANSWERS = [
     en: {
       easy: ["accorded approval = said yes", "cultivator = farmer", "beneficiary = the farmer who gets a pump", "remit = pay", "borne by the exchequer = paid by the government"],
       points: [
-        { text: "The **Sonapur** government will give **40,000 farmers** a solar pump to water their fields, so that they no longer need diesel.", label: "What happened" },
+        { text: "The **Sonapur** government will put in **40,000 solar pumps** to water the fields, so that farmers no longer need diesel.", label: "What happened" },
         { text: "A pump costs about ₹2 lakh, but the farmer pays only **₹20,000**, because the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
         { text: "Farmers with less than 5 acres of land come first, and the last day to apply is **31 March**.", label: "Who gets a pump first" },
         { text: "But opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
       ],
-      h: "40,000 farmers to get cheap solar pumps",
+      h: "Farmers to get 40,000 cheap solar pumps",
       what: "Farmers will get solar pumps at a low price",
       who: "The Sonapur government",
-      whom: "40,000 farmers, those with little land first",
+      whom: "Farmers, those with less than 5 acres first",
       whose: "The Sonapur government's scheme",
       when: "Approved on Wednesday, 4 March",
       why: "So that farmers no longer have to buy diesel",
@@ -251,7 +251,7 @@ const EXAMPLE_ANSWERS = [
       easy: ["सेवानिवृत्त = रिटायर्ड", "निगरानी में रखा = कॉल से हटने नहीं दिया", "धनराशि = पैसे", "फ्रीज कराई = बैंक में रुकवाई", "अभियुक्त = पकड़े गए लोग", "अविलंब = तुरंत"],
       points: [
         { text: "चंदनपुर में ठगों ने 68 साल की रिटायर्ड टीचर **सुशीला वर्मा** से **18.4 लाख रुपये** ठग लिए।", label: "क्या हुआ" },
-        { text: "उन्होंने खुद को **CBI** (देश की बड़ी जांच एजेंसी) का अफसर बताया और तीन दिन तक टीचर को वीडियो कॉल से हटने नहीं दिया।", label: "टीचर को कैसे डराया" },
+        { text: "उन्होंने खुद को **CBI** (देश की बड़ी जांच एजेंसी) का अफसर बताया और तीन दिन तक टीचर को वीडियो कॉल से हटने नहीं दिया।", label: "टीचर को कैसे ठगा" },
         { text: "अब पुलिस ने दो लोगों को पकड़ लिया है और **6.1 लाख रुपये** बैंक में ही रुकवा दिए हैं।", label: "कितना पैसा बचा" },
         { text: "पुलिस कहती है कि कोई भी अफसर वीडियो कॉल पर गिरफ्तार नहीं करता, और ठगी हो जाए तो तुरंत **1930** पर फोन करना चाहिए।", label: "ऐसी कॉल आए तो क्या करें" },
       ],
@@ -264,7 +264,7 @@ const EXAMPLE_ANSWERS = [
       why: "",
       which: "",
       where: "चंदनपुर",
-      how: "वीडियो कॉल पर डराकर पैसे अपने खातों में डलवाए",
+      how: "वीडियो कॉल पर खुद को CBI अफसर बताकर",
       how_many: "2 लोग पकड़े गए",
       how_much: "18.4 लाख रुपये गए, 6.1 लाख रुके",
       how_long: "3 दिन तक वीडियो कॉल पर रखा",
@@ -276,7 +276,7 @@ const EXAMPLE_ANSWERS = [
       easy: ["सेवानिवृत्त = retired", "निगरानी में रखा = did not let her leave the call", "धनराशि = money", "फ्रीज कराई = stopped in the bank", "अभियुक्त = the people caught", "अविलंब = at once"],
       points: [
         { text: "Cheats took **₹18.4 lakh** from **Sushila Verma**, a 68-year-old retired teacher in Chandanpur.", label: "What happened" },
-        { text: "They said they were from the **CBI** (India's top crime agency) and did not let her leave a video call for three days.", label: "How they scared her" },
+        { text: "They said they were from the **CBI** (India's top crime agency) and did not let her leave a video call for three days.", label: "How they cheated her" },
         { text: "Now the police have caught two people and stopped **₹6.1 lakh** in the bank before it was gone.", label: "How much was saved" },
         { text: "They say no officer ever arrests anyone on a video call, and anyone who is cheated should call **1930** at once.", label: "What to do if they call" },
       ],
@@ -289,7 +289,7 @@ const EXAMPLE_ANSWERS = [
       why: "",
       which: "",
       where: "Chandanpur",
-      how: "They scared her on a video call into sending money",
+      how: "They posed as CBI officers on a video call",
       how_many: "2 people caught",
       how_much: "₹18.4 lakh taken, ₹6.1 lakh stopped",
       how_long: "Kept on the video call for 3 days",
@@ -455,6 +455,9 @@ const EXAMPLE_ANSWERS = [
   },
 ];
 
+// Nothing but the headline could be read (some feeds give it once more as the summary)
+const onlyHeadline = (s) => String(s.text || "").split(s.title || "\n").join("").replace(/[\s.।|:–—-]+/g, "").length < 20;
+
 function storyBlock(s, i) {
   const where = [s.tehsilHint, s.districtHint, s.stateHint].filter(Boolean).join(", ");
   return [
@@ -463,7 +466,7 @@ function storyBlock(s, i) {
     `Published: ${s.publishedIST}`,
     ...(s.always ? ["Always write: yes"] : []),
     `Title: ${s.title}`,
-    `Text: ${s.text || s.title}`,
+    `Text: ${onlyHeadline(s) ? "(only the headline is known)" : s.text}`,
   ].join("\n");
 }
 // (Cloudflare's AI counts every word of the request against its free daily allowance: it gets two examples)
@@ -539,11 +542,16 @@ export function sortBody(items, variant = 0) {
   };
 }
 
-// Two slips Cloudflare's AI makes now and then (in 2 of 5 answers on 26 December 2026): {"text","A sentence"} instead of
-// {"text":"A sentence"}, and no "},{" between two points (the later one would then silently take the place of the first)
+// Three slips that Cloudflare's AI makes now and then (in 4 of 21 answers on 26 December 2026): {"text","A sentence"} instead
+// of {"text":"A sentence"}; no "},{" between two points (the later one would then silently take the place of the first); and
+// the list "easy" (needed only while it writes) in { } instead of [ ]
 const QUOTED = '"(?:[^"\\\\]|\\\\.)*"';
 const NEXT_POINT = new RegExp(`("text"\\s*:\\s*${QUOTED}\\s*,\\s*"label"\\s*:\\s*${QUOTED})\\s*,\\s*(?="text"\\s*:)`, "g");
-const fixSlips = (s) => s.replace(/(\{\s*"[^"\\]*"|,\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:").replace(NEXT_POINT, "$1},{");
+const fixSlips = (s) =>
+  s
+    .replace(/"easy"\s*:\s*\{[^{}]*\}/g, '"easy":[]')
+    .replace(/(\{\s*"[^"\\]*"|,\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:")
+    .replace(NEXT_POINT, "$1},{");
 // The answer as JSON, even when Gemini wraps it in ``` fences or adds a sentence around it. A list cut off in the middle
 // (the answer reached its longest length) gives the entries that are complete.
 export function parseAnswer(raw) {
@@ -810,7 +818,9 @@ const SPARE = { en: ["Also", "Good to know", "And"], hi: ["यह भी", "ख�
 const FIRST = { en: "What happened", hi: "क्या हुआ" };
 const NOTE = { en: "Good to know", hi: "खास बात" };
 // How many points a story can have: when only its headline or a sentence or two could be read, more would be invented
+// ("Tech teams are checking …" after a headline that says no more than that some websites are down)
 const mostPoints = (story) => {
+  if (typeof story.text === "string" && onlyHeadline(story)) return 1;
   const known = typeof story.text === "string" ? Math.max(story.text.length, String(story.title || "").length) : Infinity;
   return known < 160 ? 2 : known < 350 ? 3 : MOST_POINTS;
 };

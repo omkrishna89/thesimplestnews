@@ -9,7 +9,7 @@ import { CF_WRITER, workerAI } from "./lib/worker-ai.mjs";
 import { clip, sleep } from "./lib/util.mjs";
 
 const here = (f) => new URL(f, import.meta.url);
-const plan = JSON.parse(fs.readFileSync(here("./try-plan.json"), "utf8"));
+const plan = JSON.parse(fs.readFileSync(here("./try-plan-worker.json"), "utf8"));
 const versions = {};
 for (const [name, file] of Object.entries(plan.versions)) {
   const copy = here(`./try-${name}.mjs`);

@@ -453,12 +453,12 @@ test("Worker: a story is sent part by part while the AI writes it, and whole at 
   assert.deepEqual(plain.data.story, story);
 });
 
-test("Worker: two slips of the AI cost no sentence and no second request, also while the story is still being written", async () => {
-  const site = "https://slips.example.com";
-  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE });
+test("Worker: slips of the AI cost no sentence and no second request, also while the story is still being written", async () => {
+  const site = "https://typing.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE });
   const points = [...LIVE.points, { text: "पुलिस ने दोनों को पकड़ लिया है।", label: "अब क्या हुआ" }];
   const good = JSON.stringify({ ...LIVE, points });
-  const slips = { a: good.replaceAll('{"text":', '{"text",'), b: good.replaceAll('"},{"text":', '","text":') };
+  const slips = { a: good.replaceAll('{"text":', '{"text",'), b: good.replaceAll('"},{"text":', '","text":'), c: good.replace(/"easy":\[([^\]]*)\]/, '"easy":{$1,"OTP = पासवर्ड"}') };
   for (const [page, text] of Object.entries(slips)) {
     assert.notEqual(text, good);
     const AI = cloudflare(() => pieces(text, { gap: 12 }));
