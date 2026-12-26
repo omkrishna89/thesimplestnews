@@ -19,7 +19,7 @@ const file = path.join(tmp, "db.json.gz");
 let bad = 0; // how many of the next answers have broken Hindi (or a list: [true, false, …])
 let asked = []; // the headlines of each request for stories
 let cloud = []; // … and of each request to Cloudflare's AI, which is not there
-let closed = false; // Google is too busy for any request for stories
+let open = Infinity; // so many requests for stories are answered, then Google is too busy
 let judge = () => []; // "is it the same news?": the letters of the older stories that are the same; or "busy", "limit", "refused"
 let judged = []; // the model of each request with that question, and the headlines (new, older ones)
 const texts = new Map(); // what the pretend Gemini writes for a headline, if not the usual (a saved story's "a")
@@ -50,7 +50,7 @@ const server = http.createServer((q, r) => {
     }
     const titles = headlines(prompt);
     asked.push(titles);
-    if (closed) return r.writeHead(503).end(OVERLOADED);
+    if (open-- <= 0) return r.writeHead(503).end(OVERLOADED);
     const broken = Array.isArray(bad) ? bad.shift() : bad-- > 0;
     const side = (h, text, label) => ({ h, points: [{ label, text }], ...Object.fromEntries(QUESTIONS.map((k, i) => [k, i ? "" : text])) });
     const hindi = (i) => (broken ? BROKEN[i % 3] : /भोमसिह/.test(titles[i]) ? "भोमसिंह ने तालाब बचाने की मांग की" : /राजस्थान/.test(titles[i]) ? "राजास्थान में लोगों की मांग" : /30 लाख/.test(titles[i]) ? `${GOOD}, 30 लाख लोग आए` : GOOD);
@@ -278,16 +278,13 @@ test("Google's model for the question is busy: the main one is asked, within the
 });
 
 test("Google is too busy to write: its main model is not asked the question after that, too", async () => {
+  bad = 0;
   judge = () => "busy";
-  closed = true;
-  const { db, out } = await run(papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 })], [["bank2", "ndtv", "bank"]]));
-  closed = false;
-  assert.deepEqual([db.runLog.at(-1).why, story(db, "bank2").s, judged.length], ["busy", "new", 0], out);
-  // (a story that Cloudflare's AI has written in the meantime)
-  closed = true;
-  const written = await run(papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 }), report("bank2", "ndtv", 1, "bank", similar)], [["other1", "tv9", "flood"]]));
-  closed = false;
-  assert.deepEqual([written.db.runLog.at(-1).why, [...new Set(judged.map(([m]) => m))], written.db.runLog.at(-1).joinWait], ["busy", ["gemini-3.1-flash-lite"], 1], written.out);
+  open = 1; // (each story is a request of its own)
+  const { db, out } = await run(papers(["bank", "fair"].map((t) => report(`${t}1`, "mint", 5, t, { ...similar, ck: 1 })), [["bank2", "ndtv", "bank"], ["fair2", "ndtv", "fair"]]), { GEMINI_BATCH: "1" });
+  open = Infinity;
+  const { why, wrote, joinWait } = db.runLog.at(-1);
+  assert.deepEqual([why, wrote, joinWait, [...new Set(judged.map(([m]) => m))]], ["busy", 1, 1, ["gemini-3.1-flash-lite"]], out);
 });
 
 test("Google refuses one of the stories: all others are compared, and it is not asked about in every run", async () => {
@@ -308,6 +305,11 @@ test("Google refuses one of the stories: all others are compared, and it is not 
   judge = () => "refused";
   const sure = await run(papers([sure1], [["sure2", "ndtv", "bank", {}]]));
   assert.deepEqual([judged.length, story(sure.db, "sure2").s, story(sure.db, "sure1").pub.en], [1, "dup", "NDTV"], sure.out);
+  // it refuses all of them: no endless questions
+  const many = Array.from({ length: 30 }, (_, i) => [report(`x${i}`, "mint", 5, `topic ${i}`, { ...similar, ck: 1 }), report(`y${i}`, "ndtv", 1, `topic ${i}`, similar)]).flat();
+  const all = await run(papers(many));
+  assert.ok(judged.length > 10 && judged.length < 20, `${judged.length} questions`);
+  assert.deepEqual([all.db.runLog.at(-1).joinWait, all.db.runLog.at(-1).joined], [undefined, undefined], all.out);
 });
 
 test("the model for the question has used up its own free limit: the main model writes on in the next run", async () => {

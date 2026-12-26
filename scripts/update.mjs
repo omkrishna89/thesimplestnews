@@ -745,6 +745,7 @@ async function fixLetters() {
 const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 2.5 minutes)
 const JOIN_SAVED_MS = 5 * 60e3; // saved stories: at most this long in one run (the new news waits for the end of the run)
 const JOIN_WAITS = 2; // the judge is busy: so many times a pause and another try
+const JOIN_REFUSED = 12; // refused questions in one run that are asked again in two halves (one story of 40 is found with the 7th)
 async function joinReports(geminiOff) {
   const fix = loadCorrections();
   const leave = new Set(db.stories.filter((s) => isRemoved(s, fix.remove) || noteOf(s, fix.notes)).map((s) => s.id));
@@ -755,7 +756,7 @@ async function joinReports(geminiOff) {
     log(`[join] once: ${r.joined} stories that were found to be the same before are a part of their story now, ${r.free} are stories of their own again`);
   }
   const begun = Date.now();
-  let waits = 0;
+  let [waits, refused] = [0, 0];
   const ask = async (asks, isSaved) => {
     if (MOCK) return null;
     for (;;) {
@@ -774,8 +775,8 @@ async function joinReports(geminiOff) {
           return null;
         }
         // Google refuses to read one of these stories, and would refuse it in every run: the others are asked about
-        // without it, and its words alone decide
-        if (err.refused && asks.length === 1) return [asks[0].near.map((o) => (o.like >= SURE ? "same" : "other"))];
+        // without it, and its words alone decide (when it refuses many of them, the words decide for all the others, too)
+        if (err.refused && (++refused > JOIN_REFUSED || asks.length === 1)) return asks.map((x) => x.near.map((o) => (o.like >= SURE ? "same" : "other")));
         if (err.refused) {
           const half = Math.ceil(asks.length / 2);
           const first = await ask(asks.slice(0, half), isSaved);
