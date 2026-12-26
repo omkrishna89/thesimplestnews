@@ -1,0 +1,24 @@
+# TEMPORARY, removed before this branch is merged: asks the real Gemini which stories tell the same news. It only reads
+# (the news database, too), saves nothing and publishes nothing.
+name: Try the same-news check (test)
+on:
+  push:
+    branches: [claude/dazzling-babbage-ncra6w]
+    paths: ["scripts/try-same.json"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: mkdir -p .data && git fetch -q --depth=1 origin data && git archive FETCH_HEAD | tar -x -C .data
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/try-same.mjs
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

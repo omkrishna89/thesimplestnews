@@ -5,6 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
+import { LETTERS, RULES, asksText, readAsks } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -24,6 +25,7 @@ const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") :
 
 export class QuotaError extends Error {}
 export const PRIMARY = MODELS[0]; // the model the free limit is planned for; the others only stand in when it is busy
+export const SPARES = MODELS.slice(1); // … and answer whether two stories tell the same news (sameNews below)
 // Models whose free limit for today is used up, with the limit Google gave (e.g. 500 requests a day)
 const dailyLimits = new Map();
 export const dailyLimitOf = (model) => dailyLimits.get(model);
@@ -502,7 +504,7 @@ const JSON_SHAPE = `Reply with JSON only, with the same fields as the answer of 
 "groups" may only use: ${CHOICES.join(", ")}. "scope" is one of: ${SCOPES.join(", ")}.`;
 // How much Gemini thinks before it answers: sorting headlines needs none; writing gets better with it (it costs time,
 // but nothing of the free limit, which counts requests)
-const THINK = { sort: "minimal", write: process.env.GEMINI_THINK || site.gemini.think || "medium" };
+const THINK = { sort: "minimal", write: process.env.GEMINI_THINK || site.gemini.think || "medium", same: "high" };
 
 const generation = (variant, schema, maxOutputTokens, temperature, thinkingLevel) => ({
   temperature,
@@ -566,7 +568,7 @@ export function parseAnswer(raw) {
   try {
     if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
   } catch {}
-  const m = /"(stories|items)"\s*:\s*\[/.exec(s);
+  const m = /"(stories|items|answers)"\s*:\s*\[/.exec(s);
   const list = m ? complete(s.slice(m.index + m[0].length)) : [];
   if (list.length) return { [m[1]]: list };
   throw new Error("answer is not JSON");
@@ -594,7 +596,7 @@ function complete(text) {
   return out;
 }
 
-const variantOf = new Map(); // "stories:<model>" (writing) or "items:<model>" (sorting) -> request shape that works
+const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "answers:<model>" (same news?) -> request shape that works
 const broken = new Set(); // models that refused every request shape in this run
 
 // The request shape each model accepts, kept between runs (the database stores it), so no run wastes a request
@@ -603,11 +605,11 @@ export const requestShapes = {
   get: () => Object.fromEntries(variantOf),
   set: (shapes = {}) => {
     // (names without the job are from before Gemini could think first: its shapes are tried again)
-    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
+    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|answers):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
   },
 };
 
-// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories" or "items").
+// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "answers").
 // The run must end in time (GitHub stops it after 24 minutes, and then all its work is lost): no request after this moment
 let deadline = Infinity;
 export const setDeadline = (at) => (deadline = at);
@@ -699,9 +701,9 @@ export let lastLimit = "";
 
 // Asks the models in order. Returns { model, variant, list, usage } (usage = the tokens this request used).
 // Throws QuotaError when every model's free limit is used up, or the last error when no model could answer.
-async function ask(makeBody, key) {
+async function ask(makeBody, key, models = MODELS) {
   let lastErr;
-  for (const model of MODELS) {
+  for (const model of models) {
     if (outOfQuota.has(model) || broken.has(model)) continue;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
@@ -723,7 +725,7 @@ async function ask(makeBody, key) {
       }
     }
   }
-  if (MODELS.every((m) => outOfQuota.has(m) || broken.has(m)) && MODELS.some((m) => outOfQuota.has(m))) {
+  if (models.every((m) => outOfQuota.has(m) || broken.has(m)) && models.some((m) => outOfQuota.has(m))) {
     throw new QuotaError("every model reached its free limit");
   }
   // e.g. the main model busy (503) and a stand-in model at its own small limit: Gemini is busy, not out of its limit
@@ -784,6 +786,27 @@ export async function sortHeadlines(items) {
     return [...new Set(a.g.filter((g) => GROUPS.includes(g)))].slice(0, 3);
   });
   return { model: r.model, usage: r.usage, groups };
+}
+
+// ---------- do two stories tell the same news? (scripts/lib/same.mjs) ----------
+const SAME_LIST = { type: "ARRAY", items: { type: "STRING", enum: LETTERS } };
+const SAME_SCHEMA = {
+  type: "OBJECT",
+  properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
+  required: ["answers"],
+};
+export function sameBody(asks, variant = 0) {
+  return {
+    systemInstruction: { parts: [{ text: `${RULES}\nReply with JSON only: {"answers":[{"n":1,"same":["A"],"next":["C"]}]}` }] },
+    contents: [{ role: "user", parts: [{ text: asksText(asks) }] }],
+    generationConfig: generation(variant, SAME_SCHEMA, 60000, 0, THINK.same),
+  };
+}
+// asks: [{ story, near: [{ story }] }]. Returns { model, usage, answers }: for each of them "same", "next" or "other" for
+// each older story, or null where Gemini gave no answer
+export async function sameNews(asks, models = [...SPARES, PRIMARY]) {
+  const r = await ask((v) => sameBody(asks, v), "answers", models);
+  return { model: r.model, usage: r.usage, answers: readAsks(r.list, asks) };
 }
 
 const tidy = (s, max) => {
