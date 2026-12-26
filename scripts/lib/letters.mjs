@@ -4,6 +4,7 @@
 // that fails the check stays as it was.
 import { sound } from "../../src/assets/js/place.js";
 import { englishDates, hindiDates, isNotSaid, mixedUp, MONTHS, QUESTIONS, WEEKDAYS, WHERE } from "./answers.mjs";
+import { sureForm } from "./spelling.mjs";
 
 const DEVA = /\p{Script=Devanagari}/u;
 // Hindi words that the site's own code puts into a text ("effective 1 जनवरी 2027", "of 15 लाख rupees") don't make it Hindi
@@ -12,12 +13,18 @@ const OURS = new RegExp(`(?:${[...MONTHS.hi, ...WEEKDAYS.hi, "करोड", "�
 export const badHindi = (s) => mixedUp(s) || (!DEVA.test(String(s).normalize("NFC").replace(OURS, "")) && /[a-z]{2}|(?:^| )(?:By|On|In|At|To) /.test(s));
 export const badEnglish = (s) => mixedUp(s) || DEVA.test(s);
 
-// What needs no AI: a sign of another language at the end of a sentence ("है。", "camp.ﺔ"), and dates ("24 Dec 2026" ->
-// "24 दिसंबर 2026", and the other way round)
+// What needs no AI: a sign of another language at the end of a sentence ("है。", "camp.ﺔ"), parts of a web page (">& उन्होंने",
+// "<i>suo motu</i>"), Hindi letters with only one right form, and dates ("24 Dec 2026" -> "24 दिसंबर 2026", and the other
+// way round)
+const noCode = (v) =>
+  String(v ?? "")
+    .replace(/<\/?(?:[bipu]|br|em|h\d?|span|strong)(?=[\s/>])[^<>]*>|[\u200b\u2060-\u2064]/gi, "")
+    .replace(/^(?:[\s,;|]|&(?=\s)|>(?!\s*(?:[\p{N}₹$]|Rs)))+(?=.)/u, ""); // (">5 km", "<U-19>" and "&TV" stay)
 export function fixSmall(a) {
-  const tidy = { hi: (v) => String(v ?? "").replace(/。/g, "।"), en: (v) => String(v ?? "").replace(/(?<=[.!?])[^\p{Script=Latin}\p{Script=Common}]+$/u, "") };
+  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।"), en: (v) => noCode(v).replace(/(?<=[.!?])[^\p{Script=Latin}\p{Script=Common}]+$/u, "") };
   for (const lang of ["hi", "en"]) {
     const x = a?.[lang];
+    if (x?.h) x.h = tidy[lang](x.h);
     if (x?.p) x.p = x.p.map((point) => point.map(tidy[lang]));
     if (x?.q) x.q = x.q.map(tidy[lang]).map((v) => (lang === "hi" ? badHindi(v) && hindiDates(v) : badEnglish(v) && englishDates(v)) || v);
   }

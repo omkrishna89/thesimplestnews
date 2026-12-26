@@ -12,7 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { DATA_DIR } from "./db.mjs";
+import { fixSmall } from "./letters.mjs";
 import * as places from "./places.mjs";
+import { brokenStories, HINDI_CHECK, knownWords } from "./spelling.mjs";
 import { ROOT, config, hash, istDay, log, sleep } from "./util.mjs";
 
 export const OLD_DIR = path.resolve(ROOT, process.env.OLD_DIR || ".old"); // this run's copy: list.json, and the files it needs
@@ -136,7 +138,7 @@ export function localDays() {
 
 // ---------- one day ----------
 // Kept of a story: all that a reader sees, and what the robot needs to put its place right later
-const KEEP = ["id", "u", "pub", "img", "p", "lv", "st", "d", "th", "loc", "sc", "also"];
+const KEEP = ["id", "u", "pub", "img", "p", "lv", "st", "d", "th", "loc", "sc", "also", "bad"];
 const KEEP_AI = ["hi", "en", "g", "imp", "scope", "place", "at"];
 const only = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 function packDay(db, day) {
@@ -146,7 +148,7 @@ function packDay(db, day) {
     const d = `${loc.s}/${loc.d}`;
     for (const k of [d, `${d}/${loc.t}`, `${d}/${loc.l}`]) if (db.names?.[k]) names[k] = db.names[k];
   }
-  return { v: 1, day, stories, names };
+  return { v: 1, day, stories, names, ...(db.hindiCheck ? { hindi: db.hindiCheck } : {}) };
 }
 function writeDay(day) {
   fs.mkdirSync(OLD_DIR, { recursive: true });
@@ -164,13 +166,26 @@ const textOf = (day) => zlib.gunzipSync(fs.readFileSync(fileOf(day))).toString()
 export const readDay = (day, remove) => corrected(JSON.parse(textOf(day)), remove);
 
 // ---------- saving ----------
+// A day that was saved before the robot noticed broken Hindi (scripts/lib/spelling.mjs) is looked through once: "hindi" in
+// its file says so. The stories whose Hindi nobody can read get the mark "bad": the website shows only their English text.
+// (They can't be written again: the article is not saved with them.) wordsKnown(): all words of the last 7 days
+function hideBroken(day, wordsKnown) {
+  if (day.hindi === HINDI_CHECK || !wordsKnown().enough) return;
+  for (const s of day.stories) fixSmall(s.a);
+  const broken = brokenStories(day.stories, wordsKnown());
+  const tooMany = broken.length > Math.max(24, day.stories.length / 20); // (so many can't be true)
+  if (broken.length) log(`[old] ${day.day}: ${broken.length} of ${day.stories.length} stories ${tooMany ? "seem to have broken Hindi: too many to be true, so nothing is changed" : "have broken Hindi: only their English text is shown now"}`);
+  if (!tooMany) for (const s of broken) s.bad = 1;
+  day.hindi = HINDI_CHECK;
+}
 // Puts today's corrections into the days that are saved already. Returns the days that changed.
-function correctSaved(days, remove) {
+function correctSaved(days, remove, wordsKnown) {
   fetchDays(days);
   return days.filter((d) => {
     try {
       const before = textOf(d);
       const after = corrected(JSON.parse(before), remove);
+      hideBroken(after, wordsKnown);
       if (JSON.stringify(after) === before) return false;
       writeDay(after);
       return true;
@@ -185,7 +200,13 @@ export function save(db, { remove = new Set(), limits } = {}) {
   const list = readList();
   const { first, oldest } = daysOf(db.stories, limits);
   const left = [...new Set(db.stories.map((s) => istDay(s.p)))].filter((d) => d < first && d >= oldest && !list?.days[d]).sort();
-  for (const d of left) writeDay(corrected(packDay(db, d), remove)); // (the website shows them even when the push fails)
+  let words;
+  const wordsKnown = () => (words ||= knownWords(db.stories));
+  for (const d of left) {
+    const day = corrected(packDay(db, d), remove);
+    hideBroken(day, wordsKnown); // (only when this run's update.mjs did not finish: else it has done that already)
+    writeDay(day); // (the website shows them even when the push fails)
+  }
   if (!list) {
     if (left.length) log(`[old] not saved, the next run tries again: ${left.join(", ")}`);
     return;
@@ -195,11 +216,11 @@ export function save(db, { remove = new Set(), limits } = {}) {
 
   // the state of the corrections; when it is new, all saved days are read once
   const rules = ["config/places.json", "scripts/lib/places.mjs"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8"));
-  let fix = hash([...remove].sort().concat(rules).join("\n"), 16);
+  let fix = hash([...remove].sort().concat(rules, `hindi ${HINDI_CHECK}`).join("\n"), 16);
   let better = [];
   if (kept.length && list.fix !== fix) {
     try {
-      better = correctSaved(kept, remove);
+      better = correctSaved(kept, remove, wordsKnown);
     } catch (e) {
       log(`[old] the corrections wait for the next run: ${e.message}`);
       fix = list.fix;

@@ -15,6 +15,7 @@ const { fetchDays, forgetDays, localDays, look, push, readList, save, shiftDay }
 const { addOldDays } = await import("../scripts/lib/old-site.mjs");
 const { dayFiles } = await import("../scripts/lib/old-files.mjs");
 const { loadDB } = await import("../scripts/lib/db.mjs");
+const { ROOT, hash } = await import("../scripts/lib/util.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -61,12 +62,13 @@ test("the first run: there is no branch yet; the day that has left the 7 newest 
   github();
   assert.deepEqual((await run()).days, {}, "GitHub answers that there is no such branch");
   const db = dbOf([...news(8), story("raw", "2026-03-13", { s: "new", a: undefined }), story("twin", "2026-03-13", { s: "dup", dup: "a13" }), story("cricket", "2026-03-13", { s: "skip" })]);
+  db.stories.find((s) => s.id === "b13").bad = 1;
   assert.deepEqual(forgetDays(db), [], "not saved yet: nothing is forgotten");
   save(db);
   assert.deepEqual(saved(), ["2026-03-13"]);
   assert.equal(git(hub, "rev-list", "--count", "refs/heads/old"), "1", "one commit");
   const day = dayOn("2026-03-13");
-  assert.deepEqual(day.stories.map((s) => s.id), ["a13", "b13"], "only stories that are written");
+  assert.deepEqual(day.stories.map((s) => [s.id, s.bad]), [["a13", undefined], ["b13", 1]], "only stories that are written; the mark of broken Hindi stays");
   const { hi, en, g, imp, place } = db.stories.find((s) => s.id === "a13").a;
   const { a, also, img, loc, p, pub, u } = day.stories[0];
   assert.deepEqual([a.hi, a.en, a.g, a.imp, a.place], [hi, en, g, imp, place], "all points and answers in both languages, groups, place");
@@ -182,6 +184,47 @@ test("corrections reach the saved days: a removed story is gone, all others and 
   assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["b12"], ["b13"]]);
 });
 
+// Stories with broken Hindi, 3 in each answer, and a week of news that has enough different words to notice them
+const BROKEN = ["रहल गांधी पर बरसे रहात कादरी, टिप्णी की आलोचन", "मगध विश्वविद्यलय में शिक्शकों की कर्कशला", "सङृन डरलत ने सतनी की तीन वशूली संचलकों"];
+const broken = (day, answers = 1) => Array(answers).fill(BROKEN).flat().map((h, i) => story(`${day}bad${i}`, `2026-03-${day}`, { a: { hi: { h, q: [h] }, en: { h: "Pond", q: ["A pond"] }, g: ["politics"], imp: 5, scope: "district", place: {}, at: 1770000000000 + 100000 * day + 400 * Math.floor(i / 3) + i } }));
+const syllables = [..."कखगघचछजझटठडढतथदधनपफबभमयरलवशषसह"].flatMap((c) => ["", "ा", "ि", "ी", "ु", "ू", "े", "ै", "ो", "ौ"].map((v) => c + v));
+const week = { ...dbOf(news(7)), hindiCheck: 1 };
+week.stories[0].x = `${Array.from({ length: 21000 }, (_, i) => syllables[Math.floor(i / 300)] + syllables[i % 300] + "क").join(" ")} तालाब बिका जवाब नया क्या हुआ`;
+
+test("stories that were saved with broken Hindi: their Hindi is hidden, once; no story is lost", async () => {
+  github();
+  await run();
+  const many = Array.from({ length: 70 }, (_, i) => story(`more${i}`, "2026-03-13"));
+  save(dbOf([...news(9), ...many, ...broken(12, 9), ...broken(13)])); // (few words are known: nothing is judged)
+  const hidden = () => saved().map((d) => dayOn(d).stories.filter((s) => s.bad).length);
+  assert.deepEqual(hidden(), [0, 0]);
+  // the state as the version before this check wrote it: the saved days are read once, without any new correction
+  push(readList(), readList().days, [], hash(["config/places.json", "scripts/lib/places.mjs"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n"), 16));
+  await run();
+  save(week);
+  assert.deepEqual(saved().map((d) => dayOn(d).hindi), [1, 1]);
+  assert.deepEqual(hidden(), [0, 3], "3 of 75; 27 of 29 can't be true");
+  assert.deepEqual([idsOn("2026-03-12").length, idsOn("2026-03-13").length], [29, 75]);
+  assert.ok(dayOn("2026-03-13").stories.every((s) => !s.bad === !s.id.includes("bad")));
+  // months later the words of the week are other ones: a day is never judged again, also not one that was saved after the check
+  await run();
+  save({ ...dbOf([...news(8, "2026-03-21"), ...many.map((s) => ({ ...s, p: s.p + 86400e3 })), ...broken(14)]), hindiCheck: 1 });
+  await run();
+  save(week, { remove: new Set(["none", "more1"]) });
+  assert.deepEqual([hidden(), idsOn("2026-03-13").length], [[0, 3, 0], 74]);
+});
+
+test("so many stories with broken Hindi can't be true: more than 24 of a day, and more than 1 of 20", async () => {
+  for (const [good, answers, hidden] of [[70, 8, 24], [70, 9, 0], [570, 10, 30], [570, 11, 0]]) {
+    github();
+    await run();
+    save(dbOf([...news(7), ...Array.from({ length: good }, (_, i) => story(`good${i}`, "2026-03-13")), ...broken(13, answers)]));
+    await run();
+    save(week, { remove: new Set(["none"]) }); // (new corrections: the saved days are read)
+    assert.equal(dayOn("2026-03-13").stories.filter((s) => s.bad).length, hidden, `${3 * answers} of ${good + 3 * answers}`);
+  }
+});
+
 test("a saved file that is broken does not stop the corrections of the other days", async () => {
   github();
   await run();
@@ -248,7 +291,7 @@ let corrections = new Map();
 const make = (day) => {
   made.push(day.day);
   const v = (s, l) => ({ i: s.id, t: s.p / 1000, h: s.a[l].h, src: s.pub[l], pn: "", img: s.img, g: s.a.g, m: s.a.imp, sc: s.sc, b: s.a[l].p, q: s.a[l].q });
-  const items = day.stories.map((s) => ({ s, ok: true, loc: s.loc, g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
+  const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
   return dayFiles(items, { keysOf: () => ["in/all"], cap: (x) => x, stocksOf: () => [], notes: corrections });
 };
 const site = (stories, { remove = new Set(), notes = new Map(), room = 1e9 } = {}) => {

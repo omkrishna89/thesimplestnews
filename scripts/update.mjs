@@ -20,8 +20,10 @@ import { forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
+import { fixAmounts } from "./lib/amounts.mjs";
 import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
 import { plainWords } from "./lib/plain-words.mjs";
+import { brokenStories, fixWords, HINDI_CHECK, isBrokenAnswer, knownWords, oddWords, settleNames } from "./lib/spelling.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
 import { clip, config, get, hash, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
 import { groupsFromWords } from "./lib/words.mjs";
@@ -34,6 +36,7 @@ const STATE_NAMES = config("places.json").states;
 const NEW_MS = 48 * 3600e3; // stories older than this are not added
 const AI_MAX_AGE = AI_HOURS * 3600e3; // older stories are not sent to Gemini any more (they show without a summary)
 const MOCK = process.env.MOCK_AI === "1";
+const BATCH = Number(process.env.GEMINI_BATCH || site.gemini.batch); // stories a request
 const started = Date.now();
 const RUN_BUDGET_MS = Number(process.env.RUN_BUDGET_MS || 18 * 60e3);
 setDeadline(started + RUN_BUDGET_MS + 3 * 60e3); // (the step on GitHub may take 24 minutes; the database is saved at the very end)
@@ -236,12 +239,17 @@ const istTime = (t) => {
 const CF_FAILS = 2;
 function candidates(perRun, forCf = false) {
   const waiting = db.stories.filter((s) => s.s === "new" && s.tr < 3 && now - s.p < AI_MAX_AGE && s.sg?.length && !(forCf && s.cfx >= CF_FAILS));
-  return pickForAI(waiting, {
+  const picked = pickForAI(waiting, {
     now,
     perRun: Math.min(perRun, Number(process.env.GEMINI_PER_RUN || site.gemini.perRun)),
     topFirst: site.gemini.topFirst ?? 24,
     perFeed: site.gemini.perFeed ?? 4,
   });
+  // Stories whose Hindi nobody can read (see repairSaved) are written again, the oldest news first: with the second request
+  // of a run (a busy Gemini often gives only one answer: that is for new stories), and with those that are left at the end
+  if (forCf) return picked;
+  const bad = db.stories.filter((s) => s.bad && s.s === "ok" && s.tr < 3).sort((a, b) => a.p - b.p);
+  return [...picked.slice(0, BATCH), ...bad.slice(0, BATCH), ...picked.slice(BATCH), ...bad.slice(BATCH)].slice(0, perRun);
 }
 
 function mockAnswer(s) {
@@ -276,6 +284,7 @@ function apply(story, r, model) {
   // Having read the whole story, Gemini can find it is not news for this site after all
   if (!groups.length) return leaveOut(story);
   story.s = "ok";
+  delete story.bad;
   // learn Hindi names of places, for the location bar and for the complete "Where?" answer
   if (story.loc.d && r.place.district_hi) db.names[`${story.loc.s}/${story.loc.d}`] ||= r.place.district_hi;
   if (story.loc.l && r.place.local_hi) db.names[`${story.loc.s}/${story.loc.d}/${story.loc.l}`] ||= r.place.local_hi;
@@ -324,7 +333,7 @@ function noteLimit() {
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
 // What each run did (kept in the database as db.runLog): requests, stories written, and how often Gemini was busy
-const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0 };
+const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, words: 0, amounts: 0 };
 let runTries = Infinity; // set by ai(): this run's share of the free limit, in tries
 const SORT_SMALL = 50; // a busy Gemini takes small requests more easily
 const CF_BATCH = 100; // headlines in one request to Cloudflare's AI (headlines only: its free daily allowance is small)
@@ -452,8 +461,11 @@ const storyInput = (maxChars) => (s) => ({
   published: s.p,
   title: s.t,
   text: clip(s._text, maxChars),
-  always: ours(s.gh).length > 0, // from a news feed of one of the site's groups: it stays on the site in any case
+  always: ours(s.gh).length > 0 || !!s.bad, // from a news feed of one of the site's groups, or on the site already: it stays there in any case
 });
+// the story in the source's own words, to compare the AI's Hindi with (a page repeats its headline and description, but a
+// slip in them must not count twice)
+const ownWords = (s) => [s.t, s.x, s.rd ? clip(s._text, 6000).replaceAll(s.t, " ").replaceAll(s.x || " ", " ") : ""].filter(Boolean).join(" ");
 const cfCanWrite = () => !MOCK && workerReady() && runStats.cfReq < CF_WRITE_MAX && cfLeft(db, "write") > 0;
 // Cloudflare's AI writes a batch: { model, results, cf } like Gemini's summarize(), or throws
 async function cfWrite(batch) {
@@ -475,21 +487,22 @@ async function cfWrite(batch) {
 
 // geminiOff: Gemini's free limit for today is used up, so Cloudflare's AI writes at once
 async function writeStories(maxRequests, geminiOff = false) {
-  const batchSize = Number(process.env.GEMINI_BATCH || site.gemini.batch);
   let cf = geminiOff && cfCanWrite(); // true = Cloudflare's AI writes (Gemini can't any more in this run)
   if (geminiOff && !cf) return log("[ai] Gemini's free limit for today is used up and Cloudflare's AI can't write now");
-  let list = candidates(cf ? CF_WRITE_MAX * CF_WRITE_BATCH : Math.max(0, maxRequests) * batchSize, cf);
-  log(`[ai] ${list.length} stories to write (${cf ? `by Cloudflare's AI, ${CF_WRITE_BATCH} a request` : `${maxRequests} requests of ${batchSize}`})`);
+  let list = candidates(cf ? CF_WRITE_MAX * CF_WRITE_BATCH : Math.max(0, maxRequests) * BATCH, cf);
+  log(`[ai] ${list.length} stories to write (${cf ? `by Cloudflare's AI, ${CF_WRITE_BATCH} a request` : `${maxRequests} requests of ${BATCH}`})`);
   const fresh = [];
   const run = { stories: 0, in: 0, out: 0, think: 0 };
   let calls = 0;
   let failedInARow = 0;
   let i = 0; // the next story of the list
-  let size = batchSize; // smaller after an answer that can't be used: one odd story must not hold up all the others
+  let size = BATCH; // smaller after an answer that can't be used: one odd story must not hold up all the others
   let oddBefore = 0; // … it is somewhere before this place in the list
+  let brokenInARow = 0; // answers with broken Hindi, one after the other
+  let twice = []; // … and the stories of the second one
   const toCloudflare = (why) => {
     if (!cfCanWrite()) return false;
-    list = [...list.slice(0, i), ...list.slice(i).filter((s) => !(s.cfx >= CF_FAILS))];
+    list = [...list.slice(0, i), ...list.slice(i).filter((s) => !s.bad && !(s.cfx >= CF_FAILS))];
     log(`[ai] ${why}: Cloudflare's AI (${CF_WRITER.split("/").pop()}) writes the rest of this run`);
     cf = true;
     return true;
@@ -556,7 +569,7 @@ async function writeStories(maxRequests, geminiOff = false) {
           batch[0].tr = 3;
           delete batch[0]._text;
           i++;
-          size = batchSize;
+          size = BATCH;
           oddBefore = 0;
         }
         continue;
@@ -586,10 +599,37 @@ async function writeStories(maxRequests, geminiOff = false) {
       runStats.cut += missing;
       log(`[ai] the answer stopped after ${batch.length} stories: ${missing} are asked again`);
     }
+    // The Hindi of the whole answer is broken (scripts/lib/spelling.mjs): it is not used. Gemini is asked for the same
+    // stories once more at once; after a second broken answer, and with Cloudflare's AI, they wait for the next run. When
+    // the answer for the next stories is broken, too, Gemini has a bad day: Cloudflare's AI writes.
+    // (one or two stories, asked alone, that look broken twice are only about something rare)
+    const answered = out.results.slice(0, batch.length);
+    const odd = wordsKnown().enough ? answered.flatMap((r, j) => (r && !r.other ? [oddWords(r, ownWords(batch[j]), wordsKnown())] : [])) : [];
+    if (isBrokenAnswer(odd) && !(!cf && !missing && batch.length < 3 && brokenInARow === 1)) {
+      log(`[ai] the Hindi of this answer by ${out.model} is broken, it is not used: ${odd.flatMap((x) => x.odd).slice(0, 8).join(", ")}…`);
+      runStats.broken++;
+      if (out.usage) countTokens(out.model, out.usage);
+      brokenInARow++;
+      // (only the second broken answer for the same stories counts as a try of theirs, and not when the next one is broken, too)
+      if (!cf && brokenInARow === 2) twice = batch;
+      else for (const s of batch) s.tr--;
+      if (cf) for (const s of batch) s.cfx = (s.cfx || 0) + 1;
+      if (cf || brokenInARow === 2) i += batch.length;
+      if (cf || brokenInARow < 3) continue;
+      for (const s of twice) s.tr--;
+      runStats.why = "broken";
+      if (toCloudflare("Gemini's Hindi is broken again and again")) continue;
+      log("[ai] Gemini's Hindi is broken again and again; the rest waits for the next run");
+      break;
+    }
+    brokenInARow = 0;
     i += batch.length;
-    size = oddBefore > i ? Math.ceil((oddBefore - i) / 2) : batchSize;
-    out.results.slice(0, batch.length).forEach((r, j) => {
+    size = oddBefore > i ? Math.ceil((oddBefore - i) / 2) : BATCH;
+    const better = []; // single wrong words that were replaced by the article's own
+    const sums = []; // … and wrong amounts
+    answered.forEach((r, j) => {
       const s = batch[j];
+      const own = ownWords(s);
       delete s._text;
       // Cloudflare's AI could not write it: no try of Gemini's is counted, and after the second time only Gemini writes it
       if (out.cf && (!r || r.other)) {
@@ -599,14 +639,22 @@ async function writeStories(maxRequests, geminiOff = false) {
       }
       if (!r) return;
       // read in full, it is news for none of the site's groups (only Gemini decides that)
-      if (r.other && !ours(s.gh).length) return leaveOut(s);
+      if (r.other && !s.bad && !ours(s.gh).length) return leaveOut(s);
       if (r.other) return; // (it should have been written: once more next time)
-      if (out.cf && !r.groups.length) r.groups = s.sg || []; // (Cloudflare's AI gave none: those from Gemini's sorting stay)
+      if (!r.groups.length && (out.cf || s.bad)) r.groups = s.a?.g || s.sg || []; // (none given: those it had, or those from Gemini's sorting)
       delete s.cfx;
+      better.push(...said(s, fixWords(r, own, wordsKnown())));
+      sums.push(...said(s, fixAmounts(r, own)));
+      const again = s.bad;
       apply(s, r, out.model);
+      if (again) return; // (it was on the website already: not compared with the other stories once more)
       fresh.push(s);
       if (r.sameAs && r.sameAs !== j + 1 && batch[r.sameAs - 1]?.s === "ok") markDuplicate(s, batch[r.sameAs - 1]);
     });
+    if (better.length) log(`[ai] ${better.length} damaged words put right: ${better.join(", ")}`);
+    if (sums.length) log(`[ai] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
+    runStats.words += better.length;
+    runStats.amounts += sums.length;
     const written = out.results.filter((r) => r && !r.other).length;
     const other = out.results.filter((r) => r?.other).length;
     runStats.wrote += written;
@@ -621,16 +669,43 @@ async function writeStories(maxRequests, geminiOff = false) {
     }
     log(`[ai] ${written}/${batch.length} written${other ? `, ${other} not news for this site,` : ""} by ${out.model}${out.variant ? ` (request shape ${out.variant})` : ""}${u ? ` · tokens: ${n0(u.in)} in, ${n0(u.out)} out, ${n0(u.think)} thinking` : ""}`);
   }
-  for (const s of list) {
-    delete s._text; // the articles' text is never saved
-    if (s.s === "new" && s.tr >= 3) s.s = "fail";
-  }
+  for (const s of db.stories) delete s._text; // the articles' text is never saved
+  for (const s of db.stories) if (s.s === "new" && s.tr >= 3) s.s = "fail";
   runStats.writeReq = calls;
   dedupeHeadlines(fresh);
   if (run.stories) {
     const per = (v) => n0(v / run.stories);
     log(`[ai] tokens this run: ${n0(run.in)} in, ${n0(run.out)} out, ${n0(run.think)} thinking for ${run.stories} stories (each: ${per(run.in)} in, ${per(run.out)} out, ${per(run.think)} thinking)`);
   }
+}
+
+// ---------- damaged Hindi (scripts/lib/spelling.mjs) and wrong amounts (scripts/lib/amounts.mjs) ----------
+const said = (s, changes) => changes.map((x) => `${x.join(" → ")} (${s.id})`); // (every change is in the log: nothing else remembers the old word)
+let known = null; // the words of the whole database: collected when they are needed for the first time
+const wordsKnown = () => (known ||= knownWords(db.stories));
+// The stories that were saved before this was noticed are looked through once. Those of a broken answer get the mark "bad":
+// the website shows only their English text until they are written again. Single wrong words and amounts are put right.
+function repairSaved() {
+  if (db.hindiCheck === HINDI_CHECK || !wordsKnown().enough) return;
+  const broken = brokenStories(db.stories, wordsKnown());
+  for (const s of broken) {
+    const p = s.a.place || {};
+    // no Hindi names of places are learned from it
+    for (const [k, place] of [["tehsil_hi", s.loc?.t], ["local_hi", s.loc?.l]]) {
+      const key = `${s.loc?.s}/${s.loc?.d}/${place}`;
+      if (p[k] && db.names[key] === p[k]) delete db.names[key];
+    }
+    for (const k of ["local_hi", "tehsil_hi", "district_hi"]) delete p[k];
+    Object.assign(s, { bad: 1, tr: 0 });
+  }
+  if (broken.length) known = null; // (without their words)
+  const good = db.stories.filter((s) => s.a && !s.bad);
+  const better = good.flatMap((s) => said(s, fixWords(s.a, `${s.t} ${s.x || ""}`, wordsKnown())));
+  const sums = good.flatMap((s) => said(s, fixAmounts(s.a, `${s.t} . ${s.x || ""}`)));
+  db.hindiCheck = HINDI_CHECK;
+  log(`[check] saved stories: ${broken.length} with broken Hindi are written again`);
+  log(`[check] ${better.length} damaged words put right: ${better.join(", ")}`);
+  log(`[check] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
 }
 
 // ---------- texts with letters of the wrong language ----------
@@ -644,7 +719,7 @@ async function fixLetters() {
   if (MOCK || !workerReady()) return;
   const [fresh, older] = [[], []];
   for (const s of db.stories) {
-    if (s.s !== "ok" || !s.a || s.a.lt >= 2) continue; // (lt: how often its texts were asked for already)
+    if (s.s !== "ok" || !s.a || s.bad || s.a.lt >= 2) continue; // (lt: how often its texts were asked for already)
     for (const x of wrongTexts(s.a)) (s.a.at > now - 3 * 3600e3 ? fresh : older).push({ s, x });
   }
   older.sort((a, b) => b.s.p - a.s.p);
@@ -727,8 +802,8 @@ async function ai() {
     log(`[ai] Cloudflare's free AI today (UTC): the robot used ${Math.round(u.sort + u.write)} neurons (${Math.round(u.sort)} sorting ${u.sorted} headlines, ${Math.round(u.write)} writing ${u.stories} stories); ${cfLeft(db, "write")} left`);
   }
   // this run in a few numbers (the last 200 runs, about 4 days)
-  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters } = runStats;
-  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
+  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, words, amounts } = runStats;
+  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
 }
 
 // "Trending now": what India searches on Google (sorted into the site's groups in step 2)
@@ -786,6 +861,8 @@ function fixPlaces() {
     learned++;
   }
   if (stories || learned) log(`[places] "not mentioned" was saved as a place name in ${stories} stories and ${learned} learned names: put right`);
+  const same = settleNames(db, wordsKnown());
+  if (same.names || same.stories) log(`[places] ${same.names} learned Hindi names and the names in ${same.stories} stories now as most stories write them`);
 }
 
 // unsummarized stories still need a place
@@ -809,9 +886,10 @@ if (process.env.RUN_EVENT === "schedule" && db.saved && Date.now() - db.saved < 
 if (!args.has("--no-fetch")) await readFeeds();
 await trends();
 dedupeTitles();
-fixPlaces();
+repairSaved();
 locateAll();
 await ai();
+fixPlaces(); // (the new stories' places, too)
 await extras();
 prune();
 const size = saveDB(db);

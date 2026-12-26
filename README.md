@@ -265,6 +265,19 @@ The borders are only good for finding a district's name: never draw them as a ma
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,
   numbers and names fit; everything else stays as it was, and no story is asked more than twice. Stories written earlier are
   repaired in the last hour of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
+- **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
+  The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
+  (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the
+  same stories once more; when that keeps happening, Cloudflare's free AI writes. Stories that were saved with broken Hindi before this
+  was checked are shown in English only, until Gemini has written them again (in the older days, where that is not possible any more,
+  they stay in English). A single damaged word ("राजास्थान") is replaced by the article's own word when that is nearly the same.
+- **Hindi names of places:** a district's name comes from the official list, a town's name is the one most stories write. Other spellings
+  of it, and garbled names that no news website writes ("कन्नामयंल" for Kanayannur), are replaced in the stories.
+  In the log: "the Hindi of this answer … is broken", "damaged words put right" (each with its story's id) and "learned Hindi names";
+  in `db.runLog`: `broken`, `words`.
+- **Wrong amounts:** in about 1 of 100 stories with big amounts Gemini makes one of them 10 or 100 times too big or too small in one of
+  the two languages ("30 लाख" became "30 million"). The robot compares both versions, sentence by sentence, with the article
+  (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right. In `db.runLog`: `amounts`.
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
   more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.

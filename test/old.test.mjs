@@ -16,7 +16,7 @@ const item = (day, en, { hi = `खबर ${en}`, what = "", m = 5, g = ["politic
   const i = `${(++id % 40).toString(16).padStart(2, "0")}${String(id).padStart(10, "0")}`;
   const s = { id: i, u: `https://news.example/${i}`, pub: { en: "Amar Ujala", hi: "अमर उजाला" }, img: `https://news.example/${i}.jpg`, also };
   const v = (l, h) => ({ i, t: Date.parse(`${day}T00:00:00+05:30`) / 1000 + t * 3600, h, src: s.pub[l], pn: pn[l] || "", img: s.img, g, m, sc, k: 1, b: [[l === "hi" ? "क्या हुआ" : "What happened", `**${what || h}** ${i}.`]], q: Array.from({ length: 15 }, (_, n) => (n === 0 ? what || h : NONE[l])) });
-  return { s, ok: true, loc, sc, g, m, t: v("en").t, stock, hi: v("hi", hi), en: v("en", en) };
+  return { s, ok: true, langs: ["hi", "en"], loc, sc, g, m, t: v("en").t, stock, hi: v("hi", hi), en: v("en", en) };
 };
 const keysOf = (it) => [...(it.loc.c === "world" ? ["world/all"] : it.sc === "country" ? ["in/all", ...it.g.map((x) => `in/${x}`)] : []), ...(it.loc.s ? [`s-${it.loc.s}/all`, `d/${it.loc.s}/${it.loc.d}`] : [])];
 const cap = (list, key) => (key === "in/all" ? [...list].sort((a, b) => b.m - a.m || b.t - a.t).slice(0, 150) : list);
@@ -89,6 +89,21 @@ test("a story in is the same story out, in both languages, and looks like its pa
   }
   assert.equal((await counts(day))("in/all"), 150);
   assert.equal((await counts(day))("in/farming"), 0);
+});
+
+test("nobody can read a story's Hindi: it is in the English lists only, and its link opens the English text", async () => {
+  const day = "2026-01-05";
+  const [one, bad, two] = [item(day, "Pond sold", { m: 8 }), item(day, "Bridge opened", { m: 7 }), item(day, "Road closed", { m: 6 })];
+  Object.assign(bad, { langs: ["en"], hi: bad.en });
+  const old = await publish({ [day]: [one, bad, two] });
+  const ids = async (lang) => (await old.dayRows(day, ["in/all"], lang)).map((it) => it.i);
+  assert.deepEqual(await ids("hi"), [one.s.id, two.s.id]);
+  assert.deepEqual(await ids("en"), [one.s.id, bad.s.id, two.s.id]);
+  const query = parseQuery("bridge opened");
+  assert.deepEqual((await read(old.search(query), "hi")).map((it) => it.i), []);
+  assert.deepEqual((await read(old.search(query), "en")).map((it) => it.i), [bad.s.id]);
+  const opened = await old.open(bad.s.id);
+  for (const l of ["hi", "en"]) assert.match(opened[l], /Bridge opened/);
 });
 
 test("a day's biggest news is in its first files, and a list reads only the files it needs", async () => {

@@ -31,7 +31,7 @@ const story = (id, days, more = {}) => ({
 test("a day that has left the 7 newest: from the database to the reader", async () => {
   const db = {
     v: 1, seen: {}, feeds: {}, names: { "up/barabanki": "बाराबंकी" }, metals: null,
-    stories: [story("aaa111", 0), story("bbb222", 6), story("ccc333", 7), story("ddd444", 7, { s: "new", a: undefined }), story("eee555", 7)],
+    stories: [story("aaa111", 0), story("bbb222", 6), story("ccc333", 7), story("ddd444", 7, { s: "new", a: undefined }), story("eee555", 7), story("fff666", 0, { bad: 1 })],
   };
   fs.mkdirSync(path.join(tmp, "data"));
   fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify(db)));
@@ -49,6 +49,15 @@ test("a day that has left the 7 newest: from the database to the reader", async 
   const [day] = idx.old;
   assert.equal(idx.old.length, 1);
   assert.ok(!idx.days["in/all"].includes(day) && idx.days["in/all"].length === 2);
+
+  // nobody can read the Hindi of a story: its page has the English text in both languages, and no Hindi list has it
+  assert.match(read("story/fff666/index.html"), /<h1[^>]*>\s*TCS opens an office in Zaidpur/);
+  assert.doesNotMatch(/<article[\s\S]*?<\/article>/.exec(read("story/fff666/index.html"))[0], /टीसीएस|जवाब 3/);
+  for (const f of ["in/all", "s-up/politics", "d/up/barabanki", "search"]) {
+    const idsIn = (l) => JSON.parse(read(`data/${l}/${f}/${idx.days[f][0]}.json`)).map((it) => it.i).sort();
+    assert.deepEqual([idsIn("hi"), idsIn("en")], [["aaa111"], ["aaa111", "fff666"]], f);
+  }
+  assert.deepEqual([idx.n.hi["in/all"], idx.n.en["in/all"]], [[1, 1], [2, 1]]);
 
   // its story comes from the compressed files, and looks the same as its twin's page
   globalThis.fetch = async (url) => ({ ok: true, arrayBuffer: async () => new Uint8Array(fs.readFileSync(path.join(out, url.slice(3)))).buffer });

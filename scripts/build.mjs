@@ -139,7 +139,11 @@ const itemOf = (s) => {
     src: s.pub?.[l] || s.pub?.en || "",
     pn: placeName(s, l),
   });
-  return { s, ok, loc: s.loc || { c: "in" }, sc: common.sc, g, m: common.m, t: common.t, day: istDay(s.p), hi: lang("hi"), en: lang("en") };
+  // langs: the lists it is in. A story that the AI hasn't written yet is shown only in its own language. Nobody can read
+  // the Hindi of a "bad" one (scripts/lib/spelling.mjs): it is in the English lists, and its own page has the English text twice
+  const langs = !ok ? [s.l] : s.bad ? ["en"] : ["hi", "en"];
+  const en = lang("en");
+  return { s, ok, langs, loc: s.loc || { c: "in" }, sc: common.sc, g, m: common.m, t: common.t, day: istDay(s.p), hi: s.bad ? en : lang("hi"), en };
 };
 const items = masters.map(itemOf).filter((it) => it.g.length); // not in any of the site's groups (yet): left out
 items.sort((a, b) => b.t - a.t);
@@ -195,9 +199,8 @@ for (const [key, days] of lists) {
   index.n.en[key] = [];
   for (const day of ds) {
     const capped = capDay(days.get(day), capOf(key));
-    // a story without its summary yet is shown only in its own language
     for (const lang of ["hi", "en"]) {
-      const out = capped.filter((it) => it.ok || it.s.l === lang).map((it) => light(it[lang]));
+      const out = capped.filter((it) => it.langs.includes(lang)).map((it) => light(it[lang]));
       writeJSON(`data/${lang}/${key}/${day}.json`, out);
       index.n[lang][key].push(out.length);
     }
@@ -216,7 +219,7 @@ index.stocks = {};
 for (const lang of ["hi", "en"]) {
   const found = new Map();
   for (const it of items) {
-    if (!(it.ok || it.s.l === lang)) continue;
+    if (!it.langs.includes(lang)) continue;
     for (const sym of stocksIn(it, lang)) (found.get(sym) || found.set(sym, []).get(sym)).push(light(it[lang]));
   }
   index.stocks[lang] = {};
@@ -242,7 +245,7 @@ for (const day of index.days.search) {
   for (const lang of ["hi", "en"]) {
     const other = lang === "hi" ? "en" : "hi";
     const out = ofDay
-      .filter((it) => it.ok || it.s.l === lang)
+      .filter((it) => it.langs.includes(lang))
       .map((it) => {
         const { b, q, x, u, ...v } = it[lang];
         // kept small for phones: a written story's link is its own page, so no original link (u) here
@@ -283,7 +286,7 @@ const latest = (key, n = STATIC_N) => {
   for (const d of [...days.keys()].sort().reverse()) {
     for (const it of capDay(days.get(d))) {
       out.push(it);
-      for (const l of ["hi", "en"]) if (it.ok || it.s.l === l) have[l]++;
+      for (const l of it.langs) have[l]++;
       if (have.hi >= n && have.en >= n) return out;
     }
   }
