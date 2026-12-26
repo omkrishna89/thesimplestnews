@@ -305,3 +305,13 @@ test("Gemini's free limit is used up: the question goes only to the model with i
   assert.deepEqual([...new Set(judged.map(([m]) => m))], ["gemini-3.1-flash-lite"], out);
   assert.equal(story(db, "bank2").ck, undefined);
 });
+
+test("a story that is written again, because its Hindi was broken, is compared again", async () => {
+  bad = 0;
+  judge = (h, older) => (older.length ? ["A"] : []);
+  const start = papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 }), report("bank2", "ndtv", 3, "bank", { ...similar, ck: 1, bad: 1 })]);
+  texts.set("Title of bank2", report("bank2", "ndtv", 3, "bank", similar).a);
+  const { db, out } = await run(start);
+  assert.deepEqual([asked, judged.length], [[["Title of bank2"]], 1], out);
+  assert.deepEqual([story(db, "bank1").pub.en, story(db, "bank2").dup, story(db, "bank1").aka], ["NDTV", "bank1", ["bank2"]]);
+});

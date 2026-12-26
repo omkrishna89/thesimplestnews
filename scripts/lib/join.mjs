@@ -199,9 +199,13 @@ export function rejoin(db, { leave = new Set(), since = 0 } = {}) {
   const all = records(db);
   const onSite = new Set(joined.map(([story]) => story.id));
   for (const [story, s] of joined.sort((a, b) => a[1].p - b[1].p)) joinTwo(story, s, all, onSite);
-  // the links of reports that were never written: with their time, so that they stand in the right place
+  // The links: without those of reports that are a story of their own now or belong to another one; and those of reports
+  // that were never written with their time, so that they stand in the right place
   const byLink = new Map(db.stories.map((s) => [s.u, s]));
   for (const s of db.stories) {
+    if (!s.also) continue;
+    s.also = s.also.filter((r) => !byLink.has(r.u) || endOf(byLink.get(r.u)) === s);
+    if (!s.also.length) delete s.also;
     if (!s.also) continue;
     for (const r of s.also) r.p ||= byLink.get(r.u)?.p || 0;
     s.also.sort((x, y) => y.p - x.p);
