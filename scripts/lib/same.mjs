@@ -5,8 +5,9 @@
 // Which stories tell the same news is found out in two steps:
 //  1. likeness: how sure the words alone are (0 to 1). Every written story has a Hindi and an English text by the same
 //     rules, so a Hindi newspaper can be compared with an English one. Words can't tell a repeat from the next step of the
-//     same affair, so they decide alone only when they are very sure (SURE).
-//  2. for the doubtful ones the robot asks Gemini (RULES), about 60 stories in one request.
+//     same affair, so they decide alone only when they are very sure (SURE), and only when Gemini gives no answer or both
+//     stories have been on the website before.
+//  2. the robot asks Gemini (RULES), about 40 stories in one request.
 // Measured on 26 December 2026 with 320 real stories and 1,856 pairs that two readers had compared by hand: the words
 // alone find 28 of 100 repeats (97 of 100 are right); see the numbers of both steps together at ASK and AGREE below.
 import { QUESTIONS, WHERE, isNotSaid } from "./answers.mjs";

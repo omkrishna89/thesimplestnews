@@ -103,16 +103,18 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), sinc
   if (!open.length) return count;
   const { like, closest } = finder(all);
   const checked = new Set(all.filter((s) => s.ck));
+  const isNew = (s) => !onSite.has(s.id);
   const decided = []; // [{ story, near, same: those of `near` that tell the same news }]
   const doubt = [];
+  const bySure = ({ story, near }) => ({ story, near, same: near.filter((x) => x.like >= SURE) });
   for (const story of open) {
     // (every pair is compared once: the newer one with the older one, or the one that came late with those that were there)
     const near = closest(story, (e) => isStory(e) && (checked.has(e) || isOlder(e, story))).filter((x) => x.like >= ASK).slice(0, CLOSEST);
-    if (!near.length || near[0].like >= SURE) decided.push({ story, near, same: near.filter((x) => x.like >= SURE) });
+    // (new stories: Gemini also looks at the sure ones, because now and then the words are wrong. "BJP releases its
+    // manifesto for Birgaon" and "Congress releases its manifesto for Birgaon" are nearly the same words)
+    if (!near.length || (near[0].like >= SURE && !isNew(story))) decided.push(bySure({ story, near }));
     else doubt.push({ story, near });
   }
-  count.sure = decided.filter((d) => d.same.length).length;
-  const isNew = (s) => !onSite.has(s.id);
   doubt.sort((a, b) => isNew(b.story) - isNew(a.story) || b.story.p - a.story.p);
   for (let i = 0; i < doubt.length; i += MANY) {
     const asks = doubt.slice(i, i + MANY);
@@ -120,6 +122,10 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), sinc
     if (!answers) break;
     asks.forEach((x, k) => answers[k] && decided.push({ ...x, answer: answers[k], same: x.near.filter((o, j) => answers[k][j] === "same" && o.like >= AGREE) }));
   }
+  // no answer: the words decide alone when they are sure, all others wait for the next run
+  const answered = new Set(decided.map((d) => d.story));
+  for (const x of doubt) if (!answered.has(x.story) && x.near[0].like >= SURE) decided.push(bySure(x));
+  count.sure = decided.filter((d) => !d.answer && d.same.length).length;
   count.compared = decided.length;
   count.asked = decided.filter((d) => d.answer).length;
   count.waiting = open.length - decided.length;
@@ -199,6 +205,8 @@ export function rejoin(db, { leave = new Set(), since = 0 } = {}) {
     if (!s.also) continue;
     for (const r of s.also) r.p ||= byLink.get(r.u)?.p || 0;
     s.also.sort((x, y) => y.p - x.p);
+    const first = Math.min(...s.also.map((r) => r.p || s.p));
+    if (first < (s.p0 ?? s.p)) s.p0 = first;
   }
   return { joined: joined.length, free };
 }
