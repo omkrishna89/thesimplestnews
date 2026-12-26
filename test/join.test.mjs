@@ -128,8 +128,8 @@ test("the words are far apart: Gemini's 'same' was wrong too often then, so it d
   const d = report("d", "toi", 6, "bank", { share: 0.6 });
   const db = database({ ...structuredClone(a), ck: 1 }, { ...structuredClone(c), ck: 1 }, d);
   const seen = [];
-  await joinNews(db, { ask: async (asks) => (seen.push(asks.map((x) => x.near.map((o) => o.story.id))), asks.map((x) => x.near.map(() => "same"))) });
-  assert.deepEqual([seen, get(db, "d").dup, get(db, "a").s], [[[["c", "a"]]], "c", "ok"]);
+  await joinNews(db, { ask: async (asks) => (seen.push(asks.map((x) => x.near.map((o) => o.story.id))), asks.map((x) => x.near.map((o) => (o.story.id === "a" ? "same" : "next")))) });
+  assert.deepEqual([seen, get(db, "d").s, get(db, "a").s], [[[["c", "a"]]], "ok", "ok"]);
 });
 
 test("no answer: the story waits for the next run, and the new ones go first then", async () => {
