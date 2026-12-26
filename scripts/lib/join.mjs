@@ -8,12 +8,12 @@
 //   - fill: answers that its own text leaves open, each from the newest other report that has it, with its newspaper;
 //   - aka: the former addresses of stories that had a page of their own before they became a part of this one;
 //   - p0: when the first of all these reports came out.
-import { WHERE, isNotSaid } from "./answers.mjs";
+import { WHERE, isNotSaid, mixedUp } from "./answers.mjs";
 import { AGREE, ASK, CLOSEST, SURE, finder } from "./same.mjs";
 
 const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck"];
 const MOST_LINKS = 12;
-export const MANY = 60; // stories in one question to Gemini
+export const MANY = 40; // stories in one question to Gemini
 
 const isWritten = (s) => !!(s.a?.hi?.h && s.a?.en?.h) && !s.bad; // (bad: nobody can read its Hindi, it is written again first)
 const isOlder = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
@@ -35,7 +35,7 @@ function exchange(a, b) {
 
 // The answers (and the photo) that a story's own text leaves open. others: the written reports, the newest first
 function fillGaps(story, others, before = {}) {
-  const says = (s, i) => ["hi", "en"].every((l) => s.a[l].q[i] && !isNotSaid(s.a[l].q[i]));
+  const says = (s, i) => ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !mixedUp(s.a[l].q[i]));
   const q = {};
   story.a.en.q.forEach((_, i) => {
     // ("Where?" is put together by the website from the place's names: answers.mjs)
@@ -58,11 +58,11 @@ function records(db) {
   return { byId, parts, partsOf: (s) => parts.get(s.id) || [] };
 }
 
-// Makes one story of two that tell the same news, and returns it. hadPage: the ids of stories that have been on the
-// website: their address goes first, and the address that is given up leads to the story from now on
-export function joinTwo(a, b, { parts, partsOf }, hadPage = new Set()) {
+// Makes one story of two that tell the same news, and returns it. onSite: the ids of stories that are on the website
+// already: their address goes first, and the address that is given up leads to the story from now on
+export function joinTwo(a, b, { parts, partsOf }, onSite = new Set()) {
   const first = Math.min(a.p0 ?? a.p, b.p0 ?? b.p);
-  const later = Number(hadPage.has(b.id)) - Number(hadPage.has(a.id)) || a.f - b.f || (a.id < b.id ? -1 : 1);
+  const later = Number(onSite.has(b.id)) - Number(onSite.has(a.id)) || a.f - b.f || (a.id < b.id ? -1 : 1);
   const [story, other] = later < 0 ? [a, b] : [b, a];
   const better = Number(hasParagraph(other)) - Number(hasParagraph(story)) || (isOlder(story, other) ? 1 : -1);
   if (better > 0) exchange(story, other);
@@ -78,7 +78,7 @@ export function joinTwo(a, b, { parts, partsOf }, hadPage = new Set()) {
   const urls = new Set([story.u]);
   story.also = [...known, ...links].filter((r) => !urls.has(r.u) && urls.add(r.u)).sort((x, y) => (y.p || 0) - (x.p || 0)).slice(0, MOST_LINKS);
   fillGaps(story, all.filter(isWritten).sort((x, y) => y.p - x.p), { q: { ...other.fill?.q, ...story.fill?.q }, img: story.fill?.img || other.fill?.img });
-  const aka = [...new Set([...(story.aka || []), ...(hadPage.has(other.id) ? [other.id] : []), ...(other.aka || [])])];
+  const aka = [...new Set([...(story.aka || []), ...(onSite.has(other.id) ? [other.id] : []), ...(other.aka || [])])];
   if (aka.length) story.aka = aka;
   story.p0 = first;
   for (const k of ["also", "fill", "aka", "p0"]) delete other[k];
@@ -88,22 +88,21 @@ export function joinTwo(a, b, { parts, partsOf }, hadPage = new Set()) {
 // ---------- finding and joining the same news ----------
 // Compares every story that has not been compared yet (no mark `ck`) with the older ones, and joins those that tell the
 // same news: at once when the words are sure (SURE), or when Gemini says so.
-//   started: when this run began (stories that were written later have never been on the website)
+//   onSite: the ids of the stories that were on the website before this run (the others are new)
 //   leave: ids of stories that stay as they are (the editor removed or corrected them)
+//   since: stories that came out before this time stay as they are, too (they leave the 7 newest days)
 //   ask(asks, isSaved): Gemini's answers for up to MANY stories (readAsks in same.mjs), or null: it can't be asked now.
 //     isSaved: none of them is new
-// The stories of this run go first, then the saved ones, the newest first. A story that Gemini was not asked about, or that
-// got no answer, waits for the next run.
-export async function joinNews(db, { started, leave = new Set(), ask }) {
+// The new stories go first, then the saved ones, the newest first. A story that Gemini was not asked about, or that got no
+// answer, waits for the next run.
+export async function joinNews(db, { onSite = new Set(), leave = new Set(), since = 0, ask }) {
   const count = { compared: 0, sure: 0, asked: 0, joined: 0, waiting: 0 };
-  const all = db.stories.filter((s) => isWritten(s) && (s.s === "ok" || s.s === "dup"));
+  const all = db.stories.filter((s) => isWritten(s) && (s.s === "ok" || s.s === "dup") && s.p >= since);
   const isStory = (s) => s.s === "ok" && !leave.has(s.id);
   const open = all.filter((s) => isStory(s) && !s.ck);
   if (!open.length) return count;
   const { like, closest } = finder(all);
   const checked = new Set(all.filter((s) => s.ck));
-  const hadPage = new Set(all.filter((s) => s.s === "ok" && s.a.at < started).map((s) => s.id));
-
   const decided = []; // [{ story, near, same: those of `near` that tell the same news }]
   const doubt = [];
   for (const story of open) {
@@ -113,7 +112,7 @@ export async function joinNews(db, { started, leave = new Set(), ask }) {
     else doubt.push({ story, near });
   }
   count.sure = decided.filter((d) => d.same.length).length;
-  const isNew = (s) => s.a.at >= started;
+  const isNew = (s) => !onSite.has(s.id);
   doubt.sort((a, b) => isNew(b.story) - isNew(a.story) || b.story.p - a.story.p);
   for (let i = 0; i < doubt.length; i += MANY) {
     const asks = doubt.slice(i, i + MANY);
@@ -146,7 +145,7 @@ export async function joinNews(db, { started, leave = new Set(), ask }) {
         const known = said.get(`${u} ${target.u}`) || said.get(`${target.u} ${u}`);
         if (known ? known !== "same" : like(mine, target) < AGREE) continue;
       }
-      joinTwo(target, mine, db_, hadPage);
+      joinTwo(target, mine, db_, onSite);
       for (const s of [mine, target]) holder.set(s.u, s);
       count.joined++;
       break; // (never two stories by a third one: they were compared with each other before)
@@ -158,7 +157,7 @@ export async function joinNews(db, { started, leave = new Set(), ask }) {
 // Once, for the stories that were joined before 27 December 2026 (by their headlines only, and without any of the above).
 // Those that are alike enough are joined by today's rules. The others are stories of their own again and are compared as
 // above; so are those that point to each other in a circle, or to a story that is not on the website: nobody could see them.
-export function rejoin(db, { leave = new Set() } = {}) {
+export function rejoin(db, { leave = new Set(), since = 0 } = {}) {
   const LEAST = 0.5;
   const { byId } = records(db);
   const { like } = finder(db.stories.filter((s) => isWritten(s) && (s.s === "ok" || s.s === "dup")));
@@ -175,6 +174,7 @@ export function rejoin(db, { leave = new Set() } = {}) {
   const joined = [];
   let free = 0;
   for (const { s, story } of old) {
+    if (s.p < since || story?.p < since) continue; // (they leave the 7 newest days)
     if (story?.s === "ok") s.dup = story.id;
     else if (story?.s === "dup" && !story.dup) s.dup = ""; // (its story is among the older days)
     if (!isWritten(s) || !s.dup || leave.has(s.dup)) continue;
@@ -191,8 +191,8 @@ export function rejoin(db, { leave = new Set() } = {}) {
   }
   for (const [, s] of joined) delete s.dup; // (joinTwo sets it again)
   const all = records(db);
-  const hadPage = new Set(joined.map(([story]) => story.id));
-  for (const [story, s] of joined.sort((a, b) => a[1].p - b[1].p)) joinTwo(story, s, all, hadPage);
+  const onSite = new Set(joined.map(([story]) => story.id));
+  for (const [story, s] of joined.sort((a, b) => a[1].p - b[1].p)) joinTwo(story, s, all, onSite);
   // the links of reports that were never written: with their time, so that they stand in the right place
   const byLink = new Map(db.stories.map((s) => [s.u, s]));
   for (const s of db.stories) {
@@ -208,6 +208,17 @@ export function rejoin(db, { leave = new Set() } = {}) {
 export function otherPapers(s) {
   const seen = new Set([s.pub?.en]);
   return (s.also || []).filter((r) => r.pub?.en && !seen.has(r.pub.en) && seen.add(r.pub.en));
+}
+// Its answers in one language (q) with those that only another report gives, and the newspaper's name when it is another one:
+// { q, by: { 14: "NDTV" } }
+export function filledAnswers(s, lang, q) {
+  const by = {};
+  for (const [i, f] of Object.entries(s.fill?.q || {})) {
+    if (i >= q.length || !isNotSaid(q[i])) continue;
+    q[i] = f[lang];
+    if (f.pub.en !== s.pub.en) by[i] = f.pub[lang] || f.pub.en;
+  }
+  return Object.keys(by).length ? { q, by } : { q };
 }
 // The groups of its own text, and those that at least half of the reports have. "Scams & Fraud" stands alone (such news is
 // in no other group), so most of them must say so.

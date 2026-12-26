@@ -69,15 +69,18 @@ export function repairPlaces(db) {
       s.d = districtSlug(s.st, s.d);
       if (!s.d) delete s.d;
     }
-    const l = s.loc;
-    if (!l?.d) continue;
-    const before = l.d;
-    if (!DISTRICTS[l.s]?.[l.d]) l.d = districtSlug(l.s, l.d);
-    l.d = districtNow(l.s, l.d, l.t, l.l);
-    if (l.d !== before) stories++;
-    if (l.d) continue;
-    for (const k of ["d", "t", "l"]) delete l[k];
-    if (/^(local|tehsil|district)$/.test(s.sc)) s.sc = "state";
+    // its own place, and those in the reports of other newspapers with the same news (join.mjs)
+    for (const x of [s, ...(s.also || [])]) {
+      const l = x.loc;
+      if (!l?.d) continue;
+      const before = l.d;
+      if (!DISTRICTS[l.s]?.[l.d]) l.d = districtSlug(l.s, l.d);
+      l.d = districtNow(l.s, l.d, l.t, l.l);
+      if (l.d !== before) stories++;
+      if (l.d) continue;
+      for (const k of ["d", "t", "l"]) delete l[k];
+      if (/^(local|tehsil|district)$/.test(x.sc)) x.sc = "state";
+    }
   }
   const names = {};
   for (const [k, v] of Object.entries(db.names)) {

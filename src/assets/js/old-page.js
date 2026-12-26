@@ -23,7 +23,7 @@ async function show() {
     return;
   }
   if (!s) return H.removeAttribute("data-old"); // "Page not found"
-  const shareUrl = main.dataset.share + id;
+  const shareUrl = main.dataset.share + s.i; // (its own address: `id` may be that of a story that has become a part of it)
   main.className = "wrap";
   main.innerHTML = `<div class="main">${articleHTML(s, { base, groups, shareUrl, proxy: main.dataset.proxy })}</div>`;
   // (many websites delete the photos of old news: after the small and the full photo have failed, no empty space stays)
@@ -32,7 +32,7 @@ async function show() {
   if (img) img.onerror = () => ++failed > 1 && img.closest("figure").remove();
   D.title = `${s.hi.h} | ${s.en.h} — The Simplest News`;
   D.querySelector('link[rel="canonical"]').href = shareUrl;
-  history.replaceState(history.state, "", `${base}/old/?s=${id}`); // (this address also works when it is copied)
+  history.replaceState(history.state, "", `${base}/old/?s=${s.i}`); // (this address also works when it is copied)
 }
 if (id) {
   start(base);

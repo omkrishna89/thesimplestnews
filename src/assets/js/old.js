@@ -15,7 +15,7 @@ import { foldText, near } from "./search.js";
 export const ROWS = 128;
 export const STORIES = 64;
 // what a list shows of a story, one column each: id, time, headline, website, place, photo, groups, importance, scope,
-// state/district, how many other websites
+// state/district, how many other newspapers
 export const COLUMNS = ["i", "t", "h", "src", "pn", "img", "g", "m", "sc", "p", "n"];
 
 // Numbers in growing order as a short text, only the steps between them: 3 8 9 40 -> "3 5 1 v"
@@ -81,7 +81,8 @@ export async function counts(day) {
 }
 
 // ---------- one story ----------
-// at: its day and number, when they are known. null: there is no such story.
+// at: its day and number, when they are known. null: there is no such story. (aka: the ids of stories that have become a
+// part of this one, because they told the same news: scripts/lib/join.mjs)
 export async function story(id, at) {
   const lines = (path, opt) =>
     file(path, opt).catch((e) => {
@@ -94,16 +95,18 @@ export async function story(id, at) {
       const line = (await lines(`id/${id.slice(0, 2)}.gz`, opt)).find((l) => l.startsWith(`${id.slice(2)} `));
       at = line && placeOf(parseInt(line.split(" ")[1], 36));
     }
-    const s = at && (await lines(`${at[0]}/s${Math.floor(at[1] / STORIES)}.gz`, opt)).find((x) => x.i === id);
+    const s = at && (await lines(`${at[0]}/s${Math.floor(at[1] / STORIES)}.gz`, opt)).find((x) => x.i === id || x.aka?.includes(id));
     if (s) return s;
   }
   return null;
 }
-// What opens under a headline: { hi, en: the paragraph and answers, u, src: the original website, g }
+// What opens under a headline: { id, hi, en: the paragraph and answers, links: every newspaper's own page, g }
 export async function open(id, at) {
   const s = await story(id, at);
+  if (!s) return null;
   const part = (l) => fixHTML(s.fix, l) + storyHTML(s[l], l);
-  return s && { hi: part("hi"), en: part("en"), u: s.u, src: { hi: s.hi.src, en: s.en.src }, g: s.g };
+  const links = [{ u: s.u, pub: s.pub }, ...(s.also || [])].map(({ u, pub }) => ({ u, hi: pub.hi || pub.en, en: pub.en }));
+  return { id: s.i, hi: part("hi"), en: part("en"), links, g: s.g };
 }
 
 // ---------- words ----------

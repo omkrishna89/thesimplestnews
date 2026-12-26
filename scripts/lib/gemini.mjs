@@ -25,7 +25,8 @@ const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") :
 
 export class QuotaError extends Error {}
 export const PRIMARY = MODELS[0]; // the model the free limit is planned for; the others only stand in when it is busy
-export const SPARES = MODELS.slice(1); // … and answer whether two stories tell the same news (sameNews below)
+// Another model answers whether two stories tell the same news (sameNews below): it has a free limit of its own
+export const JUDGES = (process.env.GEMINI_JUDGES ? process.env.GEMINI_JUDGES.split(",") : site.gemini.judges || []).map((m) => m.trim()).filter(Boolean);
 // Models whose free limit for today is used up, with the limit Google gave (e.g. 500 requests a day)
 const dailyLimits = new Map();
 export const dailyLimitOf = (model) => dailyLimits.get(model);
@@ -795,8 +796,6 @@ const SAME_SCHEMA = {
   properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
   required: ["answers"],
 };
-// (Google's Gemma has other limits than Gemini, so the rules stand in the question itself, and thinking comes first in
-// every request shape)
 export function sameBody(asks, variant = 0) {
   return {
     contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: {"answers":[{"n":1,"same":["A"],"next":["C"]},{"n":2,"same":[],"next":[]}]}\n\n${asksText(asks)}` }] }],
@@ -810,8 +809,8 @@ export function sameBody(asks, variant = 0) {
   };
 }
 // asks: [{ story, near: [{ story }] }]. Returns { model, usage, answers }: for each of them "same", "next" or "other" for
-// each older story, or null where Gemini gave no answer
-export async function sameNews(asks, models = [...SPARES, PRIMARY]) {
+// each older story, or null where Gemini gave no answer. models: asked in this order
+export async function sameNews(asks, models = JUDGES) {
   const r = await ask((v) => sameBody(asks, v), "answers", models);
   return { model: r.model, usage: r.usage, answers: readAsks(r.list, asks) };
 }

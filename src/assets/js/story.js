@@ -8,16 +8,17 @@ export const bi = (hi, en, tag = "span", attrs = "") =>
   `<${tag} class="l-hi" lang="hi"${attrs}>${hi}</${tag}><${tag} class="l-en" lang="en"${attrs}>${en}</${tag}>`;
 export const biT = (key) => bi(esc(T.hi[key]), esc(T.en[key]));
 
-// s: { i, t, u, pub, also, img, g, fix, hi: { h, src, pn, b, q }, en: { … } }; groups: { crime: { icon, hi, en } };
+// s: { i, t, u, pub, also: the other newspapers with the same news, img, photo: the photo's newspaper when it is another
+// one, g, fix, hi: { h, src, pn, b, q, by }, en: { … } }; groups: { crime: { icon, hi, en } };
 // shareUrl: the full address of the story; proxy: the small-photo service
 export function articleHTML(s, { base, groups, shareUrl, proxy }) {
   const both = (f) => LANGS.map(f).join("");
-  const head = (l) => `<div class="l-${l}" lang="${l}"><h1 class="st__h">${esc(s[l].h)}</h1><p class="st__meta">${esc(s[l].src)} · <time datetime="${new Date(s.t * 1000).toISOString()}">${esc(clock(s.t, l))}</time>${s[l].pn ? ` · ${esc(s[l].pn)}` : ""}</p></div>`;
+  const head = (l) => `<div class="l-${l}" lang="${l}"><h1 class="st__h">${esc(s[l].h)}</h1><p class="st__meta">${esc(s[l].src)} · <time datetime="${new Date(s.t * 1000).toISOString()}">${esc(clock(s.t, l))}</time>${s[l].pn ? ` · ${esc(s[l].pn)}` : ""}${s.also?.length ? ` · ${esc(T[l].alsoN(s.also.length))}` : ""}</p></div>`;
   const chips = s.g
     .filter((g) => groups[g])
     .map((g) => `<a class="chip chip--small" href="${base}/${g}/">${groups[g].icon} ${bi(esc(groups[g].hi), esc(groups[g].en))}</a>`)
     .join("");
-  const photo = s.img ? `<figure class="st__fig"><img src="${esc(thumb(s.img, 480, 270, proxy))}" data-full="${esc(s.img)}" alt="" loading="lazy" decoding="async" width="480" height="270"><figcaption>${biT("photo")}: ${bi(esc(s.hi.src), esc(s.en.src))}</figcaption></figure>` : "";
+  const photo = s.img ? `<figure class="st__fig"><img src="${esc(thumb(s.img, 480, 270, proxy))}" data-full="${esc(s.img)}" alt="" loading="lazy" decoding="async" width="480" height="270"><figcaption>${biT("photo")}: ${bi(esc(s.photo?.hi || s.hi.src), esc(s.photo?.en || s.en.src))}</figcaption></figure>` : "";
   const sources = [{ u: s.u, pub: s.pub }, ...(s.also || [])]
     .map((a) => `<li><a href="${esc(a.u)}" target="_blank" rel="noopener nofollow">${bi(esc(a.pub.hi), esc(a.pub.en))} ↗</a></li>`)
     .join("");

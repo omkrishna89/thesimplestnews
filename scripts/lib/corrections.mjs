@@ -7,6 +7,11 @@ import { ROOT, log } from "./util.mjs";
 
 export const storyId = (x) => (/(?:^|\/story\/|\/old\/\?s=)([A-Za-z0-9_-]{3,40})\/?$/.exec(String(x ?? "").trim()) || [])[1] || "";
 
+// A story also has the addresses of the stories that have become a part of it (aka: scripts/lib/join.mjs)
+const idsOf = (s) => [s.id, ...(s.aka || [])];
+export const isRemoved = (s, remove) => idsOf(s).some((id) => remove.has(id));
+export const noteOf = (s, notes) => idsOf(s).map((id) => notes.get(id)).find(Boolean);
+
 export function readCorrections(cfg) {
   const remove = new Set();
   const notes = new Map();

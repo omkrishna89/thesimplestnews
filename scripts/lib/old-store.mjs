@@ -13,6 +13,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { DATA_DIR } from "./db.mjs";
 import { fixSmall } from "./letters.mjs";
+import { isRemoved } from "./corrections.mjs";
 import * as places from "./places.mjs";
 import { brokenStories, HINDI_CHECK, knownWords } from "./spelling.mjs";
 import { ROOT, config, hash, istDay, log, sleep } from "./util.mjs";
@@ -138,7 +139,7 @@ export function localDays() {
 
 // ---------- one day ----------
 // Kept of a story: all that a reader sees, and what the robot needs to put its place right later
-const KEEP = ["id", "u", "pub", "img", "p", "lv", "st", "d", "th", "loc", "sc", "also", "bad"];
+const KEEP = ["id", "u", "pub", "img", "p", "lv", "st", "d", "th", "loc", "sc", "also", "fill", "aka", "bad"];
 const KEEP_AI = ["hi", "en", "g", "imp", "scope", "place", "at"];
 const only = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 function packDay(db, day) {
@@ -158,7 +159,7 @@ function writeDay(day) {
 // The corrections that came later: stories the editor removed are gone (remove: their ids), and the districts get
 // today's spelling
 function corrected(day, remove) {
-  day.stories = day.stories.filter((s) => !remove.has(s.id));
+  day.stories = day.stories.filter((s) => !isRemoved(s, remove));
   places.repairPlaces?.(day);
   return day;
 }

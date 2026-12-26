@@ -9,17 +9,16 @@ const byId = new Map(loadDB().stories.map((s) => [s.id, s]));
 const asks = plan.asks.map(([id, near]) => ({ id, story: byId.get(id), near: near.map((e) => ({ story: byId.get(e) })) })).filter((a) => a.story?.a && a.near.every((o) => o.story?.a));
 console.log(`${asks.length} of ${plan.asks.length} questions`);
 
-// which models this key may use (asking for the list is not a try)
-const models = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": process.env.GEMINI_API_KEY || "" } }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
-console.log(`MODELS: ${(models.models || []).filter((m) => m.supportedGenerationMethods?.includes("generateContent")).map((m) => `${m.name.replace("models/", "")} (${m.inputTokenLimit}/${m.outputTokenLimit}${m.thinking ? ", thinks" : ""})`).join(" | ") || JSON.stringify(models).slice(0, 300)}`);
-
 let answers = [];
 let tries = 0; // never more than the plan allows, whatever happens
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opt) => {
   if (/generateContent/.test(String(url)) && ++tries > plan.maxTries) throw new Error("no tries left");
   const r = await realFetch(url, opt);
-  if (/generativelanguage/.test(String(url))) answers.push(`${/models\/([^:]+)/.exec(String(url))[1]} ${r.status}${r.ok ? "" : ` ${(await r.clone().text()).replace(/\s+/g, " ").slice(0, 700)}`}`);
+  if (/generativelanguage/.test(String(url))) {
+    const text = await r.clone().text();
+    answers.push(`${/models\/([^:]+)/.exec(String(url))[1]} ${r.status} ${r.ok ? `real model: ${/"modelVersion": *"([^"]+)"/.exec(text)?.[1]}` : text.replace(/\s+/g, " ").slice(0, 700)}`);
+  }
   return r;
 };
 
