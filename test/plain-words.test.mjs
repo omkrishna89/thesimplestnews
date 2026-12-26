@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { plainWords, RULES } from "../scripts/lib/plain-words.mjs";
 
@@ -16,6 +17,11 @@ test("names, parts of words and what somebody said stay as they are", () => {
   assert.equal(plainWords("He said 'don't let them commence work' and commenced it", "en"), "He said 'don't let them commence work' and started it");
 });
 
+test("Hindi: names, titles and fixed terms stay, and the words around a new word still fit it", () => {
+  // [sentence, what becomes of it], "=": nothing may change
+  for (const [s, want] of JSON.parse(fs.readFileSync(new URL("./fixtures/words-hi.json", import.meta.url), "utf8"))) assert.equal(plainWords(s, "hi"), want === "=" ? s : want);
+});
+
 test("the tables are in order", () => {
   for (const lang of ["en", "hi"]) {
     assert.ok(RULES[lang].length > 300, `${lang}: ${RULES[lang].length} rules`);
@@ -23,6 +29,7 @@ test("the tables are in order", () => {
       assert.ok(!from.test(""), `${from} fits an empty text`);
       from.lastIndex = 0;
       assert.ok(typeof to === "string" && !/undefined/.test(to), String(from));
+      assert.ok(!/[«»]|undefined/.test(from.source + to), `${from}: a shared part is not written out`);
       // Hindi words in the Hindi table, English words in the English one (short forms like "AI" may stay)
       assert.ok(lang === "hi" ? !/[a-z]{4,}/.test(to) : !/[\u0900-\u097f]/.test(to), `${from} -> ${to}`);
     }

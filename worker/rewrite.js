@@ -624,7 +624,7 @@ function readStory(text, lang) {
   return { h: tidy(o.h, lang), q };
 }
 const say = (s) => (typeof s === "string" || typeof s === "number" ? String(s).replace(/\s+/g, " ").trim() : "");
-const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|n\/?a|none|unknown|(?:कोई |इसकी )?जानकारी नहीं(?: है| दी गई(?: है)?)?|ज्ञात नहीं|उल्लेख नहीं(?: है)?)[.।!]*$/i; // (as in scripts/lib/answers.mjs)
+const NOT_RE = /^(?:not (?:mentioned|specified|stated|given|available|known|applicable|disclosed|clear|reported|provided)(?: in the (?:story|text|article|news))?|no (?:information|details?)(?: (?:given|available))?|information (?:is )?not available|n\/?a|none|unknown|unclear|[-–—]+|(?:कोई |कुछ |इसकी )?जानका?री (?:उपलब्ध )?नहीं(?: है| दी गई(?: है)?| मिली)?|(?:ज्ञात |पता |स्पष्ट |लागू |उपलब्ध )?नहीं(?: है)?|अज्ञात|उल्लेख नहीं(?: है| किया गया(?: है)?)?|(?:बताया नहीं|नहीं बताया) गया(?: है)?)[.।!]*$/i; // (as in scripts/lib/answers.mjs)
 // quote marks around a whole answer say nothing; one that belongs to a word in it stays
 const unquoted = (s) => s.replace(/^["'“‘](.*)["'”’]$/, (m, x) => (/["'“”‘’]/.test(x) ? m : x));
 const inLang = (s, lang) => (lang === "hi" ? DEVANAGARI.test(s) : !DEVANAGARI.test(s));
@@ -739,7 +739,7 @@ function checked(o, lang, published = 0, part = false, most = 4) {
   if (said.filter((s) => wrongLang(s, lang)).length > 2) return null; // written in the wrong language: the next model is asked
   const q = said.map((s, i) => (part && !(QUESTIONS[i] in o) ? null : !s || s.length > 220 || NOT_RE.test(s) || wrongLang(s, lang) ? NOT : s));
   const many = QUESTIONS.indexOf("how_many");
-  if (noCount(q[many] || "")) q[many] = NOT;
+  if (noCount((q[many] || "").replace(/\baged (\d+)/gi, "$1 years"))) q[many] = NOT;
   if (!p.length && q.every((a) => a === NOT || a === null)) return null;
   if (part && q[QUESTIONS.indexOf("when")] === null) return { h: tidy(own(say(o.h)), lang), p, q };
   // the article does not tell the day (or only the website's stamp does): then "When?" is not answered

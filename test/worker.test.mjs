@@ -278,6 +278,8 @@ test("Worker: a count is no length of time, and a very short article gets no fou
   const b = await ask("b", text(4), { how_many: "2 men for 5 days", how_long: "5 days", how_old: "68 years old" });
   assert.equal(b.p.length, 3);
   assert.deepEqual(["how_many", "how_long", "how_old"].map((k) => b.q[QUESTIONS.indexOf(k)]), ["2 men for 5 days", "5 days", "68 years old"]);
+  const c = await ask("c", text(4), { how_many: "Queen Camilla aged 79", how_old: "79 years old" }); // an age is no count
+  assert.deepEqual(["how_many", "how_old"].map((k) => c.q[QUESTIONS.indexOf(k)]), ["Not mentioned", "79 years old"]);
 });
 
 test("Worker: 'When?' is answered only when the article itself tells the day, and with the date", async () => {

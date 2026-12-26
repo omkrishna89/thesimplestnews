@@ -95,7 +95,7 @@ const QUESTION_RULES = {
   whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "Sushila\'s money", "Tata Steel\'s lease" (never just a topic like "government policy" or "the stock market")',
   when: 'the day in "day_said", always with its date and without the year: "Tuesday, 22 December", never just "on Tuesday". Work the date out with the calendar: "today" is the day in the line "Published", "on Tuesday" the last Tuesday before it. "" when "day_said" is ""',
   why: "the reason",
-  which: "the exact name of the scheme, law, party, company, product or office",
+  which: 'the exact name of the scheme, law, party, company, product or office; in Hindi this name too is in Hindi letters: "भारतीय जनता पार्टी (BJP)", "दिल्ली फायर सर्विस"',
   where: 'the place in a few words (several places: name them all, "Bihar and Jharkhand"); the website itself adds tehsil, district, state and country',
   how: "the way it happened or the way it works",
   how_many: 'a count of people or things: "39 village heads, 35 of them Gen Z" (never days, years, money or a number like "216th")',
@@ -137,7 +137,7 @@ About the story:
 11. "same_as": if a story is about the same event as an earlier story number in this batch, give that number, else 0.
 12. "left": how many stories are still to be written after this one. With 12 stories the first entry has 11, the next one 10, and the last one 0. You are not finished before an entry has 0.
 
-Last check, before you answer: read every sentence once more. Would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does a word from the left side of "easy" still stand in your text? Replace it. Does each label ask exactly what its own sentence answers? Is every name, number and day in the story's text?
+Last check, before you answer: read every sentence once more. Would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does a word from the left side of "easy" still stand in your text? Replace it. Does each label ask exactly what its own sentence answers? Is every Hindi answer in Hindi letters, names of people, parties and offices too? Is every name, number and day in the story's text?
 
 Reply with JSON {"stories":[...]} with exactly one entry for every story, using its number "n"; the last entry has "left": 0.`;
 
@@ -866,7 +866,7 @@ function side(a, lang, most) {
     if (isNotSaid(q[HOW_OLD])) q[HOW_OLD] = q[HOW_LONG];
     q[HOW_LONG] = NOT_SAID[lang];
   }
-  if (noCount(q[HOW_MANY])) q[HOW_MANY] = NOT_SAID[lang];
+  if (noCount(q[HOW_MANY].replace(/\baged (\d+)/gi, "$1 years"))) q[HOW_MANY] = NOT_SAID[lang]; // ("Queen Camilla aged 79" is no count either)
   if (q[HOW_OLD] === q[HOW_LONG]) q[HOW_OLD] = NOT_SAID[lang]; // ("30 years" for both: a length of time)
   const p = pointsOf(a.points, lang, most);
   return { h, ...(p.length ? { p } : {}), q };
