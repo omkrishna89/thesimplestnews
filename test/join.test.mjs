@@ -127,6 +127,7 @@ test("the names in another newspaper's text stay with its link: the search and t
   const now = await names({ answers });
   for (const x of ["एसके करहले", "SK Karhale and 2 others", "Tata Steel's", "Bank", "India", now.en.p[0][1].split("**")[1], now.hi.p[0][1].split("**")[1]]) assert.ok(now.w.includes(x), x);
   assert.doesNotMatch(now.w.join(), /Agra|Friday|जानकारी|Not mentioned/, "place and day are not names");
+  assert.doesNotMatch((await names({ answers: { ...answers, who: [NONE.hi, NONE.en] } })).w.join(), /जानकारी|Not mentioned/);
   const before = await names({ answers, points: false });
   assert.ok(before.w.includes(before.hi.q[0]) && before.w.includes(before.en.q[0]), "a story in the old form has no bold words: its answer to What?");
 });
@@ -243,6 +244,7 @@ test("news that the editor removed: a new report of it stays away, too; what is 
   assert.deepEqual(await run((id, old) => (id + old === "latebad" || id + old === "laterlate" ? "same" : "next"), ...make()), [questions, "own", "bad", "own"], "not through a third one: it is the next step after the removed news");
   assert.deepEqual(await run(() => "next", ...make()), [questions, "own", "own", "own"], "the next step is news of its own");
   assert.deepEqual(await run(() => "same", ...make()), [questions, "own", "saved", "saved"], "the editor has left another story with this news: they are a part of that one");
+  assert.deepEqual(await run(() => "same", report("saved", "ndtv", 11, "bank", { share: 0.6, ck: 1 }), report("late", "tv9", 1, "bank", { share: 0.6 })), ["late: bad,saved", "own", "saved"], "… also when the removed one is more alike");
   // two new ones that are one story already
   const [first, second] = [report("first", "tv9", 2, "bank", { share: 0.6 }), report("second", "toi", 1, "bank", { share: 0.6, s: "dup", dup: "first", ck: 1 })];
   Object.assign(first, { also: [{ u: second.u, pub: second.pub, p: second.p }], p0: first.p });

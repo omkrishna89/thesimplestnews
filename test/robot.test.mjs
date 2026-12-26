@@ -282,11 +282,13 @@ test("Google's model for the question is busy: the main one is asked, within the
 test("Google is too busy to write: its main model is not asked the question after that, too", async () => {
   bad = 0;
   judge = () => "busy";
-  open = 1; // (each story is a request of its own)
-  const { db, out } = await run(papers(["bank", "fair"].map((t) => report(`${t}1`, "mint", 5, t, { ...similar, ck: 1 })), [["bank2", "ndtv", "bank"], ["fair2", "ndtv", "fair"]]), { GEMINI_BATCH: "1" });
-  open = Infinity;
-  const { why, wrote, joinWait } = db.runLog.at(-1);
-  assert.deepEqual([why, wrote, joinWait, [...new Set(judged.map(([m]) => m))]], ["busy", 1, 1, ["gemini-3.1-flash-lite"]], out);
+  for (const more of [{}, { RUN_BUDGET_MS: "110000" }]) { // (the second time no time is left for Cloudflare's AI)
+    open = 1; // (each story is a request of its own)
+    const { db, out } = await run(papers(["bank", "fair"].map((t) => report(`${t}1`, "mint", 5, t, { ...similar, ck: 1 })), [["bank2", "ndtv", "bank"], ["fair2", "ndtv", "fair"]]), { GEMINI_BATCH: "1", ...more });
+    open = Infinity;
+    const { why, wrote, joinWait } = db.runLog.at(-1);
+    assert.deepEqual([why, wrote, joinWait, [...new Set(judged.map(([m]) => m))], /time is up/.test(out)], ["busy", 1, 1, ["gemini-3.1-flash-lite"], !!more.RUN_BUDGET_MS], out);
+  }
 });
 
 test("Google refuses one of the stories: all others are compared, and it is not asked about in every run", async () => {
@@ -376,10 +378,12 @@ test("the editor has removed a story of several newspapers: a later report with 
   const done = { s: "ok", ck: 1, a: answer(GOOD, now - 1800e3) };
   const found = [at("road1", "mint", second, 2, { ...done, aka: ["road0"] }), at("road0", "tv9", first, 1, { ...done, s: "dup", dup: "road1" }), at("road2", "ndtv", first, 7), at("road3", "toi", second, 8)];
   const corrections = path.join(tmp, "corrections.json");
-  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "road0", remove: true }] })); // (named by the address it had first)
-  const start = database();
-  const { db, out } = await run({ ...start, stories: [...start.stories.filter((s) => s.s === "fail"), ...found] }, { CORRECTIONS_FILE: corrections });
-  assert.deepEqual([asked, ["road2", "road3"].map((id) => [story(db, id).s, story(db, id).dup])], [[], [["dup", "road1"], ["dup", "road1"]]], out);
+  const start = { ...database(), joined: 1 };
+  for (const address of ["road1", "road0"]) { // (its address, and the one that a part of it had before)
+    fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: address, remove: true }] }));
+    const { db, out } = await run({ ...start, stories: [...start.stories.filter((s) => s.s === "fail"), ...found] }, { CORRECTIONS_FILE: corrections });
+    assert.deepEqual([asked, ["road2", "road3"].map((id) => [story(db, id).s, story(db, id).dup])], [[], [["dup", "road1"], ["dup", "road1"]]], out);
+  }
 });
 
 test("the stories that are on the website already: the sure ones at once, the others with questions, never by the main model", async () => {
@@ -414,6 +418,9 @@ test("what the editor has corrected is not joined; a new report of removed news 
   // what was on the website before stays: only the editor takes it away
   const saved = await run(papers([report("bank1", "mint", 5, "bank", { ck: 1 }), report("bank2", "ndtv", 1, "bank")]), { CORRECTIONS_FILE: corrections });
   assert.deepEqual([judged.length, story(saved.db, "bank2").s, story(saved.db, "bank2").ck], [0, "ok", 1], saved.out);
+  // … and what was joined with the removed story before goes with it
+  const once = await run(papers([report("bank1", "mint", 5, "bank"), { ...report("fair1", "ndtv", 4, "fair"), s: "dup", dup: "bank1" }], [], { joined: undefined }), { CORRECTIONS_FILE: corrections });
+  assert.deepEqual([once.db.joined, story(once.db, "fair1").s, story(once.db, "fair1").dup], [1, "dup", "bank1"], once.out);
 });
 
 test("Gemini's free limit is used up: the question goes only to the model with its own limit", async () => {

@@ -225,7 +225,7 @@ test("the same news from several newspapers is one story: in all their places, w
   });
   const report = (paper, hours, more) => ({ u: `https://${paper}.example/${hours}`, pub: PAPERS[paper], p: noon - hours * 3600e3, h: { hi: `${PAPERS[paper].hi} की हेडलाइन`, en: `Headline of ${PAPERS[paper].en}` }, g: ["business"], m: 5, sc: "country", loc: { c: "in" }, ...more });
   const joined = {
-    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3, { loc: { c: "in", s: "up", d: "mathura" }, h: { hi: "बैंक की पहली खबर", en: "First report of the bank" } }), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" }, w: "एसके करहले · SK Karhale · Agra · Bajaj Auto · The Bank" })],
+    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3, { loc: { c: "in", s: "up", d: "mathura" }, h: { hi: "बैंक की पहली खबर", en: "First report of the bank" }, w: "एसके करहले · SK Karhale · Agra · Bajaj Auto · His Bank" }), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" } })],
     fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: PAPERS.ndtv }, 9: { hi: "3 लोग", en: "3 people", pub: PAPERS.mint }, 4: { hi: "आगरा का बाज़ार", en: "Agra market", pub: PAPERS.ndtv }, 0: { hi: "नहीं दिखे", en: "never shown", pub: PAPERS.ndtv } }, img: { u: "https://ndtv.example/photo.jpg", pub: PAPERS.ndtv } },
     aka: ["former1", "alone"], p0: noon - 60 * 3600e3,
   };
