@@ -99,9 +99,9 @@ test("dates and stray signs need no AI; other ways to say \"not mentioned\"", ()
   const a = story({ 5: "24 Dec 2026", 1: "OpenAI" }, { 5: "शुक्रवार, 25 दिसंबर", 1: "Raj ठाकरे" });
   fixSmall(a);
   assert.deepEqual([a.hi.q[5], a.en.q[5], a.hi.q[1], a.en.q[1]], ["24 दिसंबर 2026", "Friday, 25 December", "OpenAI", "Raj ठाकरे"]);
-  const b = story({ 0: "सरकार ने कहा。", 6: "From 1 January 2027" }, { 0: "By speaking at a camp.ﺔ" }, { hi: { p: [["क्या हुआ", "बैठक हुई है。"]] } });
+  const b = story({ 0: "सरकार ने कहा。", 6: "From 1 January 2027" }, { 0: "By speaking at a camp.ﺔ" }, { hi: { p: [["क्या हुआ", "बैठक हुई है。"]] }, en: { p: [["", "Women rush to **fix their documents**. જેવા"]] } });
   fixSmall(b);
-  assert.deepEqual([b.hi.q[0], b.hi.q[6], b.en.q[0], b.hi.p[0][1]], ["सरकार ने कहा।", "From 1 जनवरी 2027", "By speaking at a camp.", "बैठक हुई है।"]);
+  assert.deepEqual([b.hi.q[0], b.hi.q[6], b.en.q[0], b.hi.p[0][1], b.en.p[0][1]], ["सरकार ने कहा।", "From 1 जनवरी 2027", "By speaking at a camp.", "बैठक हुई है।", "Women rush to **fix their documents**."]);
   assert.deepEqual(wrongTexts(b).map((x) => x.at), [["q", 6]]); // (the rest of that sentence is still English)
   fixSmall(undefined);
   assert.equal(englishDates("23 दिसंबर 2026"), "23 December 2026");

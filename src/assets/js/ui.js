@@ -364,7 +364,7 @@ export const boldWords = (s) => [...String(s ?? "").matchAll(/\*\*(.+?)\*\*/g)].
 
 // The story told in 3 or 4 sentences, one after the other: item.b = [["What happened", "39 village heads …"], …]. The first
 // part says what the sentence is about. Readers don't see it: they read one paragraph.
-const ended = (s, lang) => (/[.!?।…:;"'”’)\]]\**\s*$/.test(s) ? s : `${s}${lang === "hi" ? "।" : "."}`);
+const ended = (s, lang) => (/[.!?।|…:;][\s"'”’)\]*]*$/.test(s) ? s : `${s}${lang === "hi" ? "।" : "."}`);
 export const paragraphHTML = (item, lang) => (item.b?.length ? `<p class="sum">${item.b.map(([, s]) => bold(ended(s, lang))).join(" ")}</p>` : "");
 
 // The answers to the questions, one row each: every question the AI was asked is shown, and one that the story does not

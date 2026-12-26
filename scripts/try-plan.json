@@ -1,3 +1,5 @@
 [
-  { "set": "A", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2, "note": "labels stay as a hidden help, the sentences go on from one another" }
+  { "set": "B", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2, "note": "the same instructions, 12 other stories" },
+  { "set": "A", "from": 0, "to": 2, "cloudflare": true, "attempts": 1 },
+  { "set": "B", "from": 3, "to": 5, "cloudflare": true, "attempts": 1 }
 ]

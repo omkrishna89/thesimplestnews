@@ -21,7 +21,7 @@ const noCode = (v) =>
     .replace(/<\/?(?:[bipu]|br|em|h\d?|span|strong)(?=[\s/>])[^<>]*>|[\u200b\u2060-\u2064]/gi, "")
     .replace(/^(?:[\s,;|]|&(?=\s)|>(?!\s*(?:[\p{N}₹$]|Rs)))+(?=.)/u, ""); // (">5 km", "<U-19>" and "&TV" stay)
 export function fixSmall(a) {
-  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।"), en: (v) => noCode(v).replace(/(?<=[.!?])[^\p{Script=Latin}\p{Script=Common}]+$/u, "") };
+  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।"), en: (v) => noCode(v).replace(/(?<=[.!?])\s*[^\p{Script=Latin}\p{Script=Common}]+$/u, "") };
   for (const lang of ["hi", "en"]) {
     const x = a?.[lang];
     if (x?.h) x.h = tidy[lang](x.h);
