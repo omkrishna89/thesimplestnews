@@ -279,6 +279,7 @@ b, strong { font-weight: 600; }
 .qa dd { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .qa__row--no dd { color: var(--muted); }
 .qa small { color: var(--muted); font-size: .84em; }
+.it__also, .qa small { display: inline-block; } /* ("+12 more newspapers" and a newspaper's name stay on one line) */
 .qa__coming, .qa__wait { margin: 0; color: var(--muted); }
 .sum ~ .qa__wait { margin-top: 12px; }
 .qa__snip { display: block; color: var(--text); margin-top: 6px; }

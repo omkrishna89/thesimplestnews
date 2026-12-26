@@ -259,8 +259,8 @@ test("the same news from several newspapers is one story: in all their places, w
   assert.ok(!list("in/all").some((it) => it.i === "wrong"), "removed under its former address");
   // its page
   const page = read("story/many/index.html");
-  assert.match(page, /News many<\/h1><p class="st__meta">Mint · .*? · \+2 more newspapers<\/p>/);
-  assert.match(page, /खबर many<\/h1><p class="st__meta">मिंट · .*? · \+2 और अखबार<\/p>/);
+  assert.match(page, /News many<\/h1><p class="st__meta">Mint · .*? · <span class="it__also">\+2 more newspapers<\/span><\/p>/);
+  assert.match(page, /खबर many<\/h1><p class="st__meta">मिंट · .*? · <span class="it__also">\+2 और अखबार<\/span><\/p>/);
   assert.match(page, /<dt>How old\?<\/dt><dd>79 years old <small>\(NDTV\)<\/small><\/dd>/);
   assert.match(page, /<dd>79 साल <small>\(एनडीटीवी\)<\/small><\/dd>/);
   assert.match(page, /<dd>3 people<\/dd>/, "from another report of the same newspaper: no name");

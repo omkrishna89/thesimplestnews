@@ -266,7 +266,8 @@ The borders are only good for finding a district's name: never draw them as a ma
   model `gemini-3.1-flash-lite` says which of the similar ones really tell the same news and which are the next step of the matter. That
   model has a free limit of its own, so the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`).
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
-  others lead to it. When Google doesn't answer, only those are joined whose words leave no doubt; the others wait for the next run.
+  others lead to it. The search, the State and District tabs and the Stocks box find it by what any of its reports says. When Google
+  doesn't answer, only those are joined whose words leave no doubt; the others wait for the next run.
   A story with a correction (below) is never joined. In the log: "[join]"; in `db.runLog`: `joined`, `joinReq` (requests),
   `joinWait` (stories that wait for an answer), `joinErr`.
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")

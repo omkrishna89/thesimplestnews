@@ -13,7 +13,7 @@ export const biT = (key) => bi(esc(T.hi[key]), esc(T.en[key]));
 // shareUrl: the full address of the story; proxy: the small-photo service
 export function articleHTML(s, { base, groups, shareUrl, proxy }) {
   const both = (f) => LANGS.map(f).join("");
-  const head = (l) => `<div class="l-${l}" lang="${l}"><h1 class="st__h">${esc(s[l].h)}</h1><p class="st__meta">${esc(s[l].src)} · <time datetime="${new Date(s.t * 1000).toISOString()}">${esc(clock(s.t, l))}</time>${s[l].pn ? ` · ${esc(s[l].pn)}` : ""}${s.also?.length ? ` · ${esc(T[l].alsoN(s.also.length))}` : ""}</p></div>`;
+  const head = (l) => `<div class="l-${l}" lang="${l}"><h1 class="st__h">${esc(s[l].h)}</h1><p class="st__meta">${esc(s[l].src)} · <time datetime="${new Date(s.t * 1000).toISOString()}">${esc(clock(s.t, l))}</time>${s[l].pn ? ` · ${esc(s[l].pn)}` : ""}${s.also?.length ? ` · <span class="it__also">${esc(T[l].alsoN(s.also.length))}</span>` : ""}</p></div>`;
   const chips = s.g
     .filter((g) => groups[g])
     .map((g) => `<a class="chip chip--small" href="${base}/${g}/">${groups[g].icon} ${bi(esc(groups[g].hi), esc(groups[g].en))}</a>`)
