@@ -303,7 +303,7 @@ let corrections = new Map();
 const make = (day) => {
   made.push(day.day);
   const v = (s, l) => ({ i: s.id, t: s.p / 1000, h: s.a[l].h, src: s.pub[l], pn: "", img: s.img, g: s.a.g, m: s.a.imp, sc: s.sc, b: s.a[l].p, q: s.a[l].q });
-  const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, areas: [{ loc: s.loc, sc: s.sc }], others: s.also || [], heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, p: [s.loc.s || "", s.loc.d || "", "", ""], g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
+  const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, areas: [{ loc: s.loc, sc: s.sc }], others: s.also || [], heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, named: [], p: [s.loc.s || "", s.loc.d || "", "", ""], g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
   return dayFiles(items, { keysOf: () => ["in/all"], cap: (x) => x, stocksOf: () => [], notes: corrections });
 };
 const site = (stories, { remove = new Set(), notes = new Map(), room = 1e9 } = {}) => {

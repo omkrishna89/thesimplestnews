@@ -152,22 +152,23 @@ const toks = (s, text) => {
 
 // Before Gemini: a new story with nearly the same title, in the same language and within 36 hours, as
 //  - another one of the same newspaper: it is not written (it is the same report in another of the newspaper's feeds);
-//  - a story that is not news for this site, or that the editor removed: it is not written either.
+//  - a story that is not news for this site, or that the editor removed (or one of its reports): it is not written either.
 // Another newspaper's story is written like all others, and then both become one story (joinReports below).
+const removedIds = ({ remove }) => new Set(db.stories.filter((s) => isRemoved(s, remove)).map((s) => s.id));
 function dropTwins() {
-  const { remove } = loadCorrections();
-  const recent = db.stories.filter((s) => s.s !== "dup" && now - s.p < 36 * 3600e3).sort((a, b) => a.f - b.f || b.pr - a.pr);
+  const gone = removedIds(loadCorrections());
+  const recent = db.stories.filter((s) => (s.s !== "dup" || gone.has(s.dup)) && now - s.p < 36 * 3600e3).sort((a, b) => a.f - b.f || b.pr - a.pr);
   const kept = [];
   let n = 0;
   for (const s of recent) {
     const w = toks(s, s.t);
-    const twin = s.s === "new" && kept.find((k) => (k.s === "skip" || k.pub?.en === s.pub?.en || isRemoved(k, remove)) && k.l === s.l && Math.abs(k.p - s.p) < 36 * 3600e3 && similarity(toks(k, k.t), w) >= 0.6);
+    const twin = s.s === "new" && kept.find((k) => (k.s === "skip" || k.pub?.en === s.pub?.en || gone.has(k.s === "dup" ? k.dup : k.id)) && k.l === s.l && Math.abs(k.p - s.p) < 36 * 3600e3 && similarity(toks(k, k.t), w) >= 0.6);
     if (!twin) {
       kept.push(s);
       continue;
     }
     s.s = "dup";
-    s.dup = twin.id;
+    s.dup = twin.s === "dup" ? twin.dup : twin.id;
     if (twin.s === "new" && !twin.d && s.d && (!twin.st || twin.st === s.st)) Object.assign(twin, { st: s.st, d: s.d, ...(s.th ? { th: s.th } : {}) }); // (its feed knows the district)
     n++;
   }
@@ -505,7 +506,7 @@ async function writeStories(maxRequests, geminiOff = false) {
     }
     if (Date.now() - started > RUN_BUDGET_MS - (cf ? 110e3 : 0)) {
       log("[ai] time is up for this run; the rest waits for the next run");
-      runStats.why = "time";
+      runStats.why ||= "time";
       break;
     }
     const batch = list.slice(i, i + (cf ? CF_WRITE_BATCH : size));
@@ -745,27 +746,31 @@ async function fixLetters() {
 const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 2.5 minutes)
 const JOIN_SAVED_MS = 5 * 60e3; // saved stories: at most this long in one run (the new news waits for the end of the run)
 const JOIN_WAITS = 2; // the judge is busy: so many times a pause and another try
-const JOIN_REFUSED = 12; // refused questions in one run that are asked again in two halves (one story of 40 is found with the 7th)
+const JOIN_FAILED = 12; // refused or unreadable questions in one run that are asked again in two halves (one story of 40 is found with the 7th)
 async function joinReports(geminiOff) {
   const fix = loadCorrections();
-  const leave = new Set(db.stories.filter((s) => isRemoved(s, fix.remove) || noteOf(s, fix.notes)).map((s) => s.id));
+  const gone = removedIds(fix);
+  const leave = new Set(db.stories.filter((s) => noteOf(s, fix.notes)).map((s) => s.id));
   const since = Date.parse(`${daysOf(db.stories, site).first}T00:00:00+05:30`); // (the days before are among the older days)
   if (!db.joined) {
-    const r = rejoin(db, { leave, since });
+    const r = rejoin(db, { leave: new Set([...leave, ...gone]), since });
     db.joined = 1;
     log(`[join] once: ${r.joined} stories that were found to be the same before are a part of their story now, ${r.free} are stories of their own again`);
   }
   const begun = Date.now();
-  let [waits, refused] = [0, 0];
-  const ask = async (asks, isSaved) => {
+  let [asked, answered, failed, waits] = [0, 0, 0, 0];
+  const lone = new Set(); // stories that got no readable answer, although nothing else was in the question
+  const byWords = ({ near }) => near.map((o) => (o.like >= SURE ? "same" : "other"));
+  const question = async (asks, isSaved) => {
     if (MOCK) return null;
     for (;;) {
       if (Date.now() - started > RUN_BUDGET_MS + (isSaved ? -JOIN_SAVED_MS : JOIN_NEW_MS) || (isSaved && Date.now() - begun > JOIN_SAVED_MS)) return null;
-      if (runStats.joinReq) await sleep(Number(process.env.GEMINI_PAUSE_MS || site.gemini.pauseMs));
+      if (asked++) await sleep(Number(process.env.GEMINI_PAUSE_MS || site.gemini.pauseMs));
       const models = [...JUDGES, ...(isSaved || geminiOff || runStats.why === "busy" || triesOf(PRIMARY) >= runTries ? [] : [PRIMARY])];
       try {
         const r = await sameNews(asks, models);
         runStats.joinReq++;
+        answered++;
         countTokens(r.model, r.usage);
         return r.answers;
       } catch (err) {
@@ -774,21 +779,29 @@ async function joinReports(geminiOff) {
           noteLimit();
           return null;
         }
-        // Google refuses to read one of these stories, and would refuse it in every run: the others are asked about
-        // without it, and its words alone decide (when it refuses many of them, the words decide for all the others, too)
-        if (err.refused && (++refused > JOIN_REFUSED || asks.length === 1)) return asks.map((x) => x.near.map((o) => (o.like >= SURE ? "same" : "other")));
-        if (err.refused) {
+        // Because of one of these stories Google refuses the question, or its answer is empty or broken, and so it would be
+        // in every run: the others are asked about without it, and its words alone decide. (When Google refuses many of
+        // them, the words decide for all the others, too; when many answers can't be read, the others wait.)
+        if (err.unreadable) {
+          if (++failed > JOIN_FAILED) return err.refused ? asks.map(byWords) : null;
+          if (asks.length === 1) {
+            if (err.refused) return asks.map(byWords);
+            lone.add(asks[0]);
+            return [null];
+          }
           const half = Math.ceil(asks.length / 2);
-          const first = await ask(asks.slice(0, half), isSaved);
-          const rest = first && (await ask(asks.slice(half), isSaved));
+          const first = await question(asks.slice(0, half), isSaved);
+          const rest = first && (await question(asks.slice(half), isSaved));
           return first && [...first, ...(rest || asks.slice(half).map(() => null))];
         }
-        if (err.late || err.unreadable || waits++ >= JOIN_WAITS) return null;
+        if (err.late || waits++ >= JOIN_WAITS) return null;
         await sleep(BUSY_WAIT_MS);
       }
     }
   };
-  const r = await joinNews(db, { onSite, leave, since, ask });
+  // (none of its answers can be read: then it is not because of the lone story, which waits like all the others)
+  const ask = async (asks, isSaved) => (await question(asks, isSaved))?.map((a, i) => a || (answered && lone.has(asks[i]) ? byWords(asks[i]) : null));
+  const r = await joinNews(db, { onSite, leave, gone, since, ask });
   runStats.joined = r.joined;
   runStats.joinWait = r.waiting;
   log(`[join] ${r.compared} stories compared with the older ones, ${r.asked} of them by ${JUDGES.join(", ") || PRIMARY} (${runStats.joinReq} requests): ${r.joined} tell the same news as another one${r.waiting ? `; ${r.waiting} wait for the next run` : ""}${runStats.joinErr ? ` (${runStats.joinErr})` : ""}`);

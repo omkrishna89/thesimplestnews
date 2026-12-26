@@ -16,7 +16,7 @@ const item = (day, en, { hi = `खबर ${en}`, what = "", m = 5, g = ["politic
   const i = `${(++id % 40).toString(16).padStart(2, "0")}${String(id).padStart(10, "0")}`;
   const s = { id: i, u: `https://news.example/${i}`, pub: { en: "Amar Ujala", hi: "अमर उजाला" }, img: `https://news.example/${i}.jpg`, also };
   const v = (l, h) => ({ i, t: Date.parse(`${day}T00:00:00+05:30`) / 1000 + t * 3600, h, src: s.pub[l], pn: pn[l] || "", img: s.img, g, m, sc, k: 1, b: [[l === "hi" ? "क्या हुआ" : "What happened", `**${what || h}** ${i}.`]], q: Array.from({ length: 15 }, (_, n) => (n === 0 ? what || h : NONE[l])) });
-  return { s, ok: true, langs: ["hi", "en"], loc, areas: [{ loc, sc }], others: also, heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, p: [loc.s || "", loc.d || "", "", ""], sc, g, m, t: v("en").t, stock, hi: v("hi", hi), en: v("en", en) };
+  return { s, ok: true, langs: ["hi", "en"], loc, areas: [{ loc, sc }], others: also, heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, named: [], p: [loc.s || "", loc.d || "", "", ""], sc, g, m, t: v("en").t, stock, hi: v("hi", hi), en: v("en", en) };
 };
 const keysOf = (it) => [...(it.loc.c === "world" ? ["world/all"] : it.sc === "country" ? ["in/all", ...it.g.map((x) => `in/${x}`)] : []), ...(it.loc.s ? [`s-${it.loc.s}/all`, `d/${it.loc.s}/${it.loc.d}`] : [])];
 const cap = (list, key) => (key === "in/all" ? [...list].sort((a, b) => b.m - a.m || b.t - a.t).slice(0, 150) : list);
@@ -112,7 +112,7 @@ test("the same news from several newspapers: under all its addresses, in the pla
   const [agra, gaya] = [{ c: "in", s: "up", d: "agra" }, { c: "in", s: "br", d: "gaya" }];
   const papers = [{ u: "https://ndtv.example/1", pub: { en: "NDTV", hi: "एनडीटीवी" }, p: 1, h: { en: "x" } }, { u: "https://mint.example/2", pub: { en: "Mint", hi: "मिंट" } }];
   const many = item(day, "Bank robbed", { loc: agra, sc: "district" });
-  Object.assign(many, { others: papers, areas: [{ loc: agra, sc: "district" }, { loc: gaya, sc: "district" }], heads: { hi: ["गया में डकैती"], en: ["Robbery in Gaya, says RBI chief"] }, spots: { hi: ["बोधगया"], en: ["Bodh Gaya"] }, p: ["br", "gaya", "", ""] });
+  Object.assign(many, { others: papers, areas: [{ loc: agra, sc: "district" }, { loc: gaya, sc: "district" }], heads: { hi: ["गया में डकैती"], en: ["Robbery in Gaya, says RBI chief", "Titan Company Share Price Falls Today"] }, spots: { hi: ["बोधगया"], en: ["Bodh Gaya"] }, named: ["एसके करहले · SK Karhale"], p: ["br", "gaya", "", ""] });
   Object.assign(many.s, { img: "", fill: { img: { u: "https://ndtv.example/1.jpg", pub: papers[0].pub } }, aka: ["ffff01", "abc"] });
   for (const [l, by] of [["hi", "एनडीटीवी"], ["en", "NDTV"]]) Object.assign(many[l], { img: "https://ndtv.example/1.jpg", by: { 14: by }, ps: ["up/agra"] });
   many.en.q[14] = "79 years old";
@@ -132,8 +132,9 @@ test("the same news from several newspapers: under all its addresses, in the pla
   const row = (await old.dayRows(day, ["d/br/gaya"], "en")).find((x) => x.i === s.i) || (await old.dayRows(day, ["d/up/agra"], "en")).find((x) => x.i === s.i);
   assert.deepEqual([row.n, row.p.slice(0, 2), row.ps], [2, ["br", "gaya"], ["up/agra"]]);
   const found = async (words, place) => (await read(old.search(parseQuery(words), place), "en")).map((x) => x.i);
-  for (const [words, place] of [["bank", "up/agra"], ["bank", "br/gaya"], ["bank", "br"], ["robbery"], ["RBI"], ["डकैती"], ["bodh"], ["बोधगया"]]) assert.deepEqual(await found(words, place), [s.i], `${words} ${place}`);
+  for (const [words, place] of [["bank", "up/agra"], ["bank", "br/gaya"], ["bank", "br"], ["robbery"], ["RBI"], ["डकैती"], ["bodh"], ["बोधगया"], ["SK Karhale"], ["करहले"]]) assert.deepEqual(await found(words, place), [s.i], `${words} ${place}`);
   assert.deepEqual(await found("bank", "rj"), []);
+  assert.deepEqual([await found("titan"), await found("TCS")], [[s.i], []], "Title Case headlines are not read as short forms");
 });
 
 test("a browser's own copy from before an update: a list without the newest columns is still read", async () => {

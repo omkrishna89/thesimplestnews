@@ -4,11 +4,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { WHEN, WHERE, isNotSaid, siteAnswers } from "./lib/answers.mjs";
+import { NOT_SAID, WHEN, WHERE, isNotSaid, siteAnswers } from "./lib/answers.mjs";
 import { loadDB } from "./lib/db.mjs";
 import { makePages } from "./lib/pages.mjs";
 import { ALIASES, STATES, districtName, districtsForBrowser, placesForBrowser } from "./lib/places.mjs";
 import { ROOT, config, log } from "./lib/util.mjs";
+import { foldText } from "../src/assets/js/search.js";
 import { boldWords, esc, istDay, stockFile, unbold } from "../src/assets/js/ui.js";
 import { HELP_PAGES } from "./lib/help-pages.mjs";
 import { isRemoved, loadCorrections, noteOf } from "./lib/corrections.mjs";
@@ -139,13 +140,19 @@ const itemOf = (s) => {
     ...(more.length ? { ps: [...new Set(more)] } : {}), // the other states and districts that the reports name
     ...(others.length ? { n: others.length } : {}), // how many other newspapers have it
   };
+  const answers = (l) => {
+    const q = siteAnswers(s, l, { states: STATES, names: hindiNames, countries: COUNTRIES_HI });
+    // ("Where?": its own text names no place, so the website knows only the country. Another newspaper names the place)
+    if (s.fill?.q?.[WHERE] && isNotSaid(s.a[l].q[WHERE]) && !q[WHERE].includes(",")) q[WHERE] = NOT_SAID[l];
+    return filledAnswers(s, l, q);
+  };
   const lang = (l) => ({
     ...common,
     h: ok ? s.a[l].h : s.t,
     // b: the story in 3-4 sentences (see paragraphHTML in ui.js); q: the answers ("Where?" is the complete location: place (tehsil, district),
     // state, country); by: the newspapers of the answers that this story's own one doesn't give. They are only on the story's
     // own page (see `light` below).
-    ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), ...filledAnswers(s, l, siteAnswers(s, l, { states: STATES, names: hindiNames, countries: COUNTRIES_HI })) } : s.x ? { x: s.x } : {}),
+    ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), ...answers(l) } : s.x ? { x: s.x } : {}),
     src: s.pub?.[l] || s.pub?.en || "",
     pn: placeName(s, l),
   });
@@ -153,12 +160,13 @@ const itemOf = (s) => {
   // the Hindi of a "bad" one (scripts/lib/spelling.mjs): it is in the English lists, and its own page has the English text twice
   const langs = !ok ? [s.l] : s.bad ? ["en"] : ["hi", "en"];
   const en = lang("en");
-  // For the search and the Stocks box: the headlines of all the other reports (a newspaper can have several), and for the
-  // search their places
+  // For the search and the Stocks box: the headlines of all the other reports (a newspaper can have several), the names in
+  // their texts, and for the search their places
   const reports = (ok && s.also) || [];
   const heads = { hi: reports.flatMap((r) => r.h?.hi || []), en: reports.flatMap((r) => r.h?.en || []) };
   const spots = Object.fromEntries(["hi", "en"].map((l) => [l, [...new Set(reports.map((r) => placeName(r, l)).filter(Boolean))]]));
-  return { s, ok, langs, loc: own, areas, others, heads, spots, g, m: common.m, p: common.p, t: common.t, day: istDay(s.p), hi: s.bad ? en : lang("hi"), en };
+  const named = reports.map((r) => r.w).filter(Boolean);
+  return { s, ok, langs, loc: own, areas, others, heads, spots, named, g, m: common.m, p: common.p, t: common.t, day: istDay(s.p), hi: s.bad ? en : lang("hi"), en };
 };
 const items = masters.map(itemOf).filter((it) => it.g.length); // not in any of the site's groups (yet): left out
 items.sort((a, b) => b.t - a.t);
@@ -234,7 +242,7 @@ const textsOf = new Map(); // a story's id -> the texts of its other reports
 for (const s of db.stories) if (s.s === "dup" && s.dup && s.a?.en?.h && !s.bad) (textsOf.get(s.dup) || textsOf.set(s.dup, []).get(s.dup)).push(s.a);
 const stocksIn = (it, lang) => {
   const reports = (textsOf.get(it.s.id) || []).map((a) => wordsOf({ h: a[lang].h, b: a[lang].p, q: a[lang].q }));
-  const text = [wordsOf(it[lang]), ...it.heads[lang], ...reports].join(" \n ");
+  const text = [wordsOf(it[lang]), ...it.heads[lang], ...it.named, ...reports].join(" \n ");
   return anyStock?.(text) ? stockTests.filter(([, test]) => test?.(text)).map(([sym]) => sym) : [];
 };
 index.stocks = {};
@@ -253,8 +261,8 @@ for (const lang of ["hi", "en"]) {
 
 // Search: every story of a day in a small form (data/<lang>/search/<day>.json). "s" = the extra words to search in:
 // the other language's headline, both "what happened" and "who" answers, this language's "whose" and "which", the
-// names the AI made bold in the paragraph of both languages, the names in the other English answers, and the headlines and
-// places of the other newspapers with the same news (or the feed's own short text). "k" = written: its paragraph and
+// names the AI made bold in the paragraph of both languages, the names in the other English answers, and of the other
+// newspapers with the same news the headlines, the places and the names (or the feed's own short text). "k" = written: its paragraph and
 // answers are on its own page.
 // The search takes neighbouring capital words for a name's short form ("BJP" = Bharatiya Janata Party). So the parts are
 // set apart by "·", and most of them are in small letters: "Delhi, Mumbai" must not be found as "DM".
@@ -262,6 +270,13 @@ const names = (it) => [...new Set(["hi", "en"].flatMap((l) => (it[l].b || []).fl
 const small = (w) => w?.replace(/\p{Lu}(?=[\p{Ll}\p{M}])/gu, (c) => c.toLowerCase());
 const PLAIN = new Set("a an the to by in on at of for from with and or as if it its he she they this that these those there their his her after before because since when while during under over about more most all no not only both each every new two three four five one some many people".split(" "));
 const otherNames = (q) => [...new Set((q || []).filter((a, i) => ![0, 1, WHERE, WHEN].includes(i) && !isNotSaid(a)).flatMap((a) => a.match(/\p{Lu}[\p{L}\p{N}&'’-]*/gu) || []))].map(small).filter((w) => w.length > 1 && !PLAIN.has(w));
+// (of the names in the other newspapers' texts only the words that are not there yet)
+const newWords = (it, text) => {
+  if (!it.named.length) return "";
+  const seen = new Set([...PLAIN, ...foldText([it.hi.h, it.en.h, text].join(" ")).split(" ")]);
+  const isNew = (w) => foldText(w).trim().split(" ").some((x) => x.length > 1 && !seen.has(x) && seen.add(x));
+  return it.named.join(" ").split(/\s+/).filter(isNew).map(small).join(" ");
+};
 index.days.search = [...new Set(items.map((it) => it.day))].sort().reverse();
 for (const day of index.days.search) {
   const ofDay = items.filter((it) => it.day === day);
@@ -274,7 +289,8 @@ for (const day of index.days.search) {
         // kept small for phones: a written story's link is its own page, so no original link (u) here
         const o = it[other].q || [];
         const own = [it[other].h, q?.[0], o[0], ...names(it), ...[q?.[1], o[1], q?.[3], q?.[7]].filter((a) => !isNotSaid(a)).map(small), otherNames(it.en.q).join(" ")];
-        const s = (it.ok ? [own.filter((a) => !isNotSaid(a)).join(" · ").slice(0, 700), ...it.heads.hi, ...it.heads.en, ...it.spots.hi, ...it.spots.en.map(small)].join(" · ") : (x || "").slice(0, 80)).replace(/\s+/g, " ");
+        const text = it.ok ? [own.filter((a) => !isNotSaid(a)).join(" · ").slice(0, 700), ...it.heads.hi, ...it.heads.en, ...it.spots.hi, ...it.spots.en.map(small)].join(" · ") : (x || "").slice(0, 80);
+        const s = [text, newWords(it, text)].filter(Boolean).join(" · ").replace(/\s+/g, " ");
         return { ...v, ...(it.ok ? {} : { u }), s };
       });
     writeJSON(`data/${lang}/search/${day}.json`, out);

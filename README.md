@@ -199,7 +199,8 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
 1. Open the story's own page on the site and copy its address, e.g. `https://thesimplestnews.com/story/96665c1da439/`.
 2. On GitHub open `config/corrections.json` → pencil icon.
 3. Between the `[` and `]` after `"list":`, add one line per story (put a comma between two lines):
-   - **Remove it** from the whole site:
+   - **Remove it** from the whole site, with the reports of all the newspapers that it combines (new reports of the same
+     news stay away, too, when the robot recognises them):
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "remove": true, "date": "17 Nov 2026" }`
    - **Or add a correction note** at the top of the story, in both languages:
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "note_en": "The district is Barabanki, not Lucknow.", "note_hi": "ज़िला बाराबंकी है, लखनऊ नहीं।", "date": "17 Nov 2026" }`
@@ -267,8 +268,10 @@ The borders are only good for finding a district's name: never draw them as a ma
   model has a free limit of its own, so the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`).
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
   others lead to it. The search, the State and District tabs and the Stocks box find it by what any of its reports says. When Google
-  doesn't answer, only those are joined whose words leave no doubt; the others wait for the next run.
-  A story with a correction (below) is never joined. In the log: "[join]"; in `db.runLog`: `joined`, `joinReq` (requests),
+  doesn't answer, only those are joined whose words leave no doubt; the others wait for the next run. (One odd story that Google
+  refuses to read, or never gives a readable answer about, is found by asking with half of the stories; its words alone decide.)
+  A story with a correction note (below) is never joined. A new report of news that the editor has removed is hidden, too.
+  In the log: "[join]"; in `db.runLog`: `joined`, `joinReq` (requests),
   `joinWait` (stories that wait for an answer), `joinErr`.
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again

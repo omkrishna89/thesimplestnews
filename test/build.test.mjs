@@ -225,15 +225,22 @@ test("the same news from several newspapers is one story: in all their places, w
   });
   const report = (paper, hours, more) => ({ u: `https://${paper}.example/${hours}`, pub: PAPERS[paper], p: noon - hours * 3600e3, h: { hi: `${PAPERS[paper].hi} की हेडलाइन`, en: `Headline of ${PAPERS[paper].en}` }, g: ["business"], m: 5, sc: "country", loc: { c: "in" }, ...more });
   const joined = {
-    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3, { loc: { c: "in", s: "up", d: "mathura" }, h: { hi: "बैंक की पहली खबर", en: "First report of the bank" } }), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" } })],
-    fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: PAPERS.ndtv }, 9: { hi: "3 लोग", en: "3 people", pub: PAPERS.mint }, 0: { hi: "नहीं दिखे", en: "never shown", pub: PAPERS.ndtv } }, img: { u: "https://ndtv.example/photo.jpg", pub: PAPERS.ndtv } },
+    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3, { loc: { c: "in", s: "up", d: "mathura" }, h: { hi: "बैंक की पहली खबर", en: "First report of the bank" } }), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" }, w: "एसके करहले · SK Karhale · Agra · Bajaj Auto · The Bank" })],
+    fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: PAPERS.ndtv }, 9: { hi: "3 लोग", en: "3 people", pub: PAPERS.mint }, 4: { hi: "आगरा का बाज़ार", en: "Agra market", pub: PAPERS.ndtv }, 0: { hi: "नहीं दिखे", en: "never shown", pub: PAPERS.ndtv } }, img: { u: "https://ndtv.example/photo.jpg", pub: PAPERS.ndtv } },
     aka: ["former1", "alone"], p0: noon - 60 * 3600e3,
   };
   const stories = [story("many", joined), story("alone"), story("wrong", { aka: ["former2"] }), story("noted", { aka: ["former3"], p0: noon - 3600e3, loc: { c: "in", s: "up" }, sc: "state", also: [report("ndtv", 5, { sc: "district", loc: { c: "in", s: "br", d: "gaya" } })] })];
   stories[3].a.en.h = "Fewer <b>jobs";
+  stories[3].fill = { q: { 4: { hi: "गया का बाज़ार", en: "Gaya market", pub: PAPERS.ndtv } } };
   // (the whole text of another newspaper's report names a company; an unreadable one says nothing)
   const told = (id, dup, word, more) => ({ ...story(id), s: "dup", dup, a: { ...story(id).a, en: { h: "x", p: [["", `The bank asks **${word}** for help.`]], q: answers("en") } }, ...more });
   stories.push(told("part1", "many", "HDFC Bank"), told("part2", "many", "Infosys", { bad: 1 }));
+  // (one from before 26 December 2026 has only answers; a company that only its Hindi text names is only in the Hindi list)
+  const [part3, base3] = [told("part3", "many", ""), story("part3").a];
+  part3.a = { ...base3, en: { h: "x", q: answers("en", { 3: "Tata Steel" }) }, hi: { h: "य", q: answers("hi", { 4: "सुजलॉन" }) } };
+  stories.push(part3);
+  // (a long story: what the others say is not cut off with its own words)
+  stories[0].a.en.q[0] = "a long answer ".repeat(80);
   fs.mkdirSync(path.join(tmp, "data"));
   fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify({ v: 1, seen: {}, feeds: {}, names: {}, metals: null, trends: null, stories })));
   // the editor's corrections name the addresses the stories had before
@@ -264,6 +271,10 @@ test("the same news from several newspapers is one story: in all their places, w
   assert.match(page, /<dt>How old\?<\/dt><dd>79 years old <small>\(NDTV\)<\/small><\/dd>/);
   assert.match(page, /<dd>79 साल <small>\(एनडीटीवी\)<\/small><\/dd>/);
   assert.match(page, /<dd>3 people<\/dd>/, "from another report of the same newspaper: no name");
+  assert.match(page, /<dt>Where\?<\/dt><dd>Agra market <small>\(NDTV\)<\/small><\/dd>/, "its own text names no place: more than the country, which the website knows");
+  assert.match(page, /<dd>आगरा का बाज़ार <small>\(एनडीटीवी\)<\/small><\/dd>/);
+  assert.match(read("story/noted/index.html"), /<dt>Where\?<\/dt><dd>Uttar Pradesh, India<\/dd>/, "the website knows the state");
+  assert.match(read("story/alone/index.html"), /<dt>Where\?<\/dt><dd>India<\/dd>/);
   assert.doesNotMatch(page, /never shown|नहीं दिखे/, "its own answers stay");
   assert.deepEqual([...page.matchAll(/<li><a href="([^"]+)"/g)].map((m) => m[1]), ["https://mint.example/many", "https://ndtv.example/2", "https://tv9.example/60"], "one link for each newspaper");
   assert.match(page, /<figcaption>.*NDTV.*<\/figcaption>/);
@@ -284,10 +295,11 @@ test("the same news from several newspapers is one story: in all their places, w
   // the search knows the headlines and places of all the other reports, also of a newspaper's second one
   const found = list("search").find((it) => it.i === "many");
   assert.match(found.s, /आगरा में बैंक लूट · बैंक की पहली खबर · .*Agra bank robbery.* · First report of the bank · /);
-  assert.match(found.s, / · बिहार · agra · mathura · bihar$/, "(in small letters: \"Agra Bihar\" is no name with the short form AB)");
+  assert.match(found.s, / · बिहार · agra · mathura · bihar · एसके करहले SK karhale bajaj auto$/, "(in small letters: \"Agra Bihar\" is no name with the short form AB); the names in the others' texts, each word once");
   assert.deepEqual([found.n, found.by, found.ps], [2, undefined, ["up/mathura", "br/"]]);
   // … and the Stocks box what is in their headlines and texts
-  const stock = (f) => (fs.existsSync(path.join(out, `data/en/stock/${f}.json`)) ? JSON.parse(read(`data/en/stock/${f}.json`)).map((it) => it.i) : []);
-  assert.deepEqual(["wipro", "hdfcbank", "infy"].map(stock), [["many"], ["many"], []]);
+  const stock = (f, l = "en") => (fs.existsSync(path.join(out, `data/${l}/stock/${f}.json`)) ? JSON.parse(read(`data/${l}/stock/${f}.json`)).map((it) => it.i) : []);
+  assert.deepEqual(["wipro", "hdfcbank", "infy", "tatasteel", "suzlon", "bajaj-auto"].map((f) => stock(f)), [["many"], ["many"], [], ["many"], [], ["many"]]);
+  assert.deepEqual(["tatasteel", "suzlon"].map((f) => stock(f, "hi")), [[], ["many"]]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

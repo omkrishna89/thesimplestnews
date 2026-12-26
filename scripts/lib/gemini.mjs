@@ -717,7 +717,8 @@ async function ask(makeBody, key, models = MODELS) {
           break;
         }
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
-        if (err.late || err.refused || (err.unreadable && attempt === 2)) throw err; // another model or another try would not help
+        // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
+        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "answers"))) throw err;
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
@@ -812,7 +813,9 @@ export function sameBody(asks, variant = 0) {
 // each older story, or null where Gemini gave no answer. models: asked in this order
 export async function sameNews(asks, models = JUDGES) {
   const r = await ask((v) => sameBody(asks, v), "answers", models);
-  return { model: r.model, usage: r.usage, answers: readAsks(r.list, asks) };
+  const answers = readAsks(r.list, asks);
+  if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the stories`), { unreadable: true });
+  return { model: r.model, usage: r.usage, answers };
 }
 
 const tidy = (s, max) => {
