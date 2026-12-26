@@ -362,8 +362,10 @@ export const bold = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace
 export const unbold = (s) => String(s ?? "").replace(/\*\*/g, "");
 export const boldWords = (s) => [...String(s ?? "").matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]);
 
-// The story told in 3 or 4 points, each with its own label: item.b = [["What happened", "39 village heads …"], …]
-export const pointsHTML = (item) => (item.b?.length ? `<ul class="pts">${item.b.map(([t, d]) => `<li><b class="pts__t">${esc(t)}:</b> ${bold(d)}</li>`).join("")}</ul>` : "");
+// The story told in 3 or 4 sentences, one after the other: item.b = [["What happened", "39 village heads …"], …]. The first
+// part says what the sentence is about. Readers don't see it: they read one paragraph.
+const ended = (s, lang) => (/[.!?।…:;"'”’)\]]\**\s*$/.test(s) ? s : `${s}${lang === "hi" ? "।" : "."}`);
+export const paragraphHTML = (item, lang) => (item.b?.length ? `<p class="sum">${item.b.map(([, s]) => bold(ended(s, lang))).join(" ")}</p>` : "");
 
 // The answers to the questions, one row each: every question the AI was asked is shown, and one that the story does not
 // answer says "Not mentioned". (A story from before the last 6 questions were asked shows its 9.)
@@ -375,9 +377,9 @@ export function qaHTML(item, lang) {
   return rows && `<dl class="qa">${rows}</dl>`;
 }
 
-// A story in short: the points, then the answers; or its first words while the AI has not written it yet
+// A story in short: the paragraph, then the answers; or its first words while the AI has not written it yet
 export function storyHTML(item, lang) {
-  if (item.q) return pointsHTML(item) + qaHTML(item, lang);
+  if (item.q) return paragraphHTML(item, lang) + qaHTML(item, lang);
   const snip = item.x ? `<span class="qa__snip">${esc(item.x)}</span>` : "";
   return young(item) ? `<p class="qa__coming">${esc(T[lang].coming)}${snip}</p>` : snip ? `<p class="qa__coming">${snip}</p>` : "";
 }
@@ -388,7 +390,7 @@ export const fixHTML = (fix, lang) => (fix ? `<p class="st__fix l-${lang}" lang=
 // One story in a list. `href` = our story page (or the original website when Gemini hasn't written it yet).
 export function itemHTML(item, lang, ctx) {
   const L = T[lang];
-  const done = !!(item.q || item.k); // k: written by the AI (its points and answers are on its own page, not in the lists)
+  const done = !!(item.q || item.k); // k: written by the AI (its text and answers are on its own page, not in the lists)
   const href = done ? `${ctx.base}/story/${item.i}/` : item.u;
   const ext = done ? "" : ` target="_blank" rel="noopener nofollow"`;
   const img = item.img ? `<img class="it__img" src="${esc(thumb(item.img, 144, 144, ctx.proxy))}" data-full="${esc(item.img)}" alt="" loading="lazy" decoding="async" width="72" height="72">` : `<span class="it__img it__img--icon" aria-hidden="true">${ctx.icon(item.g?.[0])}</span>`;

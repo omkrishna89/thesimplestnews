@@ -1,7 +1,7 @@
 // Google Gemini (free tier):
 //  - sorts new headlines into the site's groups (cheap: many headlines in one request), and
-//  - writes, for a batch of stories, in Hindi AND English: the story in 3-4 short points (each with its own label),
-//    the shortest simple headline and short answers to 15 questions, plus groups, place and importance.
+//  - writes, for a batch of stories, in Hindi AND English: the story in one short paragraph (3-4 sentences), the
+//    shortest simple headline and short answers to 15 questions, plus groups, place and importance.
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
@@ -30,18 +30,15 @@ export const dailyLimitOf = (model) => dailyLimits.get(model);
 export const hasKey = () => !!KEY;
 
 // The order Gemini writes in: first the group (a story for none of the site's groups is not written at all), then in
-// each language the hard words, the points (telling the story), and from them the headline and the answers
+// each language the hard words, the paragraph (telling the story), and from it the headline and the answers
 const ASKED = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
-const TEXT_ORDER = ["easy", "points", "h", ...ASKED];
+const TEXT_ORDER = ["easy", "paragraph", "h", ...ASKED];
 const STORY_ORDER = ["n", "groups", "day_said", "hi", "en", "importance", "scope", "country", "state", "district", "tehsil", "place", "spot", "place_hi", "tehsil_hi", "district_hi", "state_hi", "country_hi", "spot_hi", "same_as", "left"];
 const answerSchema = {
   type: "OBJECT",
   properties: {
     easy: { type: "ARRAY", maxItems: 6, items: { type: "STRING" } }, // the text's hard words -> everyday words, right before they are needed
-    points: {
-      type: "ARRAY",
-      items: { type: "OBJECT", properties: { text: { type: "STRING" }, label: { type: "STRING" } }, required: ["text", "label"], propertyOrdering: ["text", "label"] }, // the sentence first, then a label that fits it
-    },
+    paragraph: { type: "ARRAY", items: { type: "STRING" } }, // sentence by sentence
     h: { type: "STRING" },
     ...Object.fromEntries(ASKED.map((q) => [q, { type: "STRING" }])),
   },
@@ -108,16 +105,17 @@ const QUESTION_RULES = {
 
 const SYSTEM = `You are the editor of "The Simplest News", an Indian news website for people who read on their phones. You explain every story in Hindi and in English in the simplest and shortest words, the way you would tell it to a friend who has heard nothing about it.
 
-1. "groups": 1 to 3 groups from the list, best first. ${POLITICS}. A story that fits none of the groups (for example ${NOT_OURS}) gets ["${OTHER}"], and nothing more is written about it: [] for "easy" and "points", "" for every other text, 0 for numbers (but it keeps its entry). (Only when the story has a line "Always write" do you write it all the same.) Every story that has a group is written completely, also when its text is short.
+1. "groups": 1 to 3 groups from the list, best first. ${POLITICS}. A story that fits none of the groups (for example ${NOT_OURS}) gets ["${OTHER}"], and nothing more is written about it: [] for "easy" and "paragraph", "" for every other text, 0 for numbers (but it keeps its entry). (Only when the story has a line "Always write" do you write it all the same.) Every story that has a group is written completely, also when its text is short.
 
 "day_said" = the exact words of the text that tell on which day or date the event happens, copied from it ("on Tuesday", "गुरुवार को", "in 2017"), or "" when the text does not tell it. Website stamps ("Published", "Updated", "अपडेटेड") do not count.
 
 Then write in Hindi ("hi") and in English ("en"), each in this order:
 
 "easy" = first look for the 3 to 6 hardest words, phrases and short forms of the text: the ones a 10-year-old would ask about (newspaper, office, court, money and technical language), never words that everybody knows ("snowfall", "शादी"). For each write "hard word = the everyday words you will use instead", with the everyday words in the language you are writing in: "liquidity deficit = shortage of cash", "mulling = thinking about", "अर्थदंड = fine", "DDC = a senior district officer" (Hindi: "liquidity deficit = पैसे की कमी", "अर्थदंड = जुर्माना"). In everything that follows only the right side may appear, never the left side.
-2. "points": the whole story in 4 points (3 when there is no more to tell, 2 when the text is just a sentence or two). Together they tell what happened, how it came to this, why it matters to people, and what is still open or comes next. No point says again what another one says.
-   "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it.
-   "label" = the question in the reader's head that this sentence answers, in 2 to 6 words made for this story and always with a question word: "Why banks are short of cash", "What a pump costs", "What China says", "How they fooled her", "Who has to pay" (Hindi: "बैंकों में पैसा क्यों घटा", "पंप कितने का है", "चीन ने क्या कहा", "कैसे ठगा"). Write the sentence first, read it again, and name what it really tells. Only the first label is the same in every story: "What happened" (Hindi: "क्या हुआ"). A label is wrong when its sentence does not answer it, or when it could stand in any story ("Key points", "Details", "Current situation", "The reaction", "मुख्य बातें", "महत्व").
+2. "paragraph": the whole story in ONE short paragraph, the way you would tell it aloud to a friend. Write it as the list of its 4 sentences, in order (3 when there is no more to tell, 2 when the text is just a sentence or two). The website prints them one right after the other, as one running text.
+   The first sentence says what happened. Each of the next ones answers the question that your friend has in mind after the one before: how it came to this, why it matters to people, what is still open or comes next. No sentence says again what another one says.
+   It must read like one text, not like a list of points. So let a sentence lean on the one before: say "he", "she", "they", "the company" or "this" for what you have just named, and join your thoughts with small words where they fit: "but", "so", "because", "now" (Hindi: "उन्होंने", "इससे", "लेकिन", "इसलिए", "क्योंकि", "अब"). Never use newspaper joints ("meanwhile", "additionally", "notably", "वहीं", "इसके अलावा", "गौरतलब है कि").
+   A sentence has 10 to 25 words, with the real names, numbers and places. Put ** around the most important names and numbers, 3 to 5 in the whole paragraph.
 3. "h": the shortest possible headline: English at most 8 words, Hindi at most 10 words. It says what happened. No clickbait, no "BREAKING", no question.
 4. Short answers to these 15 questions (in Hindi inside "hi", in English inside "en"), each in as few words as possible (at most 12), with the exact names and numbers:
 ${ASKED.map((q) => `   ${q} = ${QUESTION_RULES[q]}`).join("\n")}
@@ -137,7 +135,7 @@ About the story:
 11. "same_as": if a story is about the same event as an earlier story number in this batch, give that number, else 0.
 12. "left": how many stories are still to be written after this one. With 12 stories the first entry has 11, the next one 10, and the last one 0. You are not finished before an entry has 0.
 
-Last check, before you answer: read every sentence once more. Would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does a word from the left side of "easy" still stand in your text? Replace it. Does each label ask exactly what its own sentence answers? Is every Hindi answer in Hindi letters, names of people, parties and offices too? Is every name, number and day in the story's text?
+Last check, before you answer: read every sentence once more. Would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does a word from the left side of "easy" still stand in your text? Replace it. Does the paragraph sound like one person telling one story, from its first word to its last? Is every Hindi answer in Hindi letters, names of people, parties and offices too? Is every name, number and day in the story's text?
 
 Reply with JSON {"stories":[...]} with exactly one entry for every story, using its number "n"; the last entry has "left": 0.`;
 
@@ -177,11 +175,11 @@ const EXAMPLE_ANSWERS = [
     day_said: "on Wednesday",
     hi: {
       easy: ["accorded approval = मंज़ूरी दी", "cultivator = किसान", "beneficiary = जिसे पंप मिलेगा", "remit = देना", "borne by the exchequer = सरकार देगी"],
-      points: [
-        { text: "**सोनापुर** सरकार **40,000 किसानों** को खेत सींचने के लिए सोलर पंप देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
-        { text: "एक पंप करीब 2 लाख रुपये का है: किसान सिर्फ **20,000 रुपये** देगा, बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
-        { text: "पहले 5 एकड़ से कम ज़मीन वाले किसानों को मिलेगा, और वे **31 मार्च** तक फॉर्म भर सकते हैं।", label: "पंप पहले किसे मिलेगा" },
-        { text: "विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
+      paragraph: [
+        "**सोनापुर** सरकार **40,000 किसानों** को खेत सींचने के लिए सोलर पंप देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।",
+        "एक पंप करीब 2 लाख रुपये का है, लेकिन किसान को सिर्फ **20,000 रुपये** देने होंगे, क्योंकि बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।",
+        "पहले उन किसानों की बारी आएगी जिनके पास 5 एकड़ से कम ज़मीन है, और फॉर्म **31 मार्च** तक भरे जा सकते हैं।",
+        "पर विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।",
       ],
       h: "40,000 किसानों को मिलेंगे सस्ते सोलर पंप",
       what: "किसानों को कम दाम में सोलर पंप मिलेंगे",
@@ -202,11 +200,11 @@ const EXAMPLE_ANSWERS = [
     },
     en: {
       easy: ["accorded approval = said yes", "cultivator = farmer", "beneficiary = the farmer who gets a pump", "remit = pay", "borne by the exchequer = paid by the government"],
-      points: [
-        { text: "The **Sonapur** government will give **40,000 farmers** a solar pump to water their fields, so that they no longer need diesel.", label: "What happened" },
-        { text: "A pump costs about ₹2 lakh: the farmer pays only **₹20,000** and the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
-        { text: "Farmers with less than 5 acres of land come first, and they can apply until **31 March**.", label: "Who gets a pump first" },
-        { text: "Opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
+      paragraph: [
+        "The **Sonapur** government will give **40,000 farmers** a solar pump to water their fields, so that they no longer need diesel.",
+        "A pump costs about ₹2 lakh, but the farmer pays only **₹20,000**, because the rest comes as a subsidy (help from the government).",
+        "Farmers with less than 5 acres of land come first, and the last day to apply is **31 March**.",
+        "But opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.",
       ],
       h: "40,000 farmers to get cheap solar pumps",
       what: "Farmers will get solar pumps at a low price",
@@ -247,11 +245,11 @@ const EXAMPLE_ANSWERS = [
     day_said: "",
     hi: {
       easy: ["सेवानिवृत्त = रिटायर्ड", "निगरानी में रखा = कॉल से हटने नहीं दिया", "धनराशि = पैसे", "फ्रीज कराई = बैंक में रुकवाई", "अभियुक्त = पकड़े गए लोग", "अविलंब = तुरंत"],
-      points: [
-        { text: "चंदनपुर में ठगों ने 68 साल की रिटायर्ड टीचर **सुशीला वर्मा** से **18.4 लाख रुपये** ठग लिए।", label: "क्या हुआ" },
-        { text: "ठगों ने खुद को **CBI** (देश की बड़ी जांच एजेंसी) का अफसर बताया और तीन दिन तक उन्हें वीडियो कॉल से हटने नहीं दिया।", label: "टीचर को कैसे डराया" },
-        { text: "पुलिस ने **दो लोगों** को पकड़ा है और 6.1 लाख रुपये बैंक में ही रुकवा दिए हैं।", label: "कितना पैसा बचा" },
-        { text: "पुलिस कहती है कि कोई अफसर वीडियो कॉल पर गिरफ्तार नहीं करता, ठगी हो तो तुरंत **1930** पर फोन करें।", label: "ऐसी कॉल आए तो क्या करें" },
+      paragraph: [
+        "चंदनपुर में ठगों ने 68 साल की रिटायर्ड टीचर **सुशीला वर्मा** से **18.4 लाख रुपये** ठग लिए।",
+        "उन्होंने खुद को **CBI** (देश की बड़ी जांच एजेंसी) का अफसर बताया और टीचर को तीन दिन तक वीडियो कॉल से हटने नहीं दिया, जब तक पैसे नहीं आ गए।",
+        "अब पुलिस ने दो लोगों को पकड़ लिया है और **6.1 लाख रुपये** बैंक में ही रुकवा दिए हैं।",
+        "पुलिस कहती है कि कोई भी अफसर वीडियो कॉल पर गिरफ्तार नहीं करता, और ठगी हो जाए तो तुरंत **1930** पर फोन करना चाहिए।",
       ],
       h: "नकली CBI अफसरों ने टीचर से 18.4 लाख ठगे",
       what: "रिटायर्ड टीचर से 18.4 लाख रुपये की ठगी",
@@ -272,11 +270,11 @@ const EXAMPLE_ANSWERS = [
     },
     en: {
       easy: ["सेवानिवृत्त = retired", "निगरानी में रखा = did not let her leave the call", "धनराशि = money", "फ्रीज कराई = stopped in the bank", "अभियुक्त = the people caught", "अविलंब = at once"],
-      points: [
-        { text: "Cheats took **₹18.4 lakh** from **Sushila Verma**, a 68-year-old retired teacher in Chandanpur.", label: "What happened" },
-        { text: "They said they were from the **CBI** (India's top crime agency) and did not let her leave a video call for three days.", label: "How they scared her" },
-        { text: "The police have caught **two people** and stopped ₹6.1 lakh in the bank before it was gone.", label: "How much was saved" },
-        { text: "No officer arrests anyone on a video call, the police say: if you are cheated, call **1930** at once.", label: "What to do if they call" },
+      paragraph: [
+        "Cheats took **₹18.4 lakh** from **Sushila Verma**, a 68-year-old retired teacher in Chandanpur.",
+        "They said they were from the **CBI** (India's top crime agency) and kept her on a video call for three days, until she sent the money.",
+        "Now the police have caught two people and stopped **₹6.1 lakh** in the bank before it was gone.",
+        "They say no officer ever arrests anyone on a video call, and anyone who is cheated should call **1930** at once.",
       ],
       h: "Fake CBI officers cheat teacher of ₹18.4 lakh",
       what: "A retired teacher was cheated of ₹18.4 lakh",
@@ -317,11 +315,11 @@ const EXAMPLE_ANSWERS = [
     day_said: "on Monday",
     hi: {
       easy: ["mulls = सोच रही है", "disclosure norms = क्या बताना ज़रूरी है, इसके नियम", "FPIs = विदेशी निवेशक", "beneficial owner = जिसका असल में पैसा है", "offloaded equities = शेयर बेचे", "round-tripping = अपना ही पैसा विदेशी नाम से लगाना"],
-      points: [
-        { text: "**SEBI** (शेयर बाज़ार की निगरानी करने वाली संस्था) सोच रही है कि बड़े **विदेशी निवेशकों** से कम सवाल पूछे जाएं।", label: "क्या हुआ" },
-        { text: "अभी 40,000 करोड़ रुपये से ज़्यादा के शेयर रखने वालों को बताना पड़ता है कि पैसा किसका है; यह सीमा **90,000 करोड़** हो सकती है।", label: "अभी नियम क्या है" },
-        { text: "विदेशी अपना पैसा निकाल रहे हैं: फरवरी में उन्होंने **31,500 करोड़ रुपये** के शेयर बेचे, जो दो साल में सबसे ज़्यादा है।", label: "SEBI ऐसा क्यों चाहती है" },
-        { text: "डर यह है कि भारत के लोग अपना ही पैसा विदेशी नाम से छिपाकर लगाएंगे; **20 मार्च** तक कोई भी राय दे सकता है।", label: "इससे क्या गड़बड़ हो सकती है" },
+      paragraph: [
+        "**SEBI** (शेयर बाज़ार की निगरानी करने वाली संस्था) सोच रही है कि बड़े **विदेशी निवेशकों** से कम सवाल पूछे जाएं।",
+        "अभी 40,000 करोड़ रुपये से ज़्यादा के शेयर रखने वालों को बताना पड़ता है कि पैसा असल में किसका है, लेकिन यह सीमा **90,000 करोड़** हो सकती है।",
+        "वजह यह है कि विदेशी भारत से अपना पैसा निकाल रहे हैं: फरवरी में उन्होंने **31,500 करोड़ रुपये** के शेयर बेचे, जो दो साल में सबसे ज़्यादा है।",
+        "पर कुछ लोगों को डर है कि तब भारत के लोग अपना ही पैसा विदेशी नाम से छिपाकर लगाएंगे, और **20 मार्च** तक कोई भी SEBI को अपनी राय दे सकता है।",
       ],
       h: "विदेशी निवेशकों से कम सवाल पूछ सकती है SEBI",
       what: "बड़े विदेशी निवेशकों के लिए नियम आसान हो सकते हैं",
@@ -342,11 +340,11 @@ const EXAMPLE_ANSWERS = [
     },
     en: {
       easy: ["mulls = is thinking about", "disclosure norms = rules on what investors must tell", "FPIs = foreign investors", "beneficial owner = the person whose money it really is", "offloaded equities = sold shares", "round-tripping = hiding your own money behind a foreign name"],
-      points: [
-        { text: "**SEBI** (the share market's watchdog) may ask big **foreign investors** fewer questions about whose money they bring to India.", label: "What happened" },
-        { text: "Today those with more than ₹40,000 crore in Indian shares must say whose money it is; soon it may be **₹90,000 crore**.", label: "What the rule says now" },
-        { text: "Foreigners are taking their money out: in February they sold shares worth **₹31,500 crore**, the most in two years.", label: "Why SEBI wants this" },
-        { text: "Some fear that Indians could then hide their own money behind a foreign name; anyone can write to SEBI until **20 March**.", label: "What could go wrong" },
+      paragraph: [
+        "**SEBI** (the share market's watchdog) may ask big **foreign investors** fewer questions about whose money they bring to India.",
+        "Today those with more than ₹40,000 crore in Indian shares must say whose money it really is, but this limit may go up to **₹90,000 crore**.",
+        "The reason is that foreigners are taking their money out: in February they sold shares worth **₹31,500 crore**, the most in two years.",
+        "But some fear that Indians could then hide their own money behind a foreign name, and anyone can tell SEBI what they think until **20 March**.",
       ],
       h: "SEBI may ask foreign investors fewer questions",
       what: "SEBI wants easier rules for big foreign investors",
@@ -387,11 +385,11 @@ const EXAMPLE_ANSWERS = [
     day_said: "मंगलवार को",
     hi: {
       easy: ["अध्यादेश = बिना वोटिंग बना कानून", "अंतरिम रोक = फिलहाल रोक दिया", "प्रथम दृष्टया उचित = पहली नज़र में सही", "भूस्वामी = ज़मीन का मालिक", "औद्योगिक गलियारा = फैक्ट्रियों का इलाका", "महाधिवक्ता = सरकार का वकील"],
-      points: [
-        { text: "**सुप्रीम कोर्ट** ने **सोनापुर** का वह नया कानून फिलहाल रोक दिया है, जिससे सरकार किसानों की ज़मीन बिना पूछे ले सकती थी।", label: "क्या हुआ" },
-        { text: "सरकार फैक्ट्रियों के लिए **18 गांवों** की ज़मीन लेना चाहती है, और इसका असर करीब 9,000 परिवारों पर पड़ेगा।", label: "किसकी ज़मीन जा सकती है" },
-        { text: "सरकार के वकील ने कोर्ट से कहा कि फैक्ट्रियां बनने से **25,000 लोगों** को काम मिलेगा।", label: "सरकार क्या कहती है" },
-        { text: "सरकार को चार हफ्ते में जवाब देना है, और कोर्ट **7 अप्रैल** को यह मामला फिर सुनेगा।", label: "अब कोर्ट कब सुनेगा" },
+      paragraph: [
+        "**सुप्रीम कोर्ट** ने **सोनापुर** का वह नया कानून फिलहाल रोक दिया है, जिससे सरकार किसानों की ज़मीन बिना पूछे ले सकती थी।",
+        "सरकार **18 गांवों** की ज़मीन पर फैक्ट्रियां बनवाना चाहती है, और इसका असर करीब 9,000 परिवारों पर पड़ेगा।",
+        "उसके वकील ने कहा कि इन फैक्ट्रियों से **25,000 लोगों** को काम मिलेगा, लेकिन जजों को किसानों की बात पहली नज़र में सही लगी।",
+        "अब सरकार को चार हफ्ते में जवाब देना है, और कोर्ट **7 अप्रैल** को यह मामला फिर सुनेगा।",
       ],
       h: "किसानों की ज़मीन लेने वाला कानून सुप्रीम कोर्ट ने रोका",
       what: "किसानों की ज़मीन लेने का कानून फिलहाल रुक गया",
@@ -412,11 +410,11 @@ const EXAMPLE_ANSWERS = [
     },
     en: {
       easy: ["अध्यादेश = a law made without a vote", "अंतरिम रोक = stopped for now", "प्रथम दृष्टया उचित = seems right at first look", "भूस्वामी = the owner of the land", "औद्योगिक गलियारा = an area for factories", "महाधिवक्ता = the state's lawyer"],
-      points: [
-        { text: "The **Supreme Court** has stopped, for now, a new law that lets **Sonapur** take farmers' land without asking them.", label: "What happened" },
-        { text: "The state wants the land of **18 villages** for factories, and about 9,000 families would be affected.", label: "Whose land it is about" },
-        { text: "The state's lawyer told the court that the factories will give work to **25,000 people**.", label: "What the state says" },
-        { text: "The state has four weeks to answer, and the court will hear the case again on **7 April**.", label: "When the case goes on" },
+      paragraph: [
+        "The **Supreme Court** has stopped, for now, a new law that lets **Sonapur** take farmers' land without asking them.",
+        "The state wants the land of **18 villages** for factories, and about 9,000 families would be affected.",
+        "Its lawyer told the court that these factories will give work to **25,000 people**, but the judges think the farmers may be right.",
+        "Now the state has four weeks to answer, and the court will hear the case again on **7 April**.",
       ],
       h: "Supreme Court stops law to take farmers' land",
       what: "A law to take farmers' land is stopped for now",
@@ -465,7 +463,7 @@ function storyBlock(s, i) {
   ].join("\n");
 }
 // (Cloudflare's AI counts every word of the request against its free daily allowance: it gets two examples)
-const examples = (list) => `An example with ${list.length} invented stories. It shows the style; its facts, and its labels, belong to no other story.
+const examples = (list) => `An example with ${list.length} invented stories. It shows the style; its facts belong to no other story.
 ${list.map((k, i) => storyBlock(EXAMPLE_STORIES[k], i)).join("\n\n")}
 Answer:
 ${JSON.stringify({ stories: list.map((k, i) => ({ ...EXAMPLE_ANSWERS[k], n: i + 1, left: list.length - 1 - i })) })}`;
@@ -796,37 +794,22 @@ const hindiUnits = (s, lang) => (lang === "hi" ? hindiDates(s).replace(/(\d)\s*(
 const inLang = (s, lang) => (lang === "hi" ? DEVA.test(s) : !DEVA.test(s));
 // Names and short forms may stand in English letters in Hindi ("OpenAI", "UPI", "GST 2.0"), a phrase may not
 const wrongLang = (s, lang) => (lang === "hi" ? !DEVA.test(s) && (s.match(/\b[a-z]{2,}\b/g) || []).length >= 2 : DEVA.test(s));
-const MOST_POINTS = 4;
-// The points of a story: [["What happened", "39 village heads …"], …]. A point without a label or a sentence, in the
-// wrong language, or saying the same as an earlier one is left out.
-const SPARE = { en: ["Also", "Good to know", "And"], hi: ["यह भी", "खास बात", "और"] }; // instead of a label used before
-const FIRST = { en: "What happened", hi: "क्या हुआ" };
-const NOTE = { en: "Good to know", hi: "खास बात" };
-// How many points a story can have: when only its headline or a sentence or two could be read, more would be invented
-const mostPoints = (story) => {
+const MOST_SENTENCES = 4;
+// How many sentences a story can have: when only its headline or a sentence or two could be read, more would be invented
+const mostSentences = (story) => {
   const known = typeof story.text === "string" ? Math.max(story.text.length, String(story.title || "").length) : Infinity;
-  return known < 160 ? 2 : known < 350 ? 3 : MOST_POINTS;
+  return known < 160 ? 2 : known < 350 ? 3 : MOST_SENTENCES;
 };
 const words = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : ""); // (an object is no text)
-// a label in the wrong language ("Apply until when" over a Hindi sentence); a short form ("UPI") may stay
-const wrongLabel = (s, lang) => (lang === "hi" ? !DEVA.test(s) && /[a-z]{3,}/.test(s) : DEVA.test(s));
-function pointsOf(list, lang, most = MOST_POINTS) {
+// The paragraph that tells a story, sentence by sentence: [["", "39 village heads …"], …]. (The first part stays empty.
+// Until 26 December 2026 a story was told in points, and it was the label of the point.) A sentence in the wrong
+// language, or one that says the same as an earlier one, is left out.
+function paragraphOf(list, lang, most) {
   const out = [];
-  for (const p of Array.isArray(list) ? list : []) {
-    // ("1. What happened" -> "What happened", but "5G in villages" stays)
-    let label = tidy(words(p?.label).replace(/\*/g, "").replace(/^[\s•–—-]*(?:\d{1,2}[.)](?!\d)\s*)?/, "").replace(/[\s:.।]+$/, ""), 45);
-    let text = hindiUnits(marked(tidy(words(p?.text).replace(/^[\s•–—-]+/, ""), 330)), lang);
-    // "**What happened:** 39 …": the label again in front of the sentence
-    const again = /^(?:\*\*)?([^:*]{2,45}):(?:\*\*)?\s+/.exec(text);
-    if (again && again[1].trim().toLowerCase() === label.toLowerCase()) text = marked(text.slice(again[0].length));
-    if (label && wrongLabel(label, lang)) label = (out.length ? NOTE : FIRST)[lang]; // its sentence is fine
-    if (isNotSaid(label) || isNotSaid(text) || text.length < 12 || !inLang(text, lang)) continue;
-    label = plainWords(label, lang);
-    text = plainWords(text, lang);
-    if (out.some(([, t]) => t === text)) continue;
-    const used = (x) => out.some(([l]) => l.toLowerCase() === x.toLowerCase());
-    if (used(label)) label = SPARE[lang].find((x) => !used(x)); // the same label twice: its sentence is still news
-    out.push([label, text]);
+  for (const s of Array.isArray(list) ? list : []) {
+    const text = plainWords(hindiUnits(marked(tidy(words(s).replace(/^[\s•–—-]+/, ""), 330)), lang), lang);
+    if (isNotSaid(text) || text.length < 12 || !inLang(text, lang) || out.some(([, t]) => t === text)) continue;
+    out.push(["", text]);
     if (out.length === most) break;
   }
   return out;
@@ -868,7 +851,7 @@ function side(a, lang, most) {
   }
   if (noCount(q[HOW_MANY].replace(/\baged (\d+)/gi, "$1 years"))) q[HOW_MANY] = NOT_SAID[lang]; // ("Queen Camilla aged 79" is no count either)
   if (q[HOW_OLD] === q[HOW_LONG]) q[HOW_OLD] = NOT_SAID[lang]; // ("30 years" for both: a length of time)
-  const p = pointsOf(a.points, lang, most);
+  const p = paragraphOf(a.paragraph, lang, most);
   return { h, ...(p.length ? { p } : {}), q };
 }
 
@@ -877,7 +860,7 @@ function side(a, lang, most) {
 export function clean(a, story = {}) {
   if (!a) return null;
   const given = [a.groups].flat().filter((g) => typeof g === "string"); // (one group may come without its list)
-  const most = mostPoints(story);
+  const most = mostSentences(story);
   const hi = side(a.hi, "hi", most);
   const en = side(a.en, "en", most);
   // the text does not tell the day (or only the website's stamp does): then "When?" is not answered
