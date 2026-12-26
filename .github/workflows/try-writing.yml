@@ -1,0 +1,23 @@
+# TEMPORARY, removed before this branch is merged: tries new writing instructions with Cloudflare's free AI on a few
+# real stories. It saves nothing and publishes nothing (read-only permissions).
+name: Try the new writing (test)
+on:
+  push:
+    branches: [claude/dazzling-babbage-ncra6w]
+    paths: ["scripts/try-plan.json"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/try-worker.mjs
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
