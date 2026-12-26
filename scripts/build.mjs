@@ -284,7 +284,7 @@ const latest = (key, n = STATIC_N) => {
   const out = [];
   const have = { hi: 0, en: 0 };
   for (const d of [...days.keys()].sort().reverse()) {
-    for (const it of capDay(days.get(d))) {
+    for (const it of capDay(days.get(d), capOf(key))) { // (the same stories as in the list's data files)
       out.push(it);
       for (const l of it.langs) have[l]++;
       if (have.hi >= n && have.en >= n) return out;

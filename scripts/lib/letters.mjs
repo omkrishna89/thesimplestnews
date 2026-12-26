@@ -13,19 +13,25 @@ const OURS = new RegExp(`(?:${[...MONTHS.hi, ...WEEKDAYS.hi, "करोड", "�
 export const badHindi = (s) => mixedUp(s) || (!DEVA.test(String(s).normalize("NFC").replace(OURS, "")) && /[a-z]{2}|(?:^| )(?:By|On|In|At|To) /.test(s));
 export const badEnglish = (s) => mixedUp(s) || DEVA.test(s);
 
-// What needs no AI: a sign of another language at the end of a sentence ("है。", "camp.ﺔ"), parts of a web page (">& उन्होंने",
+// What needs no AI: a sign of another language at the end of a sentence ("है。", "camp.ﺔ", but not "Dr. अग्रवाल"), parts of a web page (">& उन्होंने",
 // "<i>suo motu</i>"), Hindi letters with only one right form, and dates ("24 Dec 2026" -> "24 दिसंबर 2026", and the other
 // way round)
 const noCode = (v) =>
   String(v ?? "")
     .replace(/<\/?(?:[bipu]|br|em|h\d?|span|strong)(?=[\s/>])[^<>]*>|[\u200b\u2060-\u2064]/gi, "")
     .replace(/^(?:[\s,;|]|&(?=\s)|>(?!\s*(?:[\p{N}₹$]|Rs)))+(?=.)/u, ""); // (">5 km", "<U-19>" and "&TV" stay)
+// "… जांच कर रही है। आरोपी पक्ष क्या कहता है": the sentence's own hidden label, written once more behind it
+const noLabel = (s, label) => {
+  const bare = s.replace(/[\s.!?।]+$/, "");
+  const rest = bare.slice(0, bare.length - label.length);
+  return label && bare.endsWith(label) && /[.!?।]\s*$/.test(rest) ? rest.trim() : s;
+};
 export function fixSmall(a) {
-  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।"), en: (v) => noCode(v).replace(/(?<=[.!?])\s*[^\p{Script=Latin}\p{Script=Common}]+$/u, "") };
+  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।"), en: (v) => noCode(v).replace(/(?<=[.!?])(?:[^\p{Script=Latin}\p{Script=Common}]+|\s+[^\p{Script=Latin}\p{Script=Common}\p{Script=Devanagari}]+)$|(?<=\*\*[.!?])[a-z]{3,}$/u, "") }; // ("**Ratlam**.ecosystem")
   for (const lang of ["hi", "en"]) {
     const x = a?.[lang];
     if (x?.h) x.h = tidy[lang](x.h);
-    if (x?.p) x.p = x.p.map((point) => point.map(tidy[lang]));
+    if (x?.p) x.p = x.p.map((point) => point.map(tidy[lang])).map(([label, s]) => [label, noLabel(s, label)]);
     if (x?.q) x.q = x.q.map(tidy[lang]).map((v) => (lang === "hi" ? badHindi(v) && hindiDates(v) : badEnglish(v) && englishDates(v)) || v);
   }
 }

@@ -60,7 +60,9 @@ test("the story is one paragraph: no labels, key names in bold, everything else 
   // a sentence without its end mark gets one, so that two never run into each other
   const joined = (lang, ...list) => paragraphHTML({ b: list.map((s) => ["", s]) }, lang);
   assert.equal(joined("en", "They said **“we will win”**", "Is it true?", "It ends (soon.)", "On **31 March**"), '<p class="sum">They said <b>“we will win”</b>. Is it true? It ends (soon.) On <b>31 March</b>.</p>');
+  assert.equal(joined("en", "He said:", "“And so on …”", "One;", "A mark without** its partner", "**Two** words"), '<p class="sum">He said: “And so on …” One; A mark without its partner. <b>Two</b> words.</p>');
   assert.equal(joined("hi", "पहली बात", "दूसरी बात।"), '<p class="sum">पहली बात। दूसरी बात।</p>');
+  assert.match(storyHTML({ b: [["", "पहली बात"]], q: nine("x") }, "hi"), /^<p class="sum">पहली बात।<\/p>/, "a Hindi sentence ends with a danda");
   assert.equal(paragraphHTML({}, "en") + joined("en"), "", "a story from before 25 December 2026 has none");
   assert.deepEqual(boldWords("**One** and **Two**"), ["One", "Two"]);
   assert.equal(unbold("**One** and **Two**"), "One and Two");

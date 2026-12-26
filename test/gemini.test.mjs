@@ -169,6 +169,9 @@ test("the instructions' examples are complete, clean answers in the exact shape 
   for (const v of [0, 1, 2]) assert.match(requestBody([story], v).systemInstruction.parts[0].text, /An example with 4 invented stories[\s\S]*Answer:\n\{"stories"/);
   const text = requestBody([story], 2).systemInstruction.parts[0].text;
   const examples = JSON.parse(text.slice(text.lastIndexOf('{"stories"'))).stories;
+  // (its own facts are right: 40,000 is the number of pumps, not of farmers)
+  assert.deepEqual([examples[0].en.h, examples[0].hi.h], ["Farmers to get 40,000 cheap solar pumps", "किसानों को मिलेंगे 40,000 सस्ते सोलर पंप"]);
+  assert.match(requestBody([story]).systemInstruction.parts[0].text, /2 when the text is just a sentence or two, 1 when only the headline is known\)/);
   const shape = requestBody([story], 1).generationConfig.responseSchema.properties.stories.items;
   assert.equal(examples.length, 4, "two from English newspapers, two from Hindi ones");
   // Cloudflare's AI gets two of them: every word of the request counts against its free daily allowance

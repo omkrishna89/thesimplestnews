@@ -1,5 +1,0 @@
-[
-  { "set": "A", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2, "note": "stricter: nothing invented to join two facts" },
-  { "set": "B", "model": "gemini-flash-lite-latest", "think": "high", "attempts": 2, "note": "the same, 12 other stories" },
-  { "set": "A", "from": 0, "to": 2, "cloudflare": true, "attempts": 1 }
-]

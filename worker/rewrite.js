@@ -694,7 +694,7 @@ const NEXT_POINT = new RegExp(`("text"\\s*:\\s*${QUOTED}\\s*,\\s*"label"\\s*:\\s
 const fixSlips = (s) =>
   s
     .replace(/"easy"\s*:\s*\{[^{}]*\}/g, '"easy":[]')
-    .replace(/(\{\s*"[^"\\]*"|,\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:")
+    .replace(/([{,]\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:")
     .replace(NEXT_POINT, "$1},{");
 // What is complete in an answer that is still being written: everything before its last comma, with its brackets closed
 function soFar(text) {
@@ -737,8 +737,8 @@ function checked(o, lang, published = 0, part = false, most = 4) {
     let line = marked(own(say(x?.text)));
     const again = /^(?:\*\*)?([^:*]{2,45}):(?:\*\*)?\s+/.exec(line); // "**What happened:** Two men …": the label once more
     if (again && again[1].trim().toLowerCase() === label.toLowerCase()) line = marked(line.slice(again[0].length));
-    if (label && wrongLabel(label, lang)) label = (p.length ? NOTE : FIRST)[lang === "hi" ? "hi" : "en"]; // its sentence is fine
-    if (!label || label.length > 45 || line.length < 12 || line.length > 400 || !inLang(line, lang)) continue;
+    if (!label || label.length > 45 || wrongLabel(label, lang)) label = (p.length ? NOTE : FIRST)[lang === "hi" ? "hi" : "en"]; // its sentence is fine
+    if (line.length < 12 || line.length > 400 || !inLang(line, lang)) continue;
     if (p.some(([, t]) => t === line)) continue;
     const used = (x) => p.some(([l]) => l.toLowerCase() === x.toLowerCase());
     if (used(label)) label = SPARE[lang === "hi" ? "hi" : "en"].find((x) => !used(x)); // the same label twice: its sentence is still news
@@ -816,7 +816,7 @@ async function story(env, body) {
     let last = "";
     let at = 0;
     const onText = (text) => {
-      if (Date.now() - at < 250 || !text.includes("}")) return;
+      if (Date.now() - at < 250) return;
       const part = checked(soFar(text), lang, published, true, mostPoints(page));
       const line = part && JSON.stringify(part);
       if (!part?.p.length || line === last) return;

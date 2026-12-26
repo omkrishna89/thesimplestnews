@@ -188,6 +188,7 @@ test("the search in older days finds the same stories as the search in the last 
     const order = found.map((x) => `${9 - x.tier} ${10000 - Number(x.old[0].slice(8))}`);
     assert.deepEqual(order, [...order].sort(), "more words first, then the newest day");
   }
+  assert.deepEqual(await read(search(parseQuery("happened")), "en"), [], "nor by the hidden label of a sentence");
   const one = await read(search(parseQuery("lithium"), "", (d) => d === days[1]), "hi");
   assert.deepEqual(one.map((x) => [x.old[0], x.h]), [[days[1], "जम्मू में लिथियम मिला"]], "only the picked days, in the reader's language");
 });
