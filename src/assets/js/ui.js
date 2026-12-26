@@ -55,7 +55,8 @@ export const T = {
     retry: "फिर कोशिश करें",
     googleNews: (q) => `“${q}” की सारी खबरें Google News पर देखें ↗`,
     coming: "छोटा सार जल्द आएगा",
-    readAt: "पूरी खबर पढ़ें:",
+    readAt: "पूरी खबर पढ़ें:", // one newspaper
+    readAll: "पूरी खबर पढ़ें:", // several
     sources: "सभी स्रोत",
     more: "और खबरें",
     share: "शेयर करें",
@@ -142,7 +143,7 @@ export const T = {
     song: "गाना",
     updated: "अपडेट",
     ago: { now: "अभी", m: "मिनट पहले", h: "घंटे पहले", d: "दिन पहले" },
-    alsoN: (n) => `+${n} और स्रोत`,
+    alsoN: (n) => `+${n} और अखबार`,
     close: "बंद करें",
     loading: "लोड हो रहा है…",
     groups: "खबरों के समूह",
@@ -196,6 +197,7 @@ export const T = {
     googleNews: (q) => `See all news about “${q}” on Google News ↗`,
     coming: "Short summary coming soon",
     readAt: "Read the full story:",
+    readAll: "Read the full news:",
     sources: "All sources",
     more: "More news",
     share: "Share",
@@ -269,14 +271,14 @@ export const T = {
       setIndia: "Choose a place in India",
       moreFrom: (state) => `More from ${state}`,
     },
-    openPage: "Open news page",
+    openPage: "Open the news page",
     related: "More like this",
     trailers: "New trailers & songs",
     trailer: "Trailer",
     song: "Song",
     updated: "Updated",
     ago: { now: "just now", m: "min ago", h: "h ago", d: "d ago" },
-    alsoN: (n) => `+${n} more sources`,
+    alsoN: (n) => `+${n} more newspaper${n === 1 ? "" : "s"}`,
     close: "Close",
     loading: "Loading…",
     groups: "News groups",
@@ -371,10 +373,12 @@ export const paragraphHTML = (item, lang) => (item.b?.length ? `<p class="sum">$
 
 // The answers to the questions, one row each: every question the AI was asked is shown, and one that the story does not
 // answer says "Not mentioned". (A story from before the last 6 questions were asked shows its 9.)
+// item.by = { 14: "NDTV" }: the newspaper whose text is shown leaves this question open, and NDTV answers it
 export function qaHTML(item, lang) {
+  const by = (i) => (item.by?.[i] ? ` <small>(${esc(item.by[i])})</small>` : "");
   const rows = Q_ORDER.map((i) => [i, item.q?.[i]])
     .filter(([, a]) => a)
-    .map(([i, a]) => `<div class="qa__row${a === NOT_SAID[lang] ? " qa__row--no" : ""}"><dt>${label(i, a, lang)}?</dt><dd>${esc(a)}</dd></div>`)
+    .map(([i, a]) => `<div class="qa__row${a === NOT_SAID[lang] ? " qa__row--no" : ""}"><dt>${label(i, a, lang)}?</dt><dd>${esc(a)}${by(i)}</dd></div>`)
     .join("");
   return rows && `<dl class="qa">${rows}</dl>`;
 }

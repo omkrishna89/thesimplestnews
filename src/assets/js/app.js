@@ -272,10 +272,13 @@ const inGroups = (it) => {
 function inTab(it, tab) {
   if (tab === "world") return true;
   if (tab === "country") return it.sc !== "world";
-  if (!loc || loc.c !== "in" || it.p[0] !== loc.s) return false;
-  return tab === "state" || ofDistrict(it);
+  if (!loc || loc.c !== "in") return false;
+  return tab === "state" ? ofState(it) : ofDistrict(it);
 }
-const ofDistrict = (it) => !!loc.d && it.p[1] === loc.d;
+// ps: the places that only other newspapers with the same news name
+const placesOf = (it) => [it.p, ...(it.ps || []).map((x) => x.split("/"))];
+const ofState = (it) => placesOf(it).some(([s]) => s === loc.s);
+const ofDistrict = (it) => !!loc.d && placesOf(it).some(([s, d]) => s === loc.s && d === loc.d);
 
 function keep(it) {
   const { tab } = list;
@@ -284,7 +287,7 @@ function keep(it) {
     // the reader's own stocks: news from every group; Country and World both show India + world news,
     // the place tabs only news from the reader's state / district
     if (!dayWanted(istDay(it.t * 1000))) return false;
-    if (PLACE_TABS.has(tab) && !(loc?.c === "in" && it.p[0] === loc.s)) return false;
+    if (PLACE_TABS.has(tab) && !(loc?.c === "in" && ofState(it))) return false;
     if (PLACE_KEY_TABS.has(tab) && !ofDistrict(it)) return false;
   } else if (PLACE_KEY_TABS.has(tab)) {
     if (!inGroups(it)) return false;
@@ -1501,7 +1504,9 @@ D.addEventListener("click", (e) => e.target.closest("[data-ox-retry]") && outsid
 
 // ---------- one story: its paragraph and answers ----------
 // A story the AI has written: they are on its own page, in both languages (the lists carry only what a list shows).
-// Returns { hi, en: the page's HTML of them, u, src: { hi, en }: the original website }, or null when it can't be read.
+// Returns { id, hi, en: the page's HTML of them, links: [{ u, hi, en }]: every newspaper's own page, g }, or null when it
+// can't be read. (id: a story of a list that was loaded before an update may have become a part of another one, which tells
+// the same news: then its page only says which one that is, see scripts/build.mjs)
 const ownPage = (art) => $(".it__link", art)?.getAttribute("href") === `${base}/story/${art.dataset.id}/`;
 const storyPages = new Map();
 function storyOf(id) {
@@ -1509,12 +1514,13 @@ function storyOf(id) {
     const read = async (opt) => {
       const r = await fetch(`${base}/story/${id}/`, { signal: AbortSignal.timeout?.(20000), ...opt });
       const doc = new DOMParser().parseFromString(r.ok ? await r.text() : "", "text/html");
+      const to = doc.body?.dataset.story;
+      if (to && to !== id) return storyOf(to);
       const part = (l) => $(`.st__ans.l-${l}`, doc)?.innerHTML || "";
       const fix = (l) => $(`.st__fix.l-${l}`, doc)?.outerHTML || ""; // the editor's correction, if there is one
-      const a = $(".st__src a", doc);
-      const src = (l) => $(`.l-${l}`, a || doc)?.textContent || "";
+      const links = $$(".st__src a", doc).map((a) => ({ u: a.getAttribute("href"), hi: $(".l-hi", a)?.textContent || "", en: $(".l-en", a)?.textContent || "" }));
       const g = $$(".st__groups a", doc).map((x) => x.getAttribute("href").split("/").filter(Boolean).pop());
-      return part("hi") && part("en") && a ? { hi: fix("hi") + part("hi"), en: fix("en") + part("en"), u: a.getAttribute("href"), src: { hi: src("hi"), en: src("en") }, g } : null;
+      return part("hi") && part("en") && links.length ? { id, hi: fix("hi") + part("hi"), en: fix("en") + part("en"), links, g } : null;
     };
     // (the browser may still have the page as it was before an update: then it is asked for a new copy)
     const at = list.loaded.find((x) => x.i === id)?.old; // an older story: from its file (old.js)
@@ -1553,13 +1559,16 @@ async function findItem(id, art) {
 // The button at the bottom of the open story goes to its news page (or to the news website, while the AI hasn't
 // written it yet). Ctrl/⌘-click on a headline still opens that page in a new tab.
 const siteBtn = (u, src) => `<div class="it__go"><a class="btn btn--go" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(T[lang].readAt)}${src ? ` ${esc(src)}` : ""} ↗</a></div>`;
-// (the link to the original comes from the story's page, or, when that can't be read just now, from the list)
-function pageBtn(id, st, it) {
+// The links to the newspapers: from the story's page or, when that can't be read just now, from the list (it has only the
+// one whose text is shown)
+function newspapers(st, it) {
   const L = T[lang];
-  const [u, name] = st ? [st.u, st.src[lang]] : [it?.u, it?.src];
-  const src = u ? `<a class="it__src" href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(name)} ↗</a>` : "";
-  return `<div class="it__go"><a class="btn btn--go" href="${base}/story/${id}/">${esc(L.openPage)} →</a>${src}</div>`;
+  const all = st ? st.links.map((x) => [x.u, x[lang]]) : it?.u ? [[it.u, it.src]] : [];
+  const link = ([u, name], before = "") => `<a class="it__src" href="${esc(u)}" target="_blank" rel="noopener nofollow">${before}${esc(name)} ↗</a>`;
+  if (all.length < 2) return all.map((x) => link(x, `${esc(L.readAt)} `)).join("");
+  return `<p class="it__all"><b>${esc(L.readAll)}</b>${all.map((x) => link(x)).join(" ")}</p>`;
 }
+const pageBtn = (id, st, it) => `<div class="it__go"><a class="btn btn--go" href="${base}/story/${st?.id || id}/">${esc(T[lang].openPage)} →</a>${newspapers(st, it)}</div>`;
 // Lifting the finger after a hold can make a click, wherever the finger is by then (the headline, the box that has just
 // opened, its ✕ or the dark layer): that click does nothing
 let held = false;
@@ -1667,13 +1676,13 @@ function drawPop(art, sheet, st, it, wait) {
   const meta = $(".it__meta", art).cloneNode(true);
   $$(".badge", meta).forEach((b) => b.remove());
   const img = photo ? `<img class="pop__img" src="${esc(thumb(photo, 640, 360, PROXY.replace("&a=attention", "")))}" alt="" width="640" height="360">` : "";
-  const [u, src] = st ? [st.u, st.src[lang]] : [it?.u, it?.src];
-  const link = u ? `<a href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)} ${esc(src)} ↗</a>` : "";
+  const page = written ? `<a href="${base}/story/${st?.id || id}/">${esc(L.openPage)} →</a>` : "";
+  const links = newspapers(st, it);
   pop.innerHTML = `<button type="button" class="pop__x" data-close aria-label="${esc(L.close)}">✕</button>
 ${img}<h3 class="pop__h">${esc(head.textContent)}</h3>
 <p class="pop__meta">${esc(meta.textContent.replace(/\s+/g, " ").trim())}</p>
 ${st ? st[lang] : wait ? `<p class="qa__wait">${esc(L.loading)}</p>` : written ? `<p class="qa__coming">${esc(L.openFail)}</p>` : storyHTML(it, lang)}
-<p class="it__links">${written ? `<a href="${base}/story/${id}/">${esc(st ? L.sources : L.openPage)} →</a>${link ? " · " : ""}` : ""}${link}</p>`;
+${st?.links.length > 1 ? `<p class="it__links">${page}</p>${links}` : `<p class="it__links">${[page, links].filter(Boolean).join(" · ")}</p>`}`;
   pop.lang = lang;
   popFor = art;
   pop.hidden = false;

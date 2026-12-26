@@ -50,6 +50,7 @@ export function HELP_PAGES(site, { groups = [], base = "" } = {}) {
 <ul>
 <li>हर 30 मिनट में हमारा रोबोट भारत की बड़ी समाचार वेबसाइटों की RSS फ़ीड पढ़ता है — देश, दुनिया, राज्य और ज़िलों की खबरें।</li>
 <li>Google Gemini (AI) — और Gemini व्यस्त हो तो ${backup} (AI) — हर खबर का सबसे छोटा शीर्षक लिखता है, उसे एक छोटे पैराग्राफ़ में समझाता है और 15 सवालों के जवाब देता है: क्या, कौन, किसे, किसका, कब, क्यों, कौन-सा, कहां, कैसे, कितने, कितना, कितने समय तक, कितनी बार, कितनी दूर, कितना पुराना। जो बात मूल खबर में नहीं है, उसके आगे “जानकारी नहीं” लिखा होता है।</li>
+<li>एक ही खबर कई अखबारों में हो, तो वह यहां एक ही बार दिखती है: सबसे नए अखबार के हिसाब से, और सभी अखबारों के लिंक के साथ। जो बात इस अखबार ने नहीं बताई, वह हम दूसरे अखबार से लेते हैं और उसका नाम साथ में लिखते हैं।</li>
 <li>हम मूल खबर कॉपी नहीं करते। हर खबर के साथ मूल वेबसाइट का लिंक होता है, ताकि आप पूरी खबर वहीं पढ़ सकें।</li>
 <li>जो वेबसाइट robots.txt से रोबोट को मना करती हैं, उनके पेज हम नहीं पढ़ते।</li>
 <li>उत्तर प्रदेश, बिहार, मध्य प्रदेश, राजस्थान, दिल्ली, हरियाणा, झारखंड, उत्तराखंड, छत्तीसगढ़ और हिमाचल प्रदेश की ज़िला और तहसील स्तर की खबरें भी।</li>
@@ -68,6 +69,7 @@ ${credits}
 <ul>
 <li>Every 30 minutes our robot reads the RSS feeds of major Indian news websites — national, world, state and district news.</li>
 <li>Google Gemini (AI) — or ${backup} (AI) when Gemini is busy — writes the shortest headline for each story, explains it in one short paragraph and answers 15 questions: what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far and how old. When the original story does not say it, the answer is “Not mentioned”.</li>
+<li>When several newspapers tell the same news, it is here only once: as the newest newspaper tells it, with links to all of them. What this newspaper doesn't say, we take from another one and write that newspaper's name next to it.</li>
 <li>We don't copy the original story. Every story links to the original website, where you can read it in full.</li>
 <li>We don't read pages of websites that ask robots to stay away (robots.txt).</li>
 <li>District and tehsil news for Uttar Pradesh, Bihar, Madhya Pradesh, Rajasthan, Delhi, Haryana, Jharkhand, Uttarakhand, Chhattisgarh and Himachal Pradesh.</li>
@@ -101,7 +103,7 @@ ${credits}
       slug: "editorial-policy",
       title: "Editorial Policy · संपादकीय नीति",
       hi: `<h1>संपादकीय नीति</h1>
-<p><i>आखिरी बदलाव: 25 दिसंबर 2026</i></p>
+<p><i>आखिरी बदलाव: 26 दिसंबर 2026</i></p>
 <h2>हम कौन हैं</h2>
 <p><b>The Simplest News</b> (${site.domain})${name ? ` · <b>${titleHi}:</b> ${name}` : ""}। साइट पर छपने वाली हर खबर की ज़िम्मेदारी संपादक की है। संपर्क: ${mail}</p>
 <h2>हम क्या छापते हैं</h2>
@@ -117,13 +119,13 @@ ${credits}
 </ol>
 <p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Mistral या Google का Gemma) आसान शब्दों में लिखता है, और खबर खोलने पर उसका छोटा पैराग्राफ़ और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
 <h2>सच्चाई और निष्पक्षता</h2>
-<p>हम अपनी राय नहीं जोड़ते, और वो बात नहीं लिखते जो मूल खबर में नहीं है। राजनीति में हम किसी का पक्ष नहीं लेते। एक ही खबर कई वेबसाइटें छापें, तो हम उन सबके लिंक एक साथ दिखाते हैं।</p>
+<p>हम अपनी राय नहीं जोड़ते, और वो बात नहीं लिखते जो मूल खबर में नहीं है। राजनीति में हम किसी का पक्ष नहीं लेते। एक ही खबर कई वेबसाइटें छापें, तो हम उसे एक ही बार दिखाते हैं — सबसे नई वेबसाइट के हिसाब से, और उन सबके लिंक के साथ। दूसरी वेबसाइट से लिए गए जवाब के साथ उसका नाम होता है। कौन-सी खबरें एक जैसी हैं, यह हमारा रोबोट तय करता है, शक होने पर Google Gemini (AI)।</p>
 <h2>गलती सुधार</h2>
 <p>गलती दिखे तो खबर का लिंक ${mail} पर भेजें। हम 24 घंटे में जवाब देने की कोशिश करते हैं। गलत सार पर सबसे ऊपर तारीख के साथ <b>सुधार</b> लिखा जाता है; अगर खबर ही गलत हो, तो उसे हटा दिया जाता है।</p>
 <h2>स्वतंत्रता</h2>
 <p>कोई हमें कोई खबर छापने, बदलने या छिपाने के लिए पैसे नहीं देता। विज्ञापन Google AdSense के होते हैं; उनसे यह तय नहीं होता कि कौन-सी खबर छपेगी।</p>`,
       en: `<h1>Editorial Policy</h1>
-<p><i>Last updated: 25 December 2026</i></p>
+<p><i>Last updated: 26 December 2026</i></p>
 <h2>Who we are</h2>
 <p><b>The Simplest News</b> (${site.domain})${name ? ` · <b>${titleEn}:</b> ${name}` : ""}. The editor is responsible for everything the site publishes. Contact: ${mail}</p>
 <h2>What we publish</h2>
@@ -139,7 +141,7 @@ ${credits}
 </ol>
 <p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Mistral or Google's Gemma) also writes the headlines of other websites' stories in simple words, and a short paragraph and the answers when you open one; the original headline and the full story are on that website.</p>
 <h2>Accuracy and fairness</h2>
-<p>We add no opinions and nothing that the original story does not say. We don't take sides in politics. When several websites report the same story, we show all their links together.</p>
+<p>We add no opinions and nothing that the original story does not say. We don't take sides in politics. When several websites report the same news, we show it only once — as the newest of them tells it, with the links of all. An answer that comes from another website has its name next to it. Our robot decides which stories tell the same news and, when in doubt, asks Google Gemini (AI).</p>
 <h2>Corrections</h2>
 <p>Found a mistake? Send the story's link to ${mail}. We aim to reply within 24 hours. A wrong summary gets a dated <b>Correction</b> note at its top; a story that is wrong as a whole is removed.</p>
 <h2>Independence</h2>

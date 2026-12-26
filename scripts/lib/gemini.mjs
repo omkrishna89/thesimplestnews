@@ -5,6 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
+import { LETTERS, REPLY, RULES, asksText, readAsks } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -24,6 +25,8 @@ const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") :
 
 export class QuotaError extends Error {}
 export const PRIMARY = MODELS[0]; // the model the free limit is planned for; the others only stand in when it is busy
+// Another model answers whether two stories tell the same news (sameNews below): it has a free limit of its own
+export const JUDGES = (process.env.GEMINI_JUDGES ? process.env.GEMINI_JUDGES.split(",") : site.gemini.judges || []).map((m) => m.trim()).filter(Boolean);
 // Models whose free limit for today is used up, with the limit Google gave (e.g. 500 requests a day)
 const dailyLimits = new Map();
 export const dailyLimitOf = (model) => dailyLimits.get(model);
@@ -80,7 +83,7 @@ const SCHEMA = {
           state_hi: { type: "STRING" },
           country_hi: { type: "STRING" },
           spot_hi: { type: "STRING" },
-          same_as: { type: "INTEGER" },
+          same_as: { type: "INTEGER" }, // (not used any more: same.mjs compares all stories. It stays, because the request was tested with it)
           left: { type: "INTEGER" }, // a countdown: without it Gemini sometimes stopped after a few of the stories
         },
         required: STORY_ORDER,
@@ -566,7 +569,7 @@ export function parseAnswer(raw) {
   try {
     if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
   } catch {}
-  const m = /"(stories|items)"\s*:\s*\[/.exec(s);
+  const m = /"(stories|items|answers)"\s*:\s*\[/.exec(s);
   const list = m ? complete(s.slice(m.index + m[0].length)) : [];
   if (list.length) return { [m[1]]: list };
   throw new Error("answer is not JSON");
@@ -594,7 +597,7 @@ function complete(text) {
   return out;
 }
 
-const variantOf = new Map(); // "stories:<model>" (writing) or "items:<model>" (sorting) -> request shape that works
+const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "answers:<model>" (same news?) -> request shape that works
 const broken = new Set(); // models that refused every request shape in this run
 
 // The request shape each model accepts, kept between runs (the database stores it), so no run wastes a request
@@ -603,11 +606,11 @@ export const requestShapes = {
   get: () => Object.fromEntries(variantOf),
   set: (shapes = {}) => {
     // (names without the job are from before Gemini could think first: its shapes are tried again)
-    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
+    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|answers):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
   },
 };
 
-// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories" or "items").
+// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "answers").
 // The run must end in time (GitHub stops it after 24 minutes, and then all its work is lost): no request after this moment
 let deadline = Infinity;
 export const setDeadline = (at) => (deadline = at);
@@ -652,7 +655,7 @@ async function callModel(model, makeBody, key) {
     }
     const json = JSON.parse(text);
     const first = json.candidates?.[0];
-    const raw = first?.content?.parts?.map((p) => p.text || "").join("") || "";
+    const raw = (first?.content?.parts || []).map((p) => (p.thought ? "" : p.text || "")).join("").replace(/^\s*<thought>[\s\S]*?<\/thought>/, "");
     // Google refuses to write about something in this request: the same request would be refused again
     const refused = json.promptFeedback?.blockReason || (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(first?.finishReason || "") && first.finishReason);
     if (!raw.trim() && refused) throw Object.assign(new Error(`${model}: Google refused this request (${refused})`), { unreadable: true, refused: true });
@@ -699,9 +702,9 @@ export let lastLimit = "";
 
 // Asks the models in order. Returns { model, variant, list, usage } (usage = the tokens this request used).
 // Throws QuotaError when every model's free limit is used up, or the last error when no model could answer.
-async function ask(makeBody, key) {
+async function ask(makeBody, key, models = MODELS) {
   let lastErr;
-  for (const model of MODELS) {
+  for (const model of models) {
     if (outOfQuota.has(model) || broken.has(model)) continue;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
@@ -714,7 +717,8 @@ async function ask(makeBody, key) {
           break;
         }
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
-        if (err.late || err.refused || (err.unreadable && attempt === 2)) throw err; // another model or another try would not help
+        // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
+        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "answers"))) throw err;
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
@@ -723,7 +727,7 @@ async function ask(makeBody, key) {
       }
     }
   }
-  if (MODELS.every((m) => outOfQuota.has(m) || broken.has(m)) && MODELS.some((m) => outOfQuota.has(m))) {
+  if (models.every((m) => outOfQuota.has(m) || broken.has(m)) && models.some((m) => outOfQuota.has(m))) {
     throw new QuotaError("every model reached its free limit");
   }
   // e.g. the main model busy (503) and a stand-in model at its own small limit: Gemini is busy, not out of its limit
@@ -784,6 +788,34 @@ export async function sortHeadlines(items) {
     return [...new Set(a.g.filter((g) => GROUPS.includes(g)))].slice(0, 3);
   });
   return { model: r.model, usage: r.usage, groups };
+}
+
+// ---------- do two stories tell the same news? (scripts/lib/same.mjs) ----------
+const SAME_LIST = { type: "ARRAY", items: { type: "STRING", enum: LETTERS } };
+const SAME_SCHEMA = {
+  type: "OBJECT",
+  properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
+  required: ["answers"],
+};
+export function sameBody(asks, variant = 0) {
+  return {
+    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: ${REPLY}\n\n${asksText(asks)}` }] }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 65000, // (it thinks about 700 tokens for each story)
+      ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
+      ...(variant === 0 ? { responseSchema: SAME_SCHEMA } : {}),
+      thinkingConfig: { thinkingLevel: "high" },
+    },
+  };
+}
+// asks: [{ story, near: [{ story }] }]. Returns { model, usage, answers }: for each of them "same", "next" or "other" for
+// each older story, or null where Gemini gave no answer. models: asked in this order
+export async function sameNews(asks, models = JUDGES) {
+  const r = await ask((v) => sameBody(asks, v), "answers", models);
+  const answers = readAsks(r.list, asks);
+  if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the stories`), { unreadable: true });
+  return { model: r.model, usage: r.usage, answers };
 }
 
 const tidy = (s, max) => {
@@ -932,6 +964,5 @@ export function clean(a, story = {}) {
       country_hi: inHindi(tidy(a.country_hi, 60)),
       spot_hi: inHindi(tidy(a.spot_hi, 100)),
     },
-    sameAs: Number(a.same_as) > 0 ? Number(a.same_as) : 0,
   };
 }

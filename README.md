@@ -32,6 +32,7 @@ It costs nothing to run:
 | News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its paragraph and 15 answers from the article right then: they appear part by part, the first sentence after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
 | 🔥 Trending | Only on Home, under the search box: what India searches on Google right now (Google Trends' free feed, every 30 minutes; Hindi and English topics, only the ones in our groups). Names are written properly (rajat patidar → **Rajat Patidar**, ben vs mah → **Bengal vs Maharashtra**). One line; **More ▾** shows the rest. Tap a topic to search it |
 | Click a headline | 1st click: the paragraph and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
+| The same news from several newspapers | **One story**, with the text and the time of the newest newspaper. The small line under the headline says how many others have it ("Mint · 2h ago · +2 more newspapers"); the open story has a link to each of them. A question that the shown newspaper leaves open is answered from another one, with its name: "79 years old (NDTV)". A new development (the arrest after the theft) is a story of its own |
 | Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the paragraph and all the answers |
 | Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to), up to 90 days back. At the end of a list, **Older news** goes on with the days before the last 7, one day at a time |
 | Page width | The news uses the full width. A right-hand column appears only for the side ad, once AdSense is on |
@@ -198,7 +199,8 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
 1. Open the story's own page on the site and copy its address, e.g. `https://thesimplestnews.com/story/96665c1da439/`.
 2. On GitHub open `config/corrections.json` → pencil icon.
 3. Between the `[` and `]` after `"list":`, add one line per story (put a comma between two lines):
-   - **Remove it** from the whole site:
+   - **Remove it** from the whole site, with the reports of all the newspapers that it combines (new reports of the same
+     news stay away, too, when the robot recognises them):
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "remove": true, "date": "17 Nov 2026" }`
    - **Or add a correction note** at the top of the story, in both languages:
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "note_en": "The district is Barabanki, not Lucknow.", "note_hi": "ज़िला बाराबंकी है, लखनऊ नहीं।", "date": "17 Nov 2026" }`
@@ -260,6 +262,17 @@ The borders are only good for finding a district's name: never draw them as a ma
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
+- **The same news from several newspapers:** every report is written like any other story. At the end of a run the robot compares the
+  new ones with the stories of the two days before: first their words, Hindi and English (`scripts/lib/same.mjs`, no AI); then Google's
+  model `gemini-3.1-flash-lite` says which of the similar ones really tell the same news and which are the next step of the matter. That
+  model has a free limit of its own, so the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`).
+  Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
+  others lead to it. The search, the State and District tabs and the Stocks box find it by what any of its reports says. When Google
+  doesn't answer, only those are joined whose words leave no doubt; the others wait for the next run. (One odd story that Google
+  refuses to read, or never gives a readable answer about, is found by asking with half of the stories; its words alone decide.)
+  A story with a correction note (below) is never joined. A new report of news that the editor has removed is hidden, too.
+  In the log: "[join]"; in `db.runLog`: `joined`, `joinReq` (requests),
+  `joinWait` (stories that wait for an answer), `joinErr`.
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,

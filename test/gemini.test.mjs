@@ -424,3 +424,19 @@ test("an answer cut off in the middle: the complete stories are used, the rest i
   assert.deepEqual(r.results.map((x) => x?.en.h || null), ['A "quoted" {headline}', "Pond auctioned", null]);
   assert.throws(() => parseAnswer('{"stories":[{"n":1,"hi"'), "nothing complete in it");
 });
+
+test("do two stories tell the same news? A question with a fixed form, after thinking; a cut answer counts as far as it goes", async () => {
+  const told = (h, p) => ({ p, pub: { en: "Mint" }, a: { en: { h, p: [["", `${h}.`]], q: QUESTIONS.map(() => "Not mentioned") }, place: { country: "India" } } });
+  const asks = [1, 2].map((n) => ({ story: told(`New ${n}`, n * 3600e3), near: [{ story: told(`Old ${n}`, 0) }] }));
+  const text = JSON.stringify({ answers: [1, 2].map((n) => ({ n, same: ["A"], next: [] })) });
+  let sent;
+  globalThis.fetch = async (url, opts) => {
+    sent = JSON.parse(opts.body);
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '{"answers":[]} perhaps' }, { text: text.slice(0, -12) }] }, finishReason: "MAX_TOKENS" }] }), { status: 200 });
+  };
+  const r = await fresh.sameNews(asks, ["judge"]);
+  assert.deepEqual([r.model, r.answers], ["judge", [["same"], null]]);
+  assert.match(sent.contents[0].parts[0].text, /### 1\nNEW: .* · New 1\n[^#]*\nA: .* · Old 1\n[^#]*### 2\n/);
+  const { thinkingConfig, responseSchema } = sent.generationConfig;
+  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.answers.items.properties)], [{ thinkingLevel: "high" }, ["answers"], ["n", "same", "next"]]);
+});

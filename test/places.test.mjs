@@ -87,4 +87,9 @@ test("saved stories, feeds' hints and learned names with another spelling are pu
   assert.equal(jaipur.loc.d, "jaipur");
   assert.deepEqual(db.names, { "up/bulandshahr": "बुलंदशहर", "up/bulandshahr/khurja": "खुर्जा", "hr/hansi/hansi": "हांसी" });
   assert.equal(repairPlaces(db), 0, "nothing left to do");
+  // the places in the other newspapers' reports of the same news
+  const many = { ...story("up", "agra"), also: [{ sc: "district", loc: { c: "in", s: "up", d: "gautam-buddha-nagar" } }, { sc: "district", loc: { c: "in", s: "hr", d: "chandigarh" } }, { sc: "country", loc: { c: "in" } }, { u: "x" }] };
+  assert.equal(repairPlaces({ stories: [many], names: {} }), 2);
+  assert.deepEqual(many.also.map((r) => [r.loc?.d, r.sc]), [["gautam-buddh-nagar", "district"], [undefined, "state"], [undefined, "country"], [undefined, undefined]]);
+  assert.equal(many.loc.d, "agra");
 });

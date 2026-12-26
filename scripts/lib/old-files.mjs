@@ -5,6 +5,7 @@ import { COLUMNS, ROWS, STORIES, numberOf, pack } from "../../src/assets/js/old.
 import { STOP, foldText, titleCased } from "../../src/assets/js/search.js";
 import { LANGS, boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
+import { noteOf } from "./corrections.mjs";
 
 const gz = (data) => zlib.gzipSync(typeof data === "string" ? data : JSON.stringify(data));
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
@@ -17,7 +18,7 @@ function inOrder(items, keysOf) {
   const key = new Map(byImp.map((it, i) => {
     if (i < BIGGEST) return [it, `0 ${String(i).padStart(5, "0")}`];
     const wide = keysOf(it).some((k) => k === "in/all") || it.loc.c === "world";
-    return [it, wide ? `1 ${it.g[0]}` : `2 ${it.loc.s} ${it.loc.d || ""}`];
+    return [it, wide ? `1 ${it.g[0]}` : `2 ${it.p[0]} ${it.p[1]}`];
   }));
   return byImp.sort((a, b) => (key.get(a) < key.get(b) ? -1 : key.get(a) > key.get(b) ? 1 : b.t - a.t));
 }
@@ -31,13 +32,13 @@ const NAME = /\p{Lu}[\p{Ll}\p{M}'’-]+(?:\s+(?:(?:of|and|the|for|&)\s+)?\p{Lu}[
 const SHORT = /(?<![\p{L}\p{M}\p{N}])[A-Za-z]{2,5}(?![\p{L}\p{M}\p{N}])/gu;
 const says = (texts) => texts.filter((x) => !isNotSaid(x));
 function wordsOf(it, stocks) {
-  const { hi, en } = it;
+  const { hi, en, heads, spots, named } = it;
   const bolds = [hi, en].flatMap((v) => (v.b || []).flatMap(([, text]) => boldWords(text)));
   const answers = [hi, en].flatMap((v) => [0, 1, 3, 7].map((i) => v.q[i]));
   const names = says(en.q.filter((a, i) => i !== WHERE && i !== WHEN)).flatMap((a) => a.match(/\p{Lu}[\p{L}\p{N}&'’-]*/gu) || []);
-  const texts = says([hi.h, en.h, hi.pn, en.pn, ...answers, ...bolds, ...names]);
+  const texts = says([hi.h, en.h, ...heads.hi, ...heads.en, hi.pn, en.pn, ...spots.hi, ...spots.en, ...named, ...answers, ...bolds, ...names]);
   const words = foldText(texts.join(" ")).trim().split(" ");
-  const own = [titleCased(en.h) ? "" : en.h, ...says([hi.h, hi.q[0], en.q[0], ...bolds])]; // names in their own capital letters
+  const own = [...[en.h, ...heads.en].filter((h) => !titleCased(h)), ...says([hi.h, hi.q[0], en.q[0], ...bolds])]; // names in their own capital letters
   const first = own.flatMap((t) => t.match(NAME) || []).map((name) => (name.match(/(?<!\S)\p{Lu}/gu) || []).join("").toLowerCase());
   const short = [
     ...texts.flatMap((t) => t.match(SHORT) || []).filter((w) => w === w.toUpperCase() || !STOP.has(w.toLowerCase())).map((w) => w.toLowerCase()),
@@ -46,8 +47,7 @@ function wordsOf(it, stocks) {
   return new Set([
     ...words.filter((w) => !COMMON.has(w) && (w.length > 1 || /[ऀ-ॿ]/.test(w))),
     ...short.map((w) => `^${w}`),
-    ...(it.loc.s ? [`@${it.loc.s}`] : []),
-    ...(it.loc.s && it.loc.d ? [`@${it.loc.s}/${it.loc.d}`] : []),
+    ...it.areas.flatMap(({ loc }) => (loc.s ? [`@${loc.s}`, ...(loc.d ? [`@${loc.s}/${loc.d}`] : [])] : [])),
     ...stocks.map((s) => `$${s}`),
   ]);
 }
@@ -60,10 +60,11 @@ export function dayFiles(items, { keysOf, cap, stocksOf, notes }) {
   const all = inOrder(items, keysOf);
   const files = {};
   // (nobody can read the Hindi of a few stories: their place in the Hindi files stays empty, see "langs" in build.mjs)
-  const row = (it, l) => (it.langs.includes(l) ? { ...it[l], g: it.g, p: `${it.loc.s || ""}/${it.loc.d || ""}`, n: it.s.also?.length || 0 } : {});
+  const row = (it, l) => (it.langs.includes(l) ? { ...it[l], g: it.g, p: `${it.p[0]}/${it.p[1]}`, n: it.others.length } : {});
   for (const l of LANGS) chunks(all, ROWS).forEach((some, i) => (files[`${l}${i}.gz`] = gz(Object.fromEntries(COLUMNS.map((c) => [c, some.map((it) => row(it, l)[c])])))));
-  const words = ({ h, src, pn, b, q }) => ({ h, src, pn, b, q });
-  const whole = ({ s, g, t, hi, en }) => ({ i: s.id, t, u: s.u, pub: s.pub, also: s.also, img: s.img, g, fix: notes.get(s.id), hi: words(hi), en: words(en) });
+  const words = ({ h, src, pn, b, q, by }) => ({ h, src, pn, b, q, by });
+  const links = (others) => (others.length ? others.map(({ u, pub }) => ({ u, pub })) : undefined);
+  const whole = ({ s, others, g, t, hi, en }) => ({ i: s.id, aka: s.aka, t, u: s.u, pub: s.pub, also: links(others), img: en.img, photo: s.img ? undefined : s.fill?.img?.pub, g, fix: noteOf(s, notes), hi: words(hi), en: words(en) });
   chunks(all, STORIES).forEach((some, i) => (files[`s${i}.gz`] = gz(some.map(whole))));
 
   const lists = {};
@@ -74,7 +75,9 @@ export function dayFiles(items, { keysOf, cap, stocksOf, notes }) {
 
   const found = new Map(); // word -> numbers
   all.forEach((it, n) => wordsOf(it, stocksOf(it)).forEach((w) => (found.get(w) || found.set(w, []).get(w)).push(n)));
-  return { files, part: { ids: all.map((it) => it.s.id), words: [...found].map(([w, ns]) => [w, ns[0], ns[ns.length - 1], pack(ns).split(" ").slice(1).join(" ")]) } };
+  // (aka: the former addresses of stories that are a part of one of these now)
+  const aka = all.flatMap((it, n) => (it.s.aka || []).map((id) => [id, n]));
+  return { files, part: { ids: all.map((it) => it.s.id), aka, words: [...found].map(([w, ns]) => [w, ns[0], ns[ns.length - 1], pack(ns).split(" ").slice(1).join(" ")]) } };
 }
 
 // ---------- the files of all days together ----------
@@ -92,7 +95,7 @@ export function sharedFiles(days, v) {
       text.set(w, `${text.has(w) ? `${text.get(w)} ` : ""}${(from + first - (last.get(w) || 0)).toString(36)}${steps && ` ${steps}`}`);
       last.set(w, from + end);
     }
-    part.ids.forEach((id, n) => (ids[id.slice(0, 2)] ||= []).push(`${id.slice(2)} ${(from + n).toString(36)}`));
+    for (const [id, n] of [...part.ids.map((id, n) => [id, n]), ...(part.aka || [])]) (ids[id.slice(0, 2)] ||= []).push(`${id.slice(2)} ${(from + n).toString(36)}`);
   }
   const at = [];
   let lines = [];

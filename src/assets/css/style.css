@@ -246,6 +246,10 @@ b, strong { font-weight: 600; }
 .btn--go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .btn--go:hover { filter: brightness(1.08); }
 .it__src { font-size: .88rem; font-weight: 500; }
+/* several newspapers have the same news: a line of its own with all their links */
+.it__all { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; font-size: .95rem; }
+.it__all b { flex-basis: 100%; }
+.it__all .it__src { padding: 3px 0; }
 .badge { display: inline-block; font-size: .72rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--card-2); color: var(--warn); border: 1px solid var(--line); vertical-align: 1px; }
 .badge--big { background: var(--down); color: #fff; border-color: transparent; margin-right: 6px; }
 .empty { color: var(--muted); padding: 24px 6px; text-align: center; }
@@ -274,6 +278,8 @@ b, strong { font-weight: 600; }
 .qa dt { font-weight: 600; color: var(--accent); white-space: nowrap; }
 .qa dd { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .qa__row--no dd { color: var(--muted); }
+.qa small { color: var(--muted); font-size: .84em; }
+.it__also, .qa small { display: inline-block; } /* ("+12 more newspapers" and a newspaper's name stay on one line) */
 .qa__coming, .qa__wait { margin: 0; color: var(--muted); }
 .sum ~ .qa__wait { margin-top: 12px; }
 .qa__snip { display: block; color: var(--text); margin-top: 6px; }
@@ -289,6 +295,7 @@ b, strong { font-weight: 600; }
 .pop--sheet .pop__img { height: 150px; }
 .pop__h { font-size: 1.15em; margin: 0 0 4px; }
 .pop__meta { margin: 0 0 12px; font-size: .82em; color: var(--muted); }
+.pop .it__all { margin-top: 10px; }
 
 /* ---------- the panel "Your place": a pop-up box from below on phones, in the middle on computers ---------- */
 /* --vh: the height that can be seen, --kb: the height of the phone's keyboard (both from panel.js) */

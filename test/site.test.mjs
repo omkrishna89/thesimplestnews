@@ -46,6 +46,18 @@ test("all 15 questions show, in the reader's order; what the story does not say 
   for (const l of ["hi", "en"]) assert.equal(new Set(T[l].q).size, QUESTIONS.length);
 });
 
+test("an answer from another newspaper has its name in small letters; the line under a headline counts the newspapers", () => {
+  const q = QUESTIONS.map((k) => `${k}!`);
+  const html = qaHTML({ q, by: { 14: "NDTV", 1: "A <b>" } }, "en");
+  assert.deepEqual([dds(html)[14], dds(html)[1], dds(html)[0]], ["how_old! <small>(NDTV)</small>", "who! <small>(A &lt;b&gt;)</small>", "what!"]);
+  assert.doesNotMatch(qaHTML({ q }, "en"), /<small>/);
+  const card = (n, l) => itemHTML({ i: "abc", t: 1, u: "https://news.example/a", img: "", g: [], h: "Head", src: "Mint", pn: "", m: 5, k: 1, n }, l, ctx);
+  assert.match(card(2, "en"), /<span class="it__also">\+2 more newspapers<\/span>/);
+  assert.match(card(1, "en"), /\+1 more newspaper</);
+  assert.match(card(2, "hi"), /\+2 और अखबार</);
+  assert.doesNotMatch(card(undefined, "en") + card(0, "en"), /it__also/);
+});
+
 test("a story from before the last 6 questions shows the 9 it was asked", () => {
   const html = storyHTML({ q: nine("Not mentioned") }, "en");
   assert.deepEqual(dts(html), ["What?", "Who?", "Whom?", "Whose?", "When?", "Why?", "Which?", "Where?", "How?"]);

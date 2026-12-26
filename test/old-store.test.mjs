@@ -265,6 +265,18 @@ test("somebody deletes the branch: the next run puts it back", async () => {
   assert.deepEqual(saved(), ["2026-03-14"]);
 });
 
+test("a story from several newspapers: the saved day keeps its answers, links and former addresses; it can be removed under any of them", async () => {
+  github();
+  await run();
+  const more = { fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: { en: "NDTV", hi: "एनडीटीवी" } } } }, aka: ["former1", "former2"], p0: 5, ck: 1 };
+  save(dbOf([...news(8), story("many", "2026-03-13", more), story("other", "2026-03-13")]));
+  const kept = dayOn("2026-03-13").stories.find((s) => s.id === "many");
+  assert.deepEqual([kept.fill, kept.aka, kept.also.length, kept.p0, kept.ck], [more.fill, more.aka, 1, undefined, undefined]);
+  await run();
+  save(dbOf(news(7)), { remove: new Set(["former2"]) });
+  assert.deepEqual(idsOn("2026-03-13").sort(), ["a13", "b13", "other"]);
+});
+
 test("the same news from another website, when its story has moved to the older days", async () => {
   github();
   await run();
@@ -291,7 +303,7 @@ let corrections = new Map();
 const make = (day) => {
   made.push(day.day);
   const v = (s, l) => ({ i: s.id, t: s.p / 1000, h: s.a[l].h, src: s.pub[l], pn: "", img: s.img, g: s.a.g, m: s.a.imp, sc: s.sc, b: s.a[l].p, q: s.a[l].q });
-  const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
+  const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, areas: [{ loc: s.loc, sc: s.sc }], others: s.also || [], heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, named: [], p: [s.loc.s || "", s.loc.d || "", "", ""], g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
   return dayFiles(items, { keysOf: () => ["in/all"], cap: (x) => x, stocksOf: () => [], notes: corrections });
 };
 const site = (stories, { remove = new Set(), notes = new Map(), room = 1e9 } = {}) => {
