@@ -539,10 +539,15 @@ export function sortBody(items, variant = 0) {
   };
 }
 
+// Two slips Cloudflare's AI makes now and then (in 2 of 5 answers on 26 December 2026): {"text","A sentence"} instead of
+// {"text":"A sentence"}, and no "},{" between two points (the later one would then silently take the place of the first)
+const QUOTED = '"(?:[^"\\\\]|\\\\.)*"';
+const NEXT_POINT = new RegExp(`("text"\\s*:\\s*${QUOTED}\\s*,\\s*"label"\\s*:\\s*${QUOTED})\\s*,\\s*(?="text"\\s*:)`, "g");
+const fixSlips = (s) => s.replace(/(\{\s*"[^"\\]*"|,\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:").replace(NEXT_POINT, "$1},{");
 // The answer as JSON, even when Gemini wraps it in ``` fences or adds a sentence around it. A list cut off in the middle
 // (the answer reached its longest length) gives the entries that are complete.
 export function parseAnswer(raw) {
-  const s = String(raw || "").replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "");
+  const s = fixSlips(String(raw || "").replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ""));
   try {
     return JSON.parse(s);
   } catch {}
@@ -799,8 +804,8 @@ const inLang = (s, lang) => (lang === "hi" ? DEVA.test(s) : !DEVA.test(s));
 // Names and short forms may stand in English letters in Hindi ("OpenAI", "UPI", "GST 2.0"), a phrase may not
 const wrongLang = (s, lang) => (lang === "hi" ? !DEVA.test(s) && (s.match(/\b[a-z]{2,}\b/g) || []).length >= 2 : DEVA.test(s));
 const MOST_POINTS = 4;
-// The points of a story: [["What happened", "39 village heads …"], …]. A point without a label or a sentence, in the
-// wrong language, or saying the same as an earlier one is left out.
+// The points of a story: [["What happened", "39 village heads …"], …]. One without a sentence, in the wrong language, or
+// saying the same as an earlier one is left out. Readers don't see the labels: a sentence without one stays.
 const SPARE = { en: ["Also", "Good to know", "And"], hi: ["यह भी", "खास बात", "और"] }; // instead of a label used before
 const FIRST = { en: "What happened", hi: "क्या हुआ" };
 const NOTE = { en: "Good to know", hi: "खास बात" };
@@ -821,7 +826,7 @@ function pointsOf(list, lang, most = MOST_POINTS) {
     // "**What happened:** 39 …": the label again in front of the sentence
     const again = /^(?:\*\*)?([^:*]{2,45}):(?:\*\*)?\s+/.exec(text);
     if (again && again[1].trim().toLowerCase() === label.toLowerCase()) text = marked(text.slice(again[0].length));
-    if (label && wrongLabel(label, lang)) label = (out.length ? NOTE : FIRST)[lang]; // its sentence is fine
+    if (!label || wrongLabel(label, lang)) label = (out.length ? NOTE : FIRST)[lang]; // its sentence is fine
     if (isNotSaid(label) || isNotSaid(text) || text.length < 12 || !inLang(text, lang)) continue;
     label = plainWords(label, lang);
     text = plainWords(text, lang);

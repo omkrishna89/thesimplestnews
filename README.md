@@ -164,7 +164,7 @@ The Worker only works for thesimplestnews.com.
 The Worker asks **Cloudflare's own free AI** first (a free daily allowance of "neurons"), and Google's free **Gemma** only as a backup:
 - **Headlines:** Mistral Small 3.1 (about 1 second), then other models. One that needs more than 12 seconds, is busy or fails rests for
   10 minutes and the next one is asked (at most 3).
-- **Points and answers of a story:** Google's Gemma 4 26B on Cloudflare (good simple Hindi, about 45 neurons a story), then Mistral Small 3.1,
+- **Paragraph and answers of a story:** Google's Gemma 4 26B on Cloudflare (good simple Hindi, about 45 neurons a story), then Mistral Small 3.1,
   then SEA-LION. The page shows each part as soon as it is written. If nothing comes within 9 seconds, the next model is asked.
 
 To choose the models yourself, add plain-text variables in **Settings** → **Variables and Secrets**:

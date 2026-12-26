@@ -686,9 +686,15 @@ function withDate(s, lang, published) {
   const d = ist(published - back * 86400e3);
   return s.replace(WEEKDAY_NAMES[L][day], `${WEEKDAY_NAMES[L][day]}, ${d.getUTCDate()} ${MONTH_NAMES[L][d.getUTCMonth()]}`);
 }
-const readStory2 = (text, lang, published = 0, most = 4) => checked(firstObject(String(text || "").replace(/```(?:json)?/gi, "")), lang, published, false, most);
+const readStory2 = (text, lang, published = 0, most = 4) => checked(firstObject(fixSlips(String(text || "").replace(/```(?:json)?/gi, ""))), lang, published, false, most);
+// Two slips the AI makes now and then: {"text","A sentence"} instead of {"text":"A sentence"}, and no "},{" between two
+// points (the later one would then silently take the place of the first)
+const QUOTED = '"(?:[^"\\\\]|\\\\.)*"';
+const NEXT_POINT = new RegExp(`("text"\\s*:\\s*${QUOTED}\\s*,\\s*"label"\\s*:\\s*${QUOTED})\\s*,\\s*(?="text"\\s*:)`, "g");
+const fixSlips = (s) => s.replace(/(\{\s*"[^"\\]*"|,\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:").replace(NEXT_POINT, "$1},{");
 // What is complete in an answer that is still being written: everything before its last comma, with its brackets closed
 function soFar(text) {
+  text = fixSlips(text);
   const from = text.indexOf("{");
   if (from < 0) return null;
   const open = [];

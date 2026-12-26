@@ -453,6 +453,22 @@ test("Worker: a story is sent part by part while the AI writes it, and whole at 
   assert.deepEqual(plain.data.story, story);
 });
 
+test("Worker: two slips of the AI cost no sentence and no second request, also while the story is still being written", async () => {
+  const site = "https://slips.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE });
+  const points = [...LIVE.points, { text: "पुलिस ने दोनों को पकड़ लिया है।", label: "अब क्या हुआ" }];
+  const good = JSON.stringify({ ...LIVE, points });
+  const slips = { a: good.replaceAll('{"text":', '{"text",'), b: good.replaceAll('"},{"text":', '","text":') };
+  for (const [page, text] of Object.entries(slips)) {
+    assert.notEqual(text, good);
+    const AI = cloudflare(() => pieces(text, { gap: 12 }));
+    const r = await readLive({ url: `${site}/${page}` }, { ...env, AI });
+    assert.equal(AI.asked.length, 1, "the next model is not needed");
+    assert.deepEqual(r.lines.at(-1).story.p, points.map((x) => [x.label, x.text]));
+    assert.ok(r.lines[0].part.p.length, "sentences show before the rest is written");
+  }
+});
+
 test("Worker: a model that says nothing for too long, or breaks off, is replaced by the next one; an error comes as the last line", async () => {
   const site = "https://slow.example.com";
   internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE });
