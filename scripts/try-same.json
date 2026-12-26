@@ -1,5 +1,6 @@
 {
-"runs": [{"model":"gemini-flash-lite-latest","size":65},{"model":"gemini-3.8-flash","size":65},{"model":"gemini-flash-latest","size":65}],
+"maxTries": 11,
+"runs": [{"model":"gemma-4-31b-it","size":26,"only":[0,1,2,3],"pause":62},{"model":"gemma-4-26b-a4b-it","size":26,"only":[0,1,2,3],"pause":62}],
 "asks": [
 ["12a836652e06",["51182c858166"]],
 ["91b061f4585b",["4c6b8d22c648","5d3f61616149"]],

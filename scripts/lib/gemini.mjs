@@ -504,7 +504,7 @@ const JSON_SHAPE = `Reply with JSON only, with the same fields as the answer of 
 "groups" may only use: ${CHOICES.join(", ")}. "scope" is one of: ${SCOPES.join(", ")}.`;
 // How much Gemini thinks before it answers: sorting headlines needs none; writing gets better with it (it costs time,
 // but nothing of the free limit, which counts requests)
-const THINK = { sort: "minimal", write: process.env.GEMINI_THINK || site.gemini.think || "medium", same: "high" };
+const THINK = { sort: "minimal", write: process.env.GEMINI_THINK || site.gemini.think || "medium" };
 
 const generation = (variant, schema, maxOutputTokens, temperature, thinkingLevel) => ({
   temperature,
@@ -654,7 +654,7 @@ async function callModel(model, makeBody, key) {
     }
     const json = JSON.parse(text);
     const first = json.candidates?.[0];
-    const raw = first?.content?.parts?.map((p) => p.text || "").join("") || "";
+    const raw = (first?.content?.parts || []).map((p) => (p.thought ? "" : p.text || "")).join("").replace(/^\s*<thought>[\s\S]*?<\/thought>/, "");
     // Google refuses to write about something in this request: the same request would be refused again
     const refused = json.promptFeedback?.blockReason || (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(first?.finishReason || "") && first.finishReason);
     if (!raw.trim() && refused) throw Object.assign(new Error(`${model}: Google refused this request (${refused})`), { unreadable: true, refused: true });
@@ -795,11 +795,18 @@ const SAME_SCHEMA = {
   properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
   required: ["answers"],
 };
+// (Google's Gemma has other limits than Gemini, so the rules stand in the question itself, and thinking comes first in
+// every request shape)
 export function sameBody(asks, variant = 0) {
   return {
-    systemInstruction: { parts: [{ text: `${RULES}\nReply with JSON only: {"answers":[{"n":1,"same":["A"],"next":["C"]}]}` }] },
-    contents: [{ role: "user", parts: [{ text: asksText(asks) }] }],
-    generationConfig: generation(variant, SAME_SCHEMA, 60000, 0, THINK.same),
+    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: {"answers":[{"n":1,"same":["A"],"next":["C"]},{"n":2,"same":[],"next":[]}]}\n\n${asksText(asks)}` }] }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 30000,
+      ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
+      ...(variant === 0 ? { responseSchema: SAME_SCHEMA } : {}),
+      thinkingConfig: { thinkingLevel: "high" },
+    },
   };
 }
 // asks: [{ story, near: [{ story }] }]. Returns { model, usage, answers }: for each of them "same", "next" or "other" for

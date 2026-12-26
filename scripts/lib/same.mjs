@@ -72,12 +72,13 @@ export function finder(stories) {
     for (const [w, x] of v) v.set(w, x / length);
     return v;
   };
-  const vectors = new Map(list.map((s, i) => [s, { en: vector(texts[i].en, "en"), hi: vector(texts[i].hi, "hi"), head: vector(texts[i].head, "hi") }]));
+  // (named by the link: two records may exchange their texts, see join.mjs)
+  const vectors = new Map(list.map((s, i) => [s.u, { en: vector(texts[i].en, "en"), hi: vector(texts[i].hi, "hi"), head: vector(texts[i].head, "hi") }]));
   // word -> the numbers of the stories that have it (in the order of their time) and its weight in each of them
   const places = { en: new Map(), hi: new Map() };
   list.forEach((s, i) => {
     for (const l of LANGS)
-      for (const [w, x] of vectors.get(s)[l]) {
+      for (const [w, x] of vectors.get(s.u)[l]) {
         if (!places[l].has(w)) places[l].set(w, { at: [], x: [] });
         const at = places[l].get(w);
         at.at.push(i);
@@ -91,7 +92,7 @@ export function finder(stories) {
     return sum;
   };
   const signalsOf = (a, b) => {
-    const [x, y] = [vectors.get(a), vectors.get(b)];
+    const [x, y] = [vectors.get(a.u), vectors.get(b.u)];
     return { en: alike(x.en, y.en), hi: alike(x.hi, y.hi), head: alike(x.head, y.head), far: isFar(a, b), hours: Math.min(WITHIN, Math.abs(a.p - b.p)) / WITHIN, paper: a.pub?.en === b.pub?.en ? 1 : 0 };
   };
   const like = (a, b) => {
@@ -113,7 +114,7 @@ export function finder(stories) {
     const [first, end] = [from(times, s.p - WITHIN), from(times, s.p + WITHIN + 1)];
     const sum = new Map();
     for (const l of LANGS)
-      for (const [w, x] of vectors.get(s)[l]) {
+      for (const [w, x] of vectors.get(s.u)[l]) {
         const { at, x: xs } = places[l].get(w);
         if (at.length > list.length / 8) continue; // (a word of every eighth story says nothing)
         for (let k = from(at, first); k < at.length && at[k] < end; k++) sum.set(at[k], (sum.get(at[k]) || 0) + x * xs[k]);
@@ -125,7 +126,7 @@ export function finder(stories) {
       .map(([i]) => ({ story: list[i], like: like(s, list[i]) }))
       .sort((a, b) => b.like - a.like);
   };
-  return { like, signalsOf, closest, has: (s) => vectors.has(s) };
+  return { like, signalsOf, closest, has: (s) => vectors.has(s.u) };
 }
 
 // ---------- 2. the question to Gemini ----------
