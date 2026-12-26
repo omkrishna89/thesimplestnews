@@ -1,7 +1,7 @@
 # The Simplest News — TheSimplestNews.com
 
 Every news story in the **shortest, simplest words**, in **Hindi and English**, updated by itself every 30 minutes.
-Each headline opens the story in **3–4 short points** (each with its own label: **What happened:** … **Why now:** … **The catch:** …)
+Each headline opens the story in **one short paragraph** (3–4 simple sentences, the important names and numbers in bold)
 and short answers to **15 questions**: what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far, how old.
 
 It costs nothing to run:
@@ -18,7 +18,7 @@ It costs nothing to run:
 | Feature | How it works |
 | --- | --- |
 | News from many websites | 377 free news feeds: national (NDTV, The Hindu, ThePrint, India Today, BBC Hindi, Aaj Tak…), world, the groups, 10 states and **275 districts** (UP, Bihar, MP, Rajasthan, Delhi, Haryana, Jharkhand, Uttarakhand, Chhattisgarh, Himachal). List: `config/sources.json` |
-| Shortest headline + 3–4 points + 15 answers | Gemini reads the full article (only where the website's robots.txt allows) and writes both languages. **Points:** one simple sentence each, with a label made for that story and its key names in bold. **Answers:** as few words as possible; what the story does not say is shown as "Not mentioned" / "जानकारी नहीं". **Simple words:** hard words are explained in brackets, and newspaper words that still slip in are swapped for everyday ones (`config/words-en.json`, `config/words-hi.json`). Stories written before 25 December 2026 have the older 9 answers and no points |
+| Shortest headline + one paragraph + 15 answers | Gemini reads the full article (only where the website's robots.txt allows) and writes both languages. **Paragraph:** 3–4 simple sentences that tell the story like a friend would: what happened, how it came to this, why it matters, what comes next. The key names and numbers are in bold. **Answers:** as few words as possible; what the story does not say is shown as "Not mentioned" / "जानकारी नहीं". **Simple words:** hard words are explained in brackets, and newspaper words that still slip in are swapped for everyday ones (`config/words-en.json`, `config/words-hi.json`). Stories written before 25 December 2026 have the older 9 answers and no paragraph |
 | Fast on phones | The lists carry only headlines; a tap fetches the story's own small page (about 8 KB), so a list loads in half the data |
 | "Where?" = the complete location | Always `[exact spot,] place (tehsil X, district Y), state, country`, e.g. **Sadar Hospital, Supaul (tehsil Supaul, district Supaul), Bihar, India** — in Hindi **जैदपुर (तहसील नवाबगंज, ज़िला बाराबंकी), उत्तर प्रदेश, भारत**. The website builds it from the place details Gemini gives with every story, so old and new stories look the same. A part that is not known is left out (the tehsil is never guessed). News about a whole state, the whole country or several places keeps Gemini's words (**Bihar, India** · **Bihar and Jharkhand, India**); news from outside India has no tehsil or district (**Paris, France**). Code: `scripts/lib/answers.mjs` |
 | 11 groups — and only these | Scams & Fraud (online, bank and UPI frauds, fake calls, digital arrest, job/loan/investment scams, big money scams and corruption), Startups, AI, Business, Stock Market, Politics, Govt Schemes, Bank & Money, Farming & Mandi, Tech & Mobiles, Science & Space. Every other story (cricket and sports, films, crime, accidents, weather, religion, jobs and exam results, health, schools and colleges, cars and bikes, gold and silver prices…) is left out, so all news fits in Gemini's free limit. **All scam and fraud news is only in Scams & Fraud** (not also in Bank & Money, Business…). List: `config/groups.json` |
@@ -29,10 +29,10 @@ It costs nothing to run:
 | Area tabs on every group | District · State · Country · World. **World shows all news** (India’s and the rest of the world’s). When a district has fewer than 5 stories, its state's newest ones follow below them ("More from Rajasthan"). A nearly empty tab shows a link like "See 94 stories in Country →" |
 | The reader's place | A tap on 📍 in the top bar opens the panel **Your place**: a **GPS** button; a box for the town, tehsil, district or **PIN code** (Hindi or English); and lists to tap (state → district → town). The phone finds the name of the place itself, with map files from our own site: the exact position is never sent anywhere, and only the names of state, district and town are kept, on the reader's phone. When GPS does not work, the panel says why and what to do. Until the reader has set a place, it is guessed from their internet connection and shown as a question ("Jaipur?"). Code: `src/assets/js/panel.js` (the panel), `src/assets/js/place.js` (finding places) |
 | Search | The search box on Home (and 🔍 in the top bar of every page) looks through every story of the last 7 days, in both languages, with the same tabs, sort and day choices. If it finds little, it goes on through the **older days (up to 90)** by itself; else the button **Search older news** does that. Spellings are forgiven (janata = janta, bharatiya = bhartiya, हिन्दी = हिंदी, कॉकरोच = कोकरोच) and small typing mistakes too; rare words count most (a common word like "party" may be missing); short forms work both ways (Cockroach Janta Party = CJP). Code: `src/assets/js/search.js` |
-| News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its points and 15 answers from the article right then: they appear part by part, the first point after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
+| News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its paragraph and 15 answers from the article right then: they appear part by part, the first sentence after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
 | 🔥 Trending | Only on Home, under the search box: what India searches on Google right now (Google Trends' free feed, every 30 minutes; Hindi and English topics, only the ones in our groups). Names are written properly (rajat patidar → **Rajat Patidar**, ben vs mah → **Bengal vs Maharashtra**). One line; **More ▾** shows the rest. Tap a topic to search it |
-| Click a headline | 1st click: the points and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
-| Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the points and all the answers |
+| Click a headline | 1st click: the paragraph and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
+| Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the paragraph and all the answers |
 | Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to), up to 90 days back. At the end of a list, **Older news** goes on with the days before the last 7, one day at a time |
 | Page width | The news uses the full width. A right-hand column appears only for the side ad, once AdSense is on |
 | Look | Dark by default, **Light** button next to हिंदी / English. The language follows the phone; the reader's choice is remembered |
@@ -143,7 +143,7 @@ GitHub's own timer often starts hours late, or not at all. A free outside timer 
 ### Step 10 — News from the whole internet in simple words (free Cloudflare Worker)
 News from other websites in the search results comes with those websites' own long headlines. A small free program on
 Cloudflare (a "Worker", `worker/rewrite.js`) lets AI write each headline in the shortest, simplest words, and the story's
-points and 15 answers when a reader opens it. It uses Cloudflare's own free AI, so the site's own stories are not slowed down.
+paragraph and 15 answers when a reader opens it. It uses Cloudflare's own free AI, so the site's own stories are not slowed down.
 Your Gemini key stays secret inside Cloudflare. No card is needed; Cloudflare's free plan allows 100,000 Worker requests a day.
 The Worker only works for thesimplestnews.com.
 1. Sign up: <https://dash.cloudflare.com/sign-up> → email + password → confirm the email.
@@ -164,7 +164,7 @@ The Worker only works for thesimplestnews.com.
 The Worker asks **Cloudflare's own free AI** first (a free daily allowance of "neurons"), and Google's free **Gemma** only as a backup:
 - **Headlines:** Mistral Small 3.1 (about 1 second), then other models. One that needs more than 12 seconds, is busy or fails rests for
   10 minutes and the next one is asked (at most 3).
-- **Points and answers of a story:** Google's Gemma 4 26B on Cloudflare (good simple Hindi, about 45 neurons a story), then Mistral Small 3.1,
+- **Paragraph and answers of a story:** Google's Gemma 4 26B on Cloudflare (good simple Hindi, about 45 neurons a story), then Mistral Small 3.1,
   then SEA-LION. The page shows each part as soon as it is written. If nothing comes within 9 seconds, the next model is asked.
 
 To choose the models yourself, add plain-text variables in **Settings** → **Variables and Secrets**:
@@ -255,7 +255,7 @@ The borders are only good for finding a district's name: never draw them as a ma
   **Gemma 4** there writes the stories, 2 a request, at most 6 requests a run. Cloudflare's
   free allowance (10,000 "neurons" a day, from 5:30 am India time) is shared with the site's visitors, so the robot uses
   only **half**, and sorting at most a fifth of that half (about 500 headlines and 85 stories a day; `db.cfUse` counts it).
-  Gemini thinks before it writes (`gemini` → `think`): slower, but simpler words, and labels and answers that fit. If Google
+  Gemini thinks before it writes (`gemini` → `think`): slower, but simpler words, and sentences and answers that fit. If Google
   refuses a request because of one odd story, the robot asks again with half of the stories until it has found that one, and leaves only it out.
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
@@ -265,6 +265,19 @@ The borders are only good for finding a district's name: never draw them as a ma
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,
   numbers and names fit; everything else stays as it was, and no story is asked more than twice. Stories written earlier are
   repaired in the last hour of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
+- **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
+  The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
+  (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the
+  same stories once more; when that keeps happening, Cloudflare's free AI writes. Stories that were saved with broken Hindi before this
+  was checked are shown in English only, until Gemini has written them again (in the older days, where that is not possible any more,
+  they stay in English). A single damaged word ("राजास्थान") is replaced by the article's own word when that is nearly the same.
+- **Hindi names of places:** a district's name comes from the official list, a town's name is the one most stories write. Other spellings
+  of it, and garbled names that no news website writes ("कन्नामयंल" for Kanayannur), are replaced in the stories.
+  In the log: "the Hindi of this answer … is broken", "damaged words put right" (each with its story's id) and "learned Hindi names";
+  in `db.runLog`: `broken`, `words`.
+- **Wrong amounts:** in about 1 of 100 stories with big amounts Gemini makes one of them 10 or 100 times too big or too small in one of
+  the two languages ("30 लाख" became "30 million"). The robot compares both versions, sentence by sentence, with the article
+  (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right. In `db.runLog`: `amounts`.
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
   more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.

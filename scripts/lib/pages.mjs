@@ -137,11 +137,11 @@ ${footer()}
   };
 
 
-  // Each language gets its own newest stories (a story without its summary yet is shown only in its own language).
+  // Each language gets its own newest stories (langs: the languages a story is shown in).
   const staticLists = (items, n = ctx.staticN || 30) =>
     ["hi", "en"]
       .map((lang) => {
-        const list = items.filter((it) => it.ok || it.s?.l === lang).slice(0, n).map((it) => it[lang]);
+        const list = items.filter((it) => it.langs.includes(lang)).slice(0, n).map((it) => it[lang]);
         const chunks = [list.slice(0, 6), list.slice(6, 18), list.slice(18)];
         return `<div class="list l-${lang}" lang="${lang}" data-static>${chunks
           .map((c, i) => `<div class="list__chunk">${c.map((it) => itemHTML(it, lang, ctx.render)).join("\n")}</div>${i < 2 && c.length ? ad("infeed", "ad--feed") : ""}`)
@@ -193,7 +193,7 @@ ${rel("hi")}${rel("en")}
 </div>
 ${sidebar()}
 </main>`;
-    // what happened, in one sentence (the first point; the first answer of a story written before the points)
+    // what happened, in one sentence (the first one of the paragraph; the first answer of a story written before 25 December 2026)
     const gist = (lang) => unbold(L(lang).b?.[0]?.[1] || L(lang).q?.[0] || "");
     const jsonld = {
       "@context": "https://schema.org",

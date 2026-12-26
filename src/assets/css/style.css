@@ -265,11 +265,9 @@ b, strong { font-weight: 600; }
 .ox__gn { margin: 16px 0 0; text-align: center; }
 .ox__gn .btn { white-space: normal; text-align: center; max-width: 100%; }
 
-/* the story in 3-4 points, each with its own bold label */
-.pts { list-style: none; margin: 0; padding: 0; display: grid; gap: .6em; font-size: .98em; }
-.pts li { position: relative; padding-left: 1.05em; line-height: 1.5; overflow-wrap: anywhere; }
-.pts li::before { content: ""; position: absolute; left: .15em; top: .58em; width: .38em; height: .38em; border-radius: 50%; background: var(--accent); }
-.pts + .qa { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
+/* the story in 3-4 sentences: one paragraph */
+.sum { margin: 0; max-width: 48em; line-height: 1.6; overflow-wrap: anywhere; }
+.sum + .qa { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
 /* the answers to the 15 questions */
 .qa { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: .96em; }
 .qa__row { display: contents; }
@@ -277,7 +275,7 @@ b, strong { font-weight: 600; }
 .qa dd { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .qa__row--no dd { color: var(--muted); }
 .qa__coming, .qa__wait { margin: 0; color: var(--muted); }
-.pts ~ .qa__wait { margin-top: 12px; }
+.sum ~ .qa__wait { margin-top: 12px; }
 .qa__snip { display: block; color: var(--text); margin-top: 6px; }
 
 /* ---------- pop-up box ---------- */
@@ -350,7 +348,7 @@ html.is-fixed body { padding-right: var(--bar, 0); }
 .st__fig img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); background: var(--card-2); }
 .st__fig figcaption { font-size: .76rem; color: var(--muted); margin-top: 4px; }
 .st__ans { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-.st__ans .pts { font-size: 1.06em; }
+.st__ans .sum { font-size: 1.08em; }
 .st__ans .qa { font-size: 1.02em; gap: 9px 14px; }
 .st__src { margin-top: 20px; }
 .st__src h2, .rel h2 { font-size: 1.1rem; }

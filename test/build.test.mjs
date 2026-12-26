@@ -10,7 +10,7 @@ import { test } from "node:test";
 test("the website builds and has the key pages", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-"));
   const now = Date.now();
-  // a story from before the points: 9 answers; the 5th is "where" (Gemini's own short answer: the website completes it)
+  // a story from before 25 December 2026: 9 answers; the 5th is "where" (Gemini's own short answer: the website completes it)
   const nine = (p, where) => Array.from({ length: 9 }, (_, i) => (i === 4 && where ? where : `${p} ${i}`));
   const story = (id, extra) => ({ id, u: `https://news.example/${id}`, src: "f", pub: { en: "Amar Ujala", hi: "अमर उजाला" }, l: "hi", t: `Title ${id}`, img: "", p: now - 3600e3, f: now, lv: "district", st: "up", d: "barabanki", pr: 4, s: "new", tr: 0, loc: { c: "in", s: "up", d: "barabanki" }, sc: "district", ...extra });
   const db = {
@@ -34,12 +34,12 @@ test("the website builds and has the key pages", () => {
       story("iii999", { s: "ok", a: { hi: { h: "हटाई गई खबर", q: nine("x") }, en: { h: "Removed story", q: nine("x") }, g: ["politics"], imp: 9, scope: "country", place: {}, at: now - 60e3 }, sc: "country" }), // removed by the editor
       story("fff666", { s: "skip", a: { hi: { h: "क्रिकेट", q: nine("x") }, en: { h: "Cricket match", q: nine("x") }, g: [], imp: 5, scope: "country", place: {}, at: now - 60e3 } }),
       story("ggg777"),
-      // the new format: 3-4 points, and answers to 15 questions
+      // the new format: 3-4 sentences (with labels that readers don't see), and answers to 15 questions
       story("jjj000", {
         s: "ok", p: now - 3600e3 - 1, st: "", d: "", sc: "world", loc: { c: "world" }, // (a moment before the first one, so on the same day)
         a: {
           hi: { h: "नई पार्टी बनी", p: [["क्या हुआ", "पेरिस में **नई पार्टी (NP)** बनी।"], ["आगे क्या", "मार्च में **पहला चुनाव** होगा।"]], q: [...nine("जवाब", "पेरिस"), "40 लोग", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं", "जानकारी नहीं"] },
-          en: { h: "New party starts", p: [["What happened", "A **New Party (NP)** started in Paris."], ["What's next", "Its **first election** is in March."]], q: [...nine("answer", "Paris"), "40 people", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned"] },
+          en: { h: "New party starts", p: [["What happened", "A **New Party (NP)** started in Paris."], ["What Wipro does next", "Its **first election** is in March, paid by Infosys."]], q: [...nine("answer", "Paris"), "40 people", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned", "Not mentioned"] },
           g: ["politics"], imp: 7, scope: "world", place: { country: "France", local: "Paris", local_hi: "पेरिस", country_hi: "फ़्रांस" }, at: now - 30 * 60e3,
         },
       }),
@@ -68,15 +68,15 @@ test("the website builds and has the key pages", () => {
   assert.match(storyPage, /<dd>Zaidpur \(district Barabanki\), Uttar Pradesh, India<\/dd>/);
   assert.match(storyPage, /<dd>जैदपुर \(ज़िला बाराबंकी\), उत्तर प्रदेश, भारत<\/dd>/);
   assert.equal((storyPage.match(/<dt>/g) || []).length, 18, "9 questions in each language");
-  // the new format on the story's page: the points and all 15 questions, in both languages
+  // the new format on the story's page: the paragraph and all 15 questions, in both languages
   const newPage = read("story/jjj000/index.html");
-  assert.match(newPage, /<div class="st__ans l-en" lang="en"><ul class="pts"><li><b class="pts__t">What happened:<\/b> A <b>New Party \(NP\)<\/b> started in Paris\.<\/li>/);
-  assert.match(newPage, /<div class="st__ans l-hi" lang="hi"><ul class="pts"><li><b class="pts__t">क्या हुआ:<\/b> पेरिस में <b>नई पार्टी \(NP\)<\/b> बनी।<\/li>/);
+  assert.match(newPage, /<div class="st__ans l-en" lang="en"><p class="sum">A <b>New Party \(NP\)<\/b> started in Paris\. Its <b>first election<\/b> is in March, paid by Infosys\.<\/p><dl class="qa">/);
+  assert.match(newPage, /<div class="st__ans l-hi" lang="hi"><p class="sum">पेरिस में <b>नई पार्टी \(NP\)<\/b> बनी। /);
   assert.equal((newPage.match(/<dt>/g) || []).length, 30, "15 questions in each language");
   assert.match(newPage, /<dt>How many\?<\/dt><dd>40 people<\/dd>/);
   assert.equal((newPage.match(/<dd>Not mentioned<\/dd>/g) || []).length, 5);
   assert.match(newPage, /<dd>Paris, France<\/dd>/);
-  assert.match(newPage, /"description":"A New Party \(NP\) started in Paris\."/, "search engines get the first point…");
+  assert.match(newPage, /"description":"A New Party \(NP\) started in Paris\."/, "search engines get the first sentence…");
   assert.match(newPage, /<meta name="description" content="पेरिस में नई पार्टी \(NP\) बनी। A New Party \(NP\) started in Paris\.">/);
   assert.doesNotMatch(newPage, /\*\*/, "…without the marks for bold");
   assert.match(read("politics/district/index.html"), /noindex/, "personal tabs are not for Google");
@@ -100,18 +100,19 @@ test("the website builds and has the key pages", () => {
   // the Stocks box: one file per company, found from any group
   assert.deepEqual(JSON.parse(read("data/hi/stock/reliance.json")).map((s) => s.i), ["ddd444"]);
   assert.deepEqual(JSON.parse(read("data/hi/stock/tcs.json")).map((s) => s.i), ["ddd444"]);
-  // the lists carry what a list shows; a story's points and answers are on its own page (k = it has one)
-  const oldPages = Date.now() < Date.parse("2027-01-03T00:00:00+05:30"); // (until then for pages opened before the points came)
+  // the lists carry what a list shows; a story's paragraph and answers are on its own page (k = it has one)
+  const oldPages = Date.now() < Date.parse("2027-01-03T00:00:00+05:30"); // (until then for pages opened before 25 December 2026)
   for (const l of ["hi", "en"]) {
     for (const f of [`${l}/world/all`, `${l}/in/politics`, `${l}/d/up/barabanki`, `${l}/search`]) {
       for (const s of JSON.parse(read(`data/${f}/${day}.json`))) {
-        assert.ok(!("b" in s), `no points in ${f}`);
+        assert.ok(!("b" in s), `no paragraph in ${f}`);
         assert.equal(s.q?.length, oldPages && s.k && !f.endsWith("/search") ? 9 : undefined, `no answers in ${f}`);
         assert.equal(s.k, ["aaa111", "jjj000"].includes(s.i) ? 1 : undefined, `${s.i} in ${f}`);
       }
     }
   }
   assert.equal(idx.stocks.hi.RELIANCE, 1);
+  assert.deepEqual([idx.stocks.en.INFY, idx.stocks.en.WIPRO], [1, undefined], "a company in a story's sentence counts, one in a hidden label does not");
   assert.equal(idx.stocks.en.RELIANCE, undefined, "a Hindi story without its summary yet is not in the English files");
   assert.ok(idx.days.search.length >= 1 && Array.isArray(idx.old), "the days of news the site has");
   // search: every story of the day in a small form; a written story carries "k" and the other language's words
@@ -182,5 +183,31 @@ test("the website builds and has the key pages", () => {
   assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in all of them, so ui.js is loaded once");
   assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"/, "loaded only when it is needed");
   assert.equal(ui.exec(read("assets/js/place.js"))[0], ui.exec(app)[0]);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("the stories a page shows first are also in the files it loads while the reader scrolls", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-"));
+  const now = Date.now();
+  // more written stories on one day than a list keeps (the 150 most important ones): the newest are the least important
+  const noon = Date.parse(`${new Date(now - 86400e3 + 5.5 * 3600e3).toISOString().slice(0, 10)}T12:00:00+05:30`);
+  const stories = Array.from({ length: 200 }, (_, i) => {
+    const id = `${i.toString(16).padStart(2, "0")}${String(i).padStart(10, "0")}`;
+    const side = (h) => ({ h: `${h} ${i}`, q: Array.from({ length: 9 }, () => `${h} ${i}`) });
+    return { id, u: `https://news.example/${id}`, src: "f", pub: { en: "PTI", hi: "पीटीआई" }, l: "en", t: `Title ${i}`, img: "", p: noon - i * 60e3, f: noon, lv: "country", pr: 4, s: "ok", tr: 0, loc: { c: "in" }, sc: "country", a: { hi: side("खबर"), en: side("News"), g: ["politics"], imp: i < 40 ? 1 + (i % 2) : 5, scope: "country", place: { country: "India" }, at: noon } };
+  });
+  fs.mkdirSync(path.join(tmp, "data"));
+  fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify({ v: 1, seen: {}, feeds: {}, names: {}, metals: null, trends: null, stories })));
+  const out = path.join(tmp, "site");
+  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), PATH_PREFIX: "", SITE_URL: "https://thesimplestnews.com", INDEXNOW_OUT: path.join(tmp, "i.json") }, stdio: "pipe" });
+  const read = (p) => fs.readFileSync(path.join(out, p), "utf8");
+  const idx = JSON.parse(read("data/index.json"));
+  for (const [page, key, most] of [["index.html", "in/all", 150], ["politics/index.html", "in/politics", 200], ["all/world/index.html", "world/all", 200]]) {
+    const later = new Set(idx.days[key].flatMap((d) => JSON.parse(read(`data/en/${key}/${d}.json`))).map((s) => s.i));
+    const shown = new Set([...read(page).matchAll(/<article class="it" data-id="(\w+)"/g)].map((m) => m[1]));
+    assert.equal(later.size, most, key);
+    assert.ok(shown.size >= 30, `${page} shows stories`);
+    assert.deepEqual([...shown].filter((i) => !later.has(i)), [], `${page}: none disappears when the list grows`);
+  }
   fs.rmSync(tmp, { recursive: true, force: true });
 });

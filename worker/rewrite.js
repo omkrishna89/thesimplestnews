@@ -512,15 +512,15 @@ const EXAMPLE_ANSWER = {
     easy: ["accorded approval = said yes", "cultivator = farmer", "beneficiary = the farmer who gets one", "remit = pay", "exchequer = the government"],
     day_said: "on Wednesday",
     points: [
-      { text: "The **Sonapur** government will give **40,000 farmers** a solar pump to water their fields, so that they no longer need diesel.", label: "What happened" },
-      { text: "A pump costs about ₹2 lakh: the farmer pays only **₹20,000** and the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
-      { text: "Farmers with less than 5 acres of land come first, and they can apply until **31 March**.", label: "Who gets a pump first" },
-      { text: "Opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
+      { text: "The **Sonapur** government will put in **40,000 solar pumps** to water the fields, so that farmers no longer need diesel.", label: "What happened" },
+      { text: "A pump costs about ₹2 lakh, but the farmer pays only **₹20,000**, because the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
+      { text: "Farmers with less than 5 acres of land come first, and the last day to apply is **31 March**.", label: "Who gets a pump first" },
+      { text: "But opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
     ],
-    h: "40,000 farmers to get cheap solar pumps",
+    h: "Farmers to get 40,000 cheap solar pumps",
     what: "Farmers will get solar pumps at a low price",
     who: "The Sonapur government",
-    whom: "40,000 farmers, those with little land first",
+    whom: "Farmers, those with less than 5 acres first",
     whose: "The Sonapur government's scheme",
     when: "Approved on Wednesday",
     why: "So that farmers no longer have to buy diesel",
@@ -538,15 +538,15 @@ const EXAMPLE_ANSWER = {
     easy: ["accorded approval = मंज़ूरी दी", "cultivator = किसान", "beneficiary = जिसे पंप मिलेगा", "remit = देना", "exchequer = सरकार"],
     day_said: "on Wednesday",
     points: [
-      { text: "**सोनापुर** सरकार **40,000 किसानों** को खेत सींचने के लिए सोलर पंप देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
-      { text: "एक पंप करीब 2 लाख रुपये का है: किसान सिर्फ **20,000 रुपये** देगा, बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
-      { text: "पहले 5 एकड़ से कम ज़मीन वाले किसानों को मिलेगा, और वे **31 मार्च** तक फॉर्म भर सकते हैं।", label: "पंप पहले किसे मिलेगा" },
-      { text: "विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
+      { text: "**सोनापुर** सरकार खेत सींचने के लिए **40,000 सोलर पंप** लगवाएगी, ताकि किसानों को डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
+      { text: "एक पंप करीब 2 लाख रुपये का है, लेकिन किसान को सिर्फ **20,000 रुपये** देने होंगे, क्योंकि बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
+      { text: "पहले उन किसानों की बारी आएगी जिनके पास 5 एकड़ से कम ज़मीन है, और फॉर्म **31 मार्च** तक भरे जा सकते हैं।", label: "पंप पहले किसे मिलेगा" },
+      { text: "पर विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
     ],
-    h: "40,000 किसानों को मिलेंगे सस्ते सोलर पंप",
+    h: "किसानों को मिलेंगे 40,000 सस्ते सोलर पंप",
     what: "किसानों को कम दाम में सोलर पंप मिलेंगे",
     who: "सोनापुर सरकार",
-    whom: "40,000 किसान, पहले कम ज़मीन वाले",
+    whom: "किसान, पहले 5 एकड़ से कम ज़मीन वाले",
     whose: "सोनापुर सरकार की योजना",
     when: "बुधवार को मंज़ूरी मिली",
     why: "ताकि किसानों को डीज़ल न खरीदना पड़े",
@@ -580,15 +580,15 @@ Before you write:
    "day_said" = the exact words of the article that tell on which day or date the event happens, copied from it ("on Tuesday", "गुरुवार को", "in 2017"), or "" when it does not tell it. Website stamps ("Published", "Updated") do not count.
 Then:
 1. "points": the whole story in 4 points (3 when there is no more to tell, 2 when the article is just a sentence or two). Together they tell what happened, how it came to this, why it matters to people, and what is still open or comes next. No point says again what another one says.
-   "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it.
+   "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it. The website prints the sentences one after the other as ONE paragraph, without the labels. So each one goes on from the one before, the way people talk: ${en ? '"he", "she", "they", "it" or "the company" for what was just named, and a "but" or "now" where it fits. Say "because", "so" or "after that"' : '"उन्होंने", "वह" for what was just named, and a "लेकिन" or "अब" where it fits. Say "क्योंकि", "इसलिए", "इससे" or "इसके बाद"'} only when the article itself says that one thing led to the other: never make up a reason, a result or a closing thought to tie two facts together.
    "label" = the question in the reader's head that this sentence answers, in 2 to 6 words made for this story and always with a question word. Write the sentence first, read it again, and name what it really tells: ${en ? 'a sentence about the reason gets "Why banks are short of cash", one about the money "What a pump costs", one about a reply "What China says", one about a trick "How they fooled her". Only the first label is the same in every story: "What happened". A label is wrong when its sentence does not answer it, or when it could stand in any story ("Key points", "Details", "Significance", "The reaction")' : 'a sentence about the reason gets "बैंकों में पैसा क्यों घटा", one about the money "पंप कितने का है", one about a reply "चीन ने क्या कहा", one about a trick "कैसे ठगा". Only the first label is the same in every story: "क्या हुआ". A label is wrong when its sentence does not answer it, or when it could stand in any story ("मुख्य बातें", "महत्व", "विवरण")'}.
 2. "h": the shortest possible headline: at most ${WORDS[en ? "en" : "hi"]} words. It says what happened. No clickbait, no question.
 3. Short answers to these 15 questions, each in as few words as possible (at most 12), with the exact names and numbers:
 ${ASKED.map((q) => `   ${q} = ${QUESTION_RULES[q]}`).join("\n")}
    When the article does not say it, or the question does not fit the story, write "": an empty answer is right, a guessed or forced one is wrong.
 Never shorten the newspaper's sentences. Understand the story first, then tell it as you would tell a 10-year-old: short words, and who does what: ${en ? '"The company earned less than last year", not "revenue declined year-on-year"; "The police are still looking for him", not "efforts are underway to nab the accused"' : '"कंपनी की कमाई घटी", not "राजस्व में गिरावट दर्ज की गई"; "पुलिस उसे ढूंढ रही है", not "गिरफ्तारी के प्रयास जारी हैं"'}. Turn newspaper and office language into everyday words${en ? ': "strict", not "stringent"; "made in India", not "indigenous"; "court case", not "prosecution"; "law", not "legislation"; "strongly criticised", not "denounced"; "thinking about", not "mulling"; "expect it to rise", not "bullish"; "limit", not "curb"; "stopped", not "halted"' : ': "जुर्माना", not "अर्थदंड"; "कमाई", not "राजस्व"; "बढ़त", not "ग्रोथ"; "बाकी", not "लंबित"; "मुकदमा", not "अभियोजन"; "मंज़ूरी", not "स्वीकृति"; "बदलाव", not "संशोधन"; "नियम", not "प्रावधान"; "मकसद", not "उद्देश्य"; "की ओर से", not "के तत्वावधान में"'}. A name of an office or scheme, a money or science word or a short form that has to stay is explained in brackets the first time, in 2 to 5 everyday words: ${en ? '"sarpanches (village heads)", "FPIs (foreign investors)"' : '"FPI (विदेशी निवेशक)", "DDC (जिले का बड़ा अफसर)"'}; what everybody knows (PM, MLA, UPI, GST) needs no brackets. Round long numbers.
-Use only facts from the article: never guess, and never add names, numbers or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim. Write in your own words: never copy a sentence from the article.
-Last check, before you answer: would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does each label ask exactly what its own sentence answers?
+Use only facts from the article: never guess, and never add names, numbers or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim, and nobody speaks who does not speak in the article (no "experts say" of your own). What is only planned or possible stays so. A number keeps what it counts: "Bihar's share of the cost" is not "the cost", "500 payments" are not "500 accounts". Write in your own words: never copy a sentence from the article.
+Last check, before you answer: would a 10-year-old ask "what does that word mean?" Then say it in other words, or explain it in brackets. Does each label ask exactly what its own sentence answers? Do the sentences, one after the other, sound like one person telling one story? Is every number, reason and speaker in the article?
 Answer with ONLY a JSON object with the same fields as the answer of this example (an invented story: its facts belong to no other story).
 
 ${EXAMPLE_ARTICLE}
@@ -686,9 +686,19 @@ function withDate(s, lang, published) {
   const d = ist(published - back * 86400e3);
   return s.replace(WEEKDAY_NAMES[L][day], `${WEEKDAY_NAMES[L][day]}, ${d.getUTCDate()} ${MONTH_NAMES[L][d.getUTCMonth()]}`);
 }
-const readStory2 = (text, lang, published = 0, most = 4) => checked(firstObject(String(text || "").replace(/```(?:json)?/gi, "")), lang, published, false, most);
+const readStory2 = (text, lang, published = 0, most = 4) => checked(firstObject(fixSlips(String(text || "").replace(/```(?:json)?/gi, ""))), lang, published, false, most);
+// Three slips the AI makes now and then: {"text","A sentence"} instead of {"text":"A sentence"}; no "},{" between two points
+// (the later one would then silently take the place of the first); the list "easy" in { } instead of [ ]
+const QUOTED = '"(?:[^"\\\\]|\\\\.)*"';
+const NEXT_POINT = new RegExp(`("text"\\s*:\\s*${QUOTED}\\s*,\\s*"label"\\s*:\\s*${QUOTED})\\s*,\\s*(?="text"\\s*:)`, "g");
+const fixSlips = (s) =>
+  s
+    .replace(/"easy"\s*:\s*\{[^{}]*\}/g, '"easy":[]')
+    .replace(/([{,]\s*"(?:text|label)")\s*,(?=\s*")/g, "$1:")
+    .replace(NEXT_POINT, "$1},{");
 // What is complete in an answer that is still being written: everything before its last comma, with its brackets closed
 function soFar(text) {
+  text = fixSlips(text);
   const from = text.indexOf("{");
   if (from < 0) return null;
   const open = [];
@@ -727,8 +737,8 @@ function checked(o, lang, published = 0, part = false, most = 4) {
     let line = marked(own(say(x?.text)));
     const again = /^(?:\*\*)?([^:*]{2,45}):(?:\*\*)?\s+/.exec(line); // "**What happened:** Two men …": the label once more
     if (again && again[1].trim().toLowerCase() === label.toLowerCase()) line = marked(line.slice(again[0].length));
-    if (label && wrongLabel(label, lang)) label = (p.length ? NOTE : FIRST)[lang === "hi" ? "hi" : "en"]; // its sentence is fine
-    if (!label || label.length > 45 || line.length < 12 || line.length > 400 || !inLang(line, lang)) continue;
+    if (!label || label.length > 45 || wrongLabel(label, lang)) label = (p.length ? NOTE : FIRST)[lang === "hi" ? "hi" : "en"]; // its sentence is fine
+    if (line.length < 12 || line.length > 400 || !inLang(line, lang)) continue;
     if (p.some(([, t]) => t === line)) continue;
     const used = (x) => p.some(([l]) => l.toLowerCase() === x.toLowerCase());
     if (used(label)) label = SPARE[lang === "hi" ? "hi" : "en"].find((x) => !used(x)); // the same label twice: its sentence is still news
@@ -806,7 +816,7 @@ async function story(env, body) {
     let last = "";
     let at = 0;
     const onText = (text) => {
-      if (Date.now() - at < 250 || !text.includes("}")) return;
+      if (Date.now() - at < 250) return;
       const part = checked(soFar(text), lang, published, true, mostPoints(page));
       const line = part && JSON.stringify(part);
       if (!part?.p.length || line === last) return;

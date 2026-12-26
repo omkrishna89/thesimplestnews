@@ -453,6 +453,33 @@ test("Worker: a story is sent part by part while the AI writes it, and whole at 
   assert.deepEqual(plain.data.story, story);
 });
 
+test("Worker: slips of the AI cost no sentence and no second request, also while the story is still being written", async () => {
+  const site = "https://typing.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE });
+  const points = [...LIVE.points, { text: "पुलिस ने दोनों को पकड़ लिया है।", label: "अब क्या हुआ" }];
+  const good = JSON.stringify({ ...LIVE, points });
+  const slips = { a: good.replaceAll('{"text":', '{"text",'), b: good.replaceAll('"},{"text":', '","text":'), c: good.replace(/"easy":\[([^\]]*)\]/, '"easy":{$1,"OTP = पासवर्ड"}') };
+  for (const [page, text] of Object.entries(slips)) {
+    assert.notEqual(text, good);
+    const AI = cloudflare(() => pieces(text, { gap: 12 }));
+    const r = await readLive({ url: `${site}/${page}` }, { ...env, AI });
+    assert.equal(AI.asked.length, 1, "the next model is not needed");
+    assert.deepEqual(r.lines.at(-1).story.p, points.map((x) => [x.label, x.text]));
+    const parts = r.lines.slice(0, -1).map((l) => l.part.p.map(([, s]) => s));
+    assert.equal(parts[0].length, 1, "the first sentence shows as soon as it is written");
+    for (const p of parts) assert.deepEqual(p, points.slice(0, p.length).map((x) => x.text), "and none ever changes");
+  }
+});
+
+test("Worker: a sentence without its (hidden) label stays; words in brackets in front of the answer change nothing", async () => {
+  const site = "https://nolabel.example.com";
+  internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE });
+  const [first, second] = LIVE.points;
+  const p = async (page, text) => (await readLive({ url: `${site}/${page}` }, { ...env, AI: cloudflare(() => pieces(text, { gap: 1 })) })).lines.at(-1).story?.p;
+  assert.deepEqual(await p("a", JSON.stringify({ ...LIVE, points: [{ text: first.text }, { text: second.text, label: "x".repeat(60) }] })), [["क्या हुआ", first.text], ["खास बात", second.text]]);
+  assert.deepEqual(await p("b", `Each has {"points", "h"}. ${JSON.stringify(LIVE)}`), LIVE.points.map((x) => [x.label, x.text]));
+});
+
 test("Worker: a model that says nothing for too long, or breaks off, is replaced by the next one; an error comes as the last line", async () => {
   const site = "https://slow.example.com";
   internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE, [`${site}/c`]: ARTICLE });

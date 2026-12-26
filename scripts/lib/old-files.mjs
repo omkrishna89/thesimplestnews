@@ -1,5 +1,5 @@
 // The compressed files of older days for the website (what is in them: src/assets/js/old.js). Every story keeps what a
-// reader sees: headline, points and answers in both languages, place, groups, time, photo address, sources with links.
+// reader sees: headline, paragraph and answers in both languages, place, groups, time, photo address, sources with links.
 import zlib from "node:zlib";
 import { COLUMNS, ROWS, STORIES, numberOf, pack } from "../../src/assets/js/old.js";
 import { STOP, foldText, titleCased } from "../../src/assets/js/search.js";
@@ -59,7 +59,8 @@ function wordsOf(it, stocks) {
 export function dayFiles(items, { keysOf, cap, stocksOf, notes }) {
   const all = inOrder(items, keysOf);
   const files = {};
-  const row = (it, l) => ({ ...it[l], g: it.g, p: `${it.loc.s || ""}/${it.loc.d || ""}`, n: it.s.also?.length || 0 });
+  // (nobody can read the Hindi of a few stories: their place in the Hindi files stays empty, see "langs" in build.mjs)
+  const row = (it, l) => (it.langs.includes(l) ? { ...it[l], g: it.g, p: `${it.loc.s || ""}/${it.loc.d || ""}`, n: it.s.also?.length || 0 } : {});
   for (const l of LANGS) chunks(all, ROWS).forEach((some, i) => (files[`${l}${i}.gz`] = gz(Object.fromEntries(COLUMNS.map((c) => [c, some.map((it) => row(it, l)[c])])))));
   const words = ({ h, src, pn, b, q }) => ({ h, src, pn, b, q });
   const whole = ({ s, g, t, hi, en }) => ({ i: s.id, t, u: s.u, pub: s.pub, also: s.also, img: s.img, g, fix: notes.get(s.id), hi: words(hi), en: words(en) });

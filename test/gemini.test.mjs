@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_MODEL = "lite-model,big-model";
-const { requestBody, sortBody, parseAnswer, summarize, sortHeadlines, requestShapes, quotaOf, QUESTIONS, QuotaError, VARIANTS } = await import("../scripts/lib/gemini.mjs");
+const { requestBody, sortBody, parseAnswer, readWrite, summarize, sortHeadlines, requestShapes, quotaOf, QUESTIONS, QuotaError, VARIANTS } = await import("../scripts/lib/gemini.mjs");
 
 const story = { sourceName: "Amar Ujala", stateHint: "Uttar Pradesh", districtHint: "barabanki", tehsilHint: "", publishedIST: "3 Nov 2026, 1:42 am", title: "Pond auctioned", text: "The pond was auctioned for 1.53 crore. ".repeat(12) };
 const side = (h) => ({ h, what: "a", who: "b", whom: "c", whose: "d", where: "e", when: "f", why: "g", which: "h", how: "i" });
@@ -147,7 +147,7 @@ test("writing by another AI (Cloudflare's, when Gemini can't): one plain text, a
   assert.deepEqual(readWrite("no json here", [story, story]), [null, null]);
 });
 
-// ---------- the story in short points, and 15 questions ----------
+// ---------- the story in 3-4 sentences (the site prints them as one paragraph), and 15 questions ----------
 // (a fresh copy of the module: the tests above have used up the pretend free limit of this one)
 const fresh = await import("../scripts/lib/gemini.mjs?fresh");
 const pt = (label, text) => ({ label, text });
@@ -169,6 +169,9 @@ test("the instructions' examples are complete, clean answers in the exact shape 
   for (const v of [0, 1, 2]) assert.match(requestBody([story], v).systemInstruction.parts[0].text, /An example with 4 invented stories[\s\S]*Answer:\n\{"stories"/);
   const text = requestBody([story], 2).systemInstruction.parts[0].text;
   const examples = JSON.parse(text.slice(text.lastIndexOf('{"stories"'))).stories;
+  // (its own facts are right: 40,000 is the number of pumps, not of farmers)
+  assert.deepEqual([examples[0].en.h, examples[0].hi.h], ["Farmers to get 40,000 cheap solar pumps", "किसानों को मिलेंगे 40,000 सस्ते सोलर पंप"]);
+  assert.match(requestBody([story]).systemInstruction.parts[0].text, /2 when the text is just a sentence or two, 1 when only the headline is known\)/);
   const shape = requestBody([story], 1).generationConfig.responseSchema.properties.stories.items;
   assert.equal(examples.length, 4, "two from English newspapers, two from Hindi ones");
   // Cloudflare's AI gets two of them: every word of the request counts against its free daily allowance
@@ -299,7 +302,6 @@ test("the points are tidied: labels, bold marks, language, repeats, at most 4", 
       pt("1. **What happened:**", "The pond in **Zaidpur** was sold for ** ₹1.53 crore**."),
       pt("The money", "**The money:** It goes to the *town council* for new **roads."), // the label again, a single *, a ** without its partner
       pt("The money", "A second point with the same label is still news."),
-      pt("", "A point without a label is left out."),
       pt("Hindi", "यह अंग्रेज़ी में नहीं है, इसलिए नहीं दिखेगा।"),
       pt("Why now", "Not mentioned"),
       pt("Who gains", "Fish farmers get the pond for ten years."),
@@ -326,6 +328,8 @@ test("the points are tidied: labels, bold marks, language, repeats, at most 4", 
   assert.equal(r.hi.q[QUESTIONS.indexOf("how_old")], "जानकारी नहीं");
   const spaces = await one({ ...s, en: { ...s.en, points: [pt("What happened", "The **Sonapur **government will give** 40,000 farmers** a pump for **₹20,000 **.")] } });
   assert.equal(spaces.en.p[0][1], "The **Sonapur** government will give **40,000 farmers** a pump for **₹20,000**.", "a space inside a mark is not lost");
+  const bare = await one({ ...s, en: { ...s.en, points: [pt("", "The pond was sold."), { text: "The town council gets the money." }, pt("Not mentioned", "The text tells nothing more about it.")] } });
+  assert.deepEqual(bare.en.p, [["What happened", "The pond was sold."], ["Good to know", "The town council gets the money."]], "readers don't see the labels: a sentence without one stays");
   const without = await one({ ...s, en: { ...s.en, points: "none" } });
   assert.ok(without.en.q.length === 15 && !("p" in without.en), "a story without points is still a story");
 });
@@ -337,7 +341,12 @@ test("a story of which only the headline or a sentence or two is known gets no i
     globalThis.fetch = reply([s]);
     return (await fresh.summarize([{ ...story, text }])).results[0].en.p.map(([label]) => label);
   };
-  assert.deepEqual(await points("Pond auctioned"), ["The money", "Also"]);
+  for (const text of ["", story.title, `${story.title}. ${story.title}`]) {
+    assert.deepEqual(await points(text), ["The money"], "only the headline: one sentence");
+    assert.match(JSON.stringify(requestBody([{ ...story, text }]).contents), /Text: \(only the headline is known\)/);
+  }
+  assert.deepEqual(await points(`${story.title}. A farmer from the village paid the highest price.`), ["The money", "Also"]);
+  assert.doesNotMatch(JSON.stringify(requestBody([story]).contents), /only the headline/);
   assert.equal((await points("The pond in Zaidpur was auctioned for 1.53 crore. ".repeat(5))).length, 3);
   assert.deepEqual(await points("The pond in Zaidpur was auctioned for 1.53 crore. ".repeat(12)), ["The money", "Also", "Good to know", "And"], "the same label again and again: every sentence stays");
 });
@@ -382,6 +391,27 @@ test("news for none of the site's groups: Gemini writes nothing, and the robot i
   const user = (s) => requestBody([s], 1).contents[0].parts[0].text;
   assert.match(user({ ...story, always: true }), /Always write: yes/);
   assert.doesNotMatch(user(story), /Always write/);
+});
+
+test("slips of Cloudflare's AI cost no story and no sentence", () => {
+  const s = answer.stories[0];
+  const texts = ["The pond was sold.", 'He said, "text", "label" and left.', "The council gets the money.", "It is spent on roads."];
+  const good = JSON.stringify({ stories: [{ ...s, en: { easy: ["pond = small lake"], ...s.en, points: texts.map((x, i) => ({ text: x, label: `Label, ${i}` })) } }] });
+  const read = (raw) => readWrite(raw, [{ title: "Pond", text: "The pond in Zaidpur was auctioned. ".repeat(20) }])[0]?.en.p.map(([, x]) => x);
+  assert.deepEqual(read(good), texts);
+  const comma = good.replaceAll('{"text":', '{"text",').replace('"label":"Label, 1"', '"label", "Label, 1"'); // {"text","The pond …"}
+  assert.throws(() => JSON.parse(comma));
+  assert.deepEqual(read(comma), texts);
+  const joined = good.replaceAll('"},{"text":', '","text":'); // one object for all sentences: JSON.parse keeps only the last
+  assert.equal(JSON.parse(joined).stories[0].en.points.length, 1);
+  assert.deepEqual(read(joined), texts);
+  assert.deepEqual(read(`\`\`\`json\n${good.replaceAll('"},{"text":', '", "text", ')}\n\`\`\``), texts, "both at once");
+  const braces = good.replace(/"easy":\[[^\]]*\]/, '"easy": {\n "pond = small lake",\n "auction = sale" }'); // {"a = b", "c = d"}
+  assert.notEqual(braces, good);
+  assert.throws(() => JSON.parse(braces));
+  assert.deepEqual(read(braces), texts);
+  const first = '{"stories":[{"points":[{"label":"A","text":"x"},{"label":"B","text":"y"}]}]}'; // (the label first is no slip)
+  assert.deepEqual(parseAnswer(first), JSON.parse(first));
 });
 
 test("an answer cut off in the middle: the complete stories are used, the rest is written later", async () => {

@@ -1274,7 +1274,7 @@ async function englishFor(q) {
     return "";
   }
 }
-// A story from the internet: its points and short answers, written by the free AI from the article when it is opened
+// A story from the internet: its paragraph and short answers, written by the free AI from the article when it is opened
 const webAnswers = new Map(store.get("oxStory2", []).filter((e) => Array.isArray(e) && Date.now() - e[2] < 3 * 86400e3).map(([k, v, t]) => [k, [v, t]]));
 // Being written just now: show(part) is called with every part that is ready, and a second look at the same story
 // follows the same answer
@@ -1338,12 +1338,15 @@ async function openWeb(art) {
   box.innerHTML = wait;
   box.setAttribute("aria-busy", "true");
   art.append(box);
-  // the parts that are ready are shown while the rest is still being written
-  const st = it && (await webStory(it, (part) => (box.innerHTML = storyHTML({ b: part.p, q: part.q }, lang) + wait)));
+  // the parts that are ready are shown while the rest is still being written (and stay when the answer breaks off)
+  let got = null;
+  const show = (x) => storyHTML({ b: x.p, q: x.q }, lang);
+  const st = it && (await webStory(it, (part) => (box.innerHTML = show((got = part)) + wait)));
   box.removeAttribute("aria-busy");
   if (!box.isConnected) return; // closed again meanwhile
   const go = `<div class="it__go"><a class="btn btn--go" href="${esc(it?.u || a?.href)}" target="_blank" rel="noopener nofollow">${esc(L.readAt)}${it?.src ? ` ${esc(it.src)}` : ""} ↗</a></div>`;
-  box.innerHTML = st ? `${storyHTML({ b: st.p, q: st.q }, lang)}<p class="ox__credit">${esc(L.webNote)}</p>${go}` : `<p class="qa__coming">${esc(L.webFail)}</p>${go}`;
+  const text = st || got;
+  box.innerHTML = `${text ? show(text) : ""}${st ? "" : `<p class="qa__coming">${esc(got ? L.webCut : L.webFail)}</p>`}${text ? `<p class="ox__credit">${esc(L.webNote)}</p>` : ""}${go}`;
 }
 function oxBox() {
   let el = $("[data-ox]");
@@ -1496,7 +1499,7 @@ ${shown.some((it) => !it.tr) ? `<p class="ox__credit">${L.oxCredit('<a href="htt
 }
 D.addEventListener("click", (e) => e.target.closest("[data-ox-retry]") && outside(true));
 
-// ---------- one story: its points and answers ----------
+// ---------- one story: its paragraph and answers ----------
 // A story the AI has written: they are on its own page, in both languages (the lists carry only what a list shows).
 // Returns { hi, en: the page's HTML of them, u, src: { hi, en }: the original website }, or null when it can't be read.
 const ownPage = (art) => $(".it__link", art)?.getAttribute("href") === `${base}/story/${art.dataset.id}/`;
