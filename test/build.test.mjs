@@ -211,3 +211,71 @@ test("the stories a page shows first are also in the files it loads while the re
   }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test("the same news from several newspapers is one story: in all their places, with all links, and former addresses lead to it", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-"));
+  const now = Date.now();
+  const noon = Date.parse(`${new Date(now - 86400e3 + 5.5 * 3600e3).toISOString().slice(0, 10)}T12:00:00+05:30`);
+  const PAPERS = { mint: { en: "Mint", hi: "मिंट" }, ndtv: { en: "NDTV", hi: "एनडीटीवी" }, tv9: { en: "TV9 Bharatvarsh", hi: "टीवी9 भारतवर्ष" } };
+  const answers = (l, more = {}) => Array.from({ length: 15 }, (_, i) => more[i] || (i < 2 ? `${l === "hi" ? "जवाब" : "answer"} ${i}` : l === "hi" ? "जानकारी नहीं" : "Not mentioned"));
+  const story = (id, more) => ({
+    id, u: `https://mint.example/${id}`, src: "f", pub: PAPERS.mint, l: "en", t: `Title ${id}`, img: "", p: noon, f: noon, lv: "country", pr: 5, s: "ok", tr: 1, loc: { c: "in" }, sc: "country", ck: 1,
+    a: { hi: { h: `खबर ${id}`, p: [["", `पहला **वाक्य** ${id}।`]], q: answers("hi") }, en: { h: `News ${id}`, p: [["", `First **sentence** ${id}.`]], q: answers("en") }, g: ["business"], imp: 5, scope: "country", place: { country: "India" }, at: noon + 60e3 },
+    ...more,
+  });
+  const report = (paper, hours, more) => ({ u: `https://${paper}.example/${hours}`, pub: PAPERS[paper], p: noon - hours * 3600e3, h: { hi: `${PAPERS[paper].hi} की हेडलाइन`, en: `Headline of ${PAPERS[paper].en}` }, g: ["business"], m: 5, sc: "country", loc: { c: "in" }, ...more });
+  const joined = {
+    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" } })],
+    fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: PAPERS.ndtv }, 9: { hi: "3 लोग", en: "3 people", pub: PAPERS.mint }, 0: { hi: "नहीं दिखे", en: "never shown", pub: PAPERS.ndtv } }, img: { u: "https://ndtv.example/photo.jpg", pub: PAPERS.ndtv } },
+    aka: ["former1", "alone"], p0: noon - 60 * 3600e3,
+  };
+  const stories = [story("many", joined), story("alone"), story("wrong", { aka: ["former2"] }), story("noted", { aka: ["former3"], p0: noon - 3600e3 })];
+  fs.mkdirSync(path.join(tmp, "data"));
+  fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify({ v: 1, seen: {}, feeds: {}, names: {}, metals: null, trends: null, stories })));
+  // the editor's corrections name the addresses the stories had before
+  const corrections = path.join(tmp, "corrections.json");
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "former2", remove: true }, { story: "former3", note_en: "Not in Agra.", note_hi: "आगरा में नहीं।", date: "17 Nov 2026" }] }));
+  const out = path.join(tmp, "site");
+  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), PATH_PREFIX: "", SITE_URL: "https://thesimplestnews.com", INDEXNOW_OUT: path.join(tmp, "indexnow.json"), CORRECTIONS_FILE: corrections } });
+  const read = (p) => fs.readFileSync(path.join(out, p), "utf8");
+  const day = JSON.parse(read("data/index.json")).days["in/all"][0];
+  const list = (key, l = "en") => (fs.existsSync(path.join(out, `data/${l}/${key}/${day}.json`)) ? JSON.parse(read(`data/${l}/${key}/${day}.json`)) : []);
+  const has = (key) => list(key).some((it) => it.i === "many");
+  // it is in the lists of all the places that the newspapers name, and as important as the one that finds it most important
+  for (const key of ["world/all", "in/all", "in/business", "s-up/all", "s-br/all", "d/up/agra"]) assert.ok(has(key), key);
+  assert.ok(!has("s-up/politics") || list("s-up/politics").find((it) => it.i === "many").g.includes("politics"));
+  const card = list("in/all").find((it) => it.i === "many");
+  assert.deepEqual([card.n, card.m, card.sc, card.p.slice(0, 2), card.g, card.by], [2, 8, "country", ["up", "agra"], ["business", "politics"], undefined], "two other newspapers (Mint has two reports)");
+  assert.equal(card.img, "https://ndtv.example/photo.jpg", "a photo from another newspaper, when its own one has none");
+  assert.equal(list("in/all").find((it) => it.i === "alone").n, undefined);
+  assert.ok(!list("in/all").some((it) => it.i === "wrong"), "removed under its former address");
+  // its page
+  const page = read("story/many/index.html");
+  assert.match(page, /News many<\/h1><p class="st__meta">Mint · .*? · \+2 more newspapers<\/p>/);
+  assert.match(page, /खबर many<\/h1><p class="st__meta">मिंट · .*? · \+2 और अखबार<\/p>/);
+  assert.match(page, /<dt>How old\?<\/dt><dd>79 years old <small>\(NDTV\)<\/small><\/dd>/);
+  assert.match(page, /<dd>79 साल <small>\(एनडीटीवी\)<\/small><\/dd>/);
+  assert.match(page, /<dd>3 people<\/dd>/, "from another report of the same newspaper: no name");
+  assert.doesNotMatch(page, /never shown|नहीं दिखे/, "its own answers stay");
+  assert.deepEqual([...page.matchAll(/<li><a href="([^"]+)"/g)].map((m) => m[1]), ["https://mint.example/many", "https://ndtv.example/2", "https://tv9.example/60"], "one link for each newspaper");
+  assert.match(page, /<figcaption>.*NDTV.*<\/figcaption>/);
+  assert.match(page, new RegExp(`"datePublished":"${new Date(joined.p0).toISOString()}"`), "when the first newspaper told it");
+  assert.match(page, /"isBasedOn":\["https:\/\/mint\.example\/many","https:\/\/ndtv\.example\/2","https:\/\/tv9\.example\/60"\]/);
+  assert.match(read("story/noted/index.html"), /Not in Agra\./, "a note under its former address");
+  // the former address leads to it, for readers, search engines and app.js; a story that is on the site again keeps its own page
+  const former = read("story/former1/index.html");
+  assert.match(former, /<body data-story="many">/);
+  assert.match(former, /<link rel="canonical" href="https:\/\/thesimplestnews\.com\/story\/many\/">\n<meta http-equiv="refresh" content="0; url=\/story\/many\/">/);
+  assert.match(former, /noindex/);
+  assert.match(read("story/alone/index.html"), /News alone<\/h1>/);
+  assert.ok(!fs.existsSync(path.join(out, "story/former2/index.html")));
+  assert.doesNotMatch(read("sitemap.xml"), /former|wrong/);
+  const recent = [...read("news-sitemap.xml").matchAll(/story\/(\w+)\/<\/loc>.*?<news:publication_date>([^<]+)</g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(recent.sort(), [["alone", new Date(noon).toISOString()], ["noted", new Date(noon - 3600e3).toISOString()]], "Google's news sitemap: only news that came out in the last 2 days");
+  // the search and the Stocks box know the other newspapers' headlines
+  const found = list("search").find((it) => it.i === "many");
+  assert.match(found.s, /आगरा में बैंक लूट · .*Agra bank robbery/);
+  assert.deepEqual([found.n, found.by], [2, undefined]);
+  assert.deepEqual(JSON.parse(read("data/en/stock/wipro.json")).map((it) => it.i), ["many"]);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { LETTERS, RULES, asksText, readAsks } from "./same.mjs";
+import { LETTERS, REPLY, RULES, asksText, readAsks } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -83,7 +83,7 @@ const SCHEMA = {
           state_hi: { type: "STRING" },
           country_hi: { type: "STRING" },
           spot_hi: { type: "STRING" },
-          same_as: { type: "INTEGER" },
+          same_as: { type: "INTEGER" }, // (not used any more: same.mjs compares all stories. It stays, because the request was tested with it)
           left: { type: "INTEGER" }, // a countdown: without it Gemini sometimes stopped after a few of the stories
         },
         required: STORY_ORDER,
@@ -790,15 +790,17 @@ export async function sortHeadlines(items) {
 }
 
 // ---------- do two stories tell the same news? (scripts/lib/same.mjs) ----------
-const SAME_LIST = { type: "ARRAY", items: { type: "STRING", enum: LETTERS } };
-const SAME_SCHEMA = {
-  type: "OBJECT",
-  properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
-  required: ["answers"],
-};
+const fields = (properties) => ({ type: "OBJECT", properties, required: Object.keys(properties), propertyOrdering: Object.keys(properties) });
+const TEXT = { type: "STRING" };
+const SAME_SCHEMA = fields({
+  answers: {
+    type: "ARRAY",
+    items: fields({ n: { type: "INTEGER" }, news: TEXT, older: { type: "ARRAY", items: fields({ l: { type: "STRING", enum: LETTERS }, news: TEXT, only_one: TEXT, is: { type: "STRING", enum: ["same", "next", "other"] } }) } }),
+  },
+});
 export function sameBody(asks, variant = 0) {
   return {
-    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: {"answers":[{"n":1,"same":["A"],"next":["C"]},{"n":2,"same":[],"next":[]}]}\n\n${asksText(asks)}` }] }],
+    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: ${REPLY}\n\n${asksText(asks)}` }] }],
     generationConfig: {
       temperature: 0.2,
       maxOutputTokens: 65000, // (it thinks about 700 tokens for each story)
@@ -812,7 +814,7 @@ export function sameBody(asks, variant = 0) {
 // each older story, or null where Gemini gave no answer. models: asked in this order
 export async function sameNews(asks, models = JUDGES) {
   const r = await ask((v) => sameBody(asks, v), "answers", models);
-  return { model: r.model, usage: r.usage, answers: readAsks(r.list, asks) };
+  return { model: r.model, usage: r.usage, list: r.list, answers: readAsks(r.list, asks) };
 }
 
 const tidy = (s, max) => {
@@ -961,6 +963,5 @@ export function clean(a, story = {}) {
       country_hi: inHindi(tidy(a.country_hi, 60)),
       spot_hi: inHindi(tidy(a.spot_hi, 100)),
     },
-    sameAs: Number(a.same_as) > 0 ? Number(a.same_as) : 0,
   };
 }

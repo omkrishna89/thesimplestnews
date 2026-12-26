@@ -107,6 +107,34 @@ test("nobody can read a story's Hindi: it is in the English lists only, and its 
   for (const l of ["hi", "en"]) assert.match(opened[l], /Bridge opened/);
 });
 
+test("the same news from several newspapers: under all its addresses, in the places of all of them, with their names and links", async () => {
+  const day = "2026-02-05";
+  const [agra, gaya] = [{ c: "in", s: "up", d: "agra" }, { c: "in", s: "br", d: "gaya" }];
+  const papers = [{ u: "https://ndtv.example/1", pub: { en: "NDTV", hi: "एनडीटीवी" }, p: 1, h: { en: "x" } }, { u: "https://mint.example/2", pub: { en: "Mint", hi: "मिंट" } }];
+  const many = item(day, "Bank robbed", { loc: agra, sc: "district" });
+  Object.assign(many, { others: papers, areas: [{ loc: agra, sc: "district" }, { loc: gaya, sc: "district" }], heads: { hi: ["गया में डकैती"], en: ["Robbery in Gaya, says RBI chief"] }, p: ["br", "gaya", "", ""] });
+  Object.assign(many.s, { img: "", fill: { img: { u: "https://ndtv.example/1.jpg", pub: papers[0].pub } }, aka: ["ffff01", "abc"] });
+  for (const [l, by] of [["hi", "एनडीटीवी"], ["en", "NDTV"]]) Object.assign(many[l], { img: "https://ndtv.example/1.jpg", by: { 14: by } });
+  many.en.q[14] = "79 years old";
+  const old = await publish({ [day]: [many, item(day, "Pond sold"), item(day, "Road closed", { loc: gaya, sc: "district" })] });
+  const s = await old.story(many.s.id);
+  assert.deepEqual([(await old.story("ffff01"))?.i, (await old.story("abc"))?.i, await old.story("ffff02")], [s.i, s.i, null], "the addresses of the stories that have become a part of it");
+  assert.deepEqual([s.also, s.photo, s.img], [papers.map(({ u, pub }) => ({ u, pub })), papers[0].pub, "https://ndtv.example/1.jpg"], "only what a reader sees");
+  const opened = await old.open("ffff01");
+  assert.deepEqual([opened.id, opened.links.map((x) => x.en)], [s.i, ["Amar Ujala", "NDTV", "Mint"]]);
+  assert.match(opened.en, /79 years old <small>\(NDTV\)<\/small>/);
+  assert.equal(await old.open("ffff02"), null);
+  const page = articleHTML(s, { base: "", groups: {}, shareUrl: "https://x/", proxy: "" });
+  assert.match(page, /\+2 more newspapers/);
+  assert.match(page, /<figcaption>.*NDTV/);
+  // lists, and the search in the places of both newspapers
+  const row = (await old.dayRows(day, ["d/br/gaya"], "en")).find((x) => x.i === s.i) || (await old.dayRows(day, ["d/up/agra"], "en")).find((x) => x.i === s.i);
+  assert.deepEqual([row.n, row.p.slice(0, 2)], [2, ["br", "gaya"]]);
+  const found = async (words, place) => (await read(old.search(parseQuery(words), place), "en")).map((x) => x.i);
+  for (const [words, place] of [["bank", "up/agra"], ["bank", "br/gaya"], ["bank", "br"], ["robbery"], ["RBI"], ["डकैती"]]) assert.deepEqual(await found(words, place), [s.i], `${words} ${place}`);
+  assert.deepEqual(await found("bank", "rj"), []);
+});
+
 test("a day's biggest news is in its first files, and a list reads only the files it needs", async () => {
   const day = "2026-01-06";
   const up = (i) => ({ sc: "district", m: 2, loc: { c: "in", s: "up", d: i % 2 ? "lucknow" : "agra" }, g: [i % 3 ? "farming" : "politics"] });

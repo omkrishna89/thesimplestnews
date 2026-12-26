@@ -4,37 +4,13 @@ import { test } from "node:test";
 import { QUESTIONS } from "../scripts/lib/answers.mjs";
 import { areasOf, filledAnswers, groupsOf, joinNews, otherPapers, rejoin } from "../scripts/lib/join.mjs";
 import { AGREE, ASK, SURE, asksText, finder, readAsks } from "../scripts/lib/same.mjs";
+import { HOUR, NONE, PAPERS, reports } from "./fixtures/reports.mjs";
 
-const HOUR = 3600e3;
 const NOW = Date.parse("2026-12-26T12:00:00+05:30");
-const NONE = { hi: "जानकारी नहीं", en: "Not mentioned" };
+const report = reports(NOW);
 const q = (name) => QUESTIONS.indexOf(name);
 
-// Made-up words: number 7 of the topic "bank" is the same word every time
-const SYLLABLES = "ba be bi bo bu da de di do du ga ge gi go gu ka ke ki ko ku la le li lo lu ma me mi mo mu na ne ni no nu pa pe pi po pu ra re ri ro ru sa se si so su ta te ti to tu va ve vi vo vu".split(" ");
-const HINDI = [..."कखगघचछजझटठडढतथदधनपफबभमयरलवशसह"].flatMap((c) => ["ा", "ि", "ु", "े", "ो"].map((v) => c + v));
-const seed = (text) => [...text].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7);
-const word = (topic, i, list) => {
-  let n = seed(`${topic} ${i}`);
-  return Array.from({ length: 4 }, () => list[(n = (n * 48271 + 11) % 2147483647) % list.length]).join("");
-};
-// A text about a topic. share: how much of it is in the topic's usual words, the rest is this newspaper's own
-const text = (topic, name, share, list, from, to) => Array.from({ length: to - from }, (_, i) => (i < share * (to - from) ? word(topic, from + i, list) : word(`${topic} ${name}`, from + i, list))).join(" ");
-const PAPERS = { mint: { en: "Mint", hi: "मिंट" }, ndtv: { en: "NDTV", hi: "एनडीटीवी" }, tv9: { en: "TV9 Bharatvarsh", hi: "टीवी9 भारतवर्ष" }, toi: { en: "Times of India", hi: "टाइम्स ऑफ़ इंडिया" } };
-
-// A written story: hours ago, by a newspaper, about a topic
-function report(id, paper, ago, topic, { share = 1, answers = {}, points = true, ...more } = {}) {
-  const side = (l, list) => ({
-    h: text(topic, id, share, list, 0, 8),
-    ...(points ? { p: [["", `**${text(topic, id, share, list, 8, 12)}** ${text(topic, id, share, list, 12, 40)}.`]] } : {}),
-    q: QUESTIONS.map((name, i) => answers[name]?.[l === "hi" ? 0 : 1] || (i < 2 ? text(topic, id, share, list, 40 + 8 * i, 48 + 8 * i) : NONE[l])),
-  });
-  return {
-    id, u: `https://${paper}.example/${id}`, src: `${paper}-feed`, pub: PAPERS[paper], l: "en", t: `Title of ${id}`, img: "", p: NOW - ago * HOUR, f: NOW - ago * HOUR + 60e3, lv: "country", pr: 5, s: "ok", tr: 1,
-    loc: { c: "in" }, sc: "country", a: { hi: side("hi", HINDI), en: side("en", SYLLABLES), g: ["business"], imp: 5, scope: "country", place: { country: "India" }, m: "gemini", at: NOW - ago * HOUR + 120e3 }, ...more,
-  };
-}
-// … among 60 stories about other matters, so that the words mean something
+// The reports of a test stand among 60 stories about other matters, so that the words mean something
 const others = () => Array.from({ length: 60 }, (_, i) => report(`other${i}`, Object.keys(PAPERS)[i % 4], 1 + (i % 40), `matter ${i}`, { ck: 1 }));
 const database = (...stories) => ({ stories: [...stories, ...others()] });
 const get = (db, id) => db.stories.find((s) => s.id === id);
@@ -186,8 +162,9 @@ test("the question to Gemini, and what its answer means", () => {
   assert.match(t, /^### 1\nNEW: Sat 26 Dec 10:00 · TV9 Bharatvarsh · India · /);
   assert.match(t, /\nA: Sat 26 Dec 04:00 · NDTV · .*\n.*\nB: Sat 26 Dec 03:00 · Mint · .*\n.*How much: ₹5 crore\n\n### 2\n/);
   assert.doesNotMatch(t, /Not mentioned|\*\*|[ऀ-ॿ]/, "short and in English");
-  assert.deepEqual(readAsks([{ n: 1, same: ["B"], next: ["A"] }, { n: 3, same: ["A"], next: ["A"] }], asks), [["next", "same"], null, ["next"]], "in doubt two stories");
-  assert.deepEqual(readAsks([{ n: "2", same: [] }, { n: 1 }], asks), [null, ["other"], null]);
+  const said = (...list) => ({ older: list.map(([l, is]) => ({ l, news: "x", only_one: "nothing", is })) });
+  assert.deepEqual(readAsks([{ n: 1, ...said(["B", "same"], ["A", "next"]) }, { n: 3, ...said(["A", "same"], ["A", "next"]) }], asks), [["next", "same"], null, ["next"]], "in doubt two stories");
+  assert.deepEqual(readAsks([{ n: "2", older: [null, {}] }, { n: 1 }, { n: 3, ...said(["B", "same"], ["A", "Same"]) }], asks), [null, ["other"], ["other"]]);
 });
 
 test("groups, importance and places of all the reports", () => {

@@ -140,7 +140,11 @@ Between "same" and "next", ask yourself: if the website showed only one of the t
 Between "same" and "other", compare the place, the people, the amount and the date.
 The texts are short summaries by an AI: small differences in names, dates and numbers are normal.
 
-Answer for every NEW story, in the same order: "n" (its number), "same" (the letters of the older stories that tell the same news) and "next" (the letters of those that are another piece of news about the same matter). A letter in neither list means "other". Both lists can be empty.`;
+Answer for every NEW story, in the same order:
+- "n": its number. "news": its piece of news in at most 12 words: who did, decided, said or plans what.
+- "older": for each of its older stories "l" (the letter), "news" (its piece of news, in the same way), "only_one" (news that only one of the two tells: a later step, a result, another statement, the event itself after its announcement; at most 8 words, or "nothing") and then "is": "same", "next" or "other".`;
+// (Without these few words before each decision the model thought too little and took many a next step for the same news)
+export const REPLY = '{"answers":[{"n":1,"news":"Police detain six people for the theft at the bank","older":[{"l":"A","news":"₹92 crore stolen from the bank","only_one":"six people detained","is":"next"},{"l":"B","news":"Six people held after the bank theft","only_one":"nothing","is":"same"}]}]}';
 
 export const LETTERS = ["A", "B", "C", "D"];
 const cut = (t, n) => (t.length > n ? `${t.slice(0, n).replace(/\s\S*$/, "")}…` : t);
@@ -162,9 +166,11 @@ export const asksText = (asks) =>
 export function readAsks(list, asks) {
   return asks.map(({ near }, i) => {
     const a = list.find((x) => Number(x?.n) === i + 1);
-    if (!a || !Array.isArray(a.same)) return null;
-    const next = Array.isArray(a.next) ? a.next : [];
-    // (a letter in both lists: in doubt they stay two stories)
-    return near.map((_, k) => (next.includes(LETTERS[k]) ? "next" : a.same.includes(LETTERS[k]) ? "same" : "other"));
+    if (!a || !Array.isArray(a.older)) return null;
+    // (two answers for the same letter, or none: in doubt they stay two stories)
+    return near.map((_, k) => {
+      const is = a.older.filter((x) => x?.l === LETTERS[k]).map((x) => x.is);
+      return is.length && is.every((x) => x === "same") ? "same" : is.includes("next") ? "next" : "other";
+    });
   });
 }

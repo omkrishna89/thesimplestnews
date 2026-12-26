@@ -243,7 +243,7 @@ function mockAnswer(s) {
     p: [[lang === "hi" ? "क्या हुआ" : "What happened", clip(s.x || s.t, 200)]],
     q: QUESTIONS.map((q) => some[q] || NOT_SAID[lang]),
   });
-  return { hi: mk("hi"), en: mk("en"), groups: s.sg || s.gh || [], imp: s.pr, scope: "", place: { country: s.lv === "world" ? "World" : "India", state: s.st || "", district: s.d || "", tehsil: s.th || "", local: "", local_hi: "", district_hi: "" }, sameAs: 0 };
+  return { hi: mk("hi"), en: mk("en"), groups: s.sg || s.gh || [], imp: s.pr, scope: "", place: { country: s.lv === "world" ? "World" : "India", state: s.st || "", district: s.d || "", tehsil: s.th || "", local: "", local_hi: "", district_hi: "" } };
 }
 
 // News for none of the site's groups: only its headline stays (to spot the same story again), so the database stays small

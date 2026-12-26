@@ -265,6 +265,18 @@ test("somebody deletes the branch: the next run puts it back", async () => {
   assert.deepEqual(saved(), ["2026-03-14"]);
 });
 
+test("a story from several newspapers: the saved day keeps its answers, links and former addresses; it can be removed under any of them", async () => {
+  github();
+  await run();
+  const more = { fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: { en: "NDTV", hi: "एनडीटीवी" } } } }, aka: ["former1", "former2"], p0: 5, ck: 1 };
+  save(dbOf([...news(8), story("many", "2026-03-13", more), story("other", "2026-03-13")]));
+  const kept = dayOn("2026-03-13").stories.find((s) => s.id === "many");
+  assert.deepEqual([kept.fill, kept.aka, kept.also.length, kept.p0, kept.ck], [more.fill, more.aka, 1, undefined, undefined]);
+  await run();
+  save(dbOf(news(7)), { remove: new Set(["former2"]) });
+  assert.deepEqual(idsOn("2026-03-13").sort(), ["a13", "b13", "other"]);
+});
+
 test("the same news from another website, when its story has moved to the older days", async () => {
   github();
   await run();

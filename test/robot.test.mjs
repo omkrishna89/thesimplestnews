@@ -10,13 +10,18 @@ import zlib from "node:zlib";
 import { after, test } from "node:test";
 import { QUESTIONS } from "../scripts/lib/gemini.mjs";
 import { googleDay, msToReset } from "../scripts/lib/pace.mjs";
+import { SURE, finder } from "../scripts/lib/same.mjs";
 import { ROOT } from "../scripts/lib/util.mjs";
+import { PAPERS, reports } from "./fixtures/reports.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-robot-"));
 const file = path.join(tmp, "db.json.gz");
 let bad = 0; // how many of the next answers have broken Hindi (or a list: [true, false, …])
 let asked = []; // the headlines of each request for stories
 let cloud = []; // … and of each request to Cloudflare's AI, which is not there
+let judge = () => []; // "is it the same news?": the letters of the older stories that are the same, or "busy"
+let judged = []; // the model of each request with that question, and the headlines (new, older ones)
+const texts = new Map(); // what the pretend Gemini writes for a headline, if not the usual (a saved story's "a")
 const headlines = (prompt) => [...prompt.matchAll(/^Title: (.*)$/gm)].map((m) => m[1]);
 const GOOD = "गांव के लोगों ने तालाब बचाने की मांग की";
 const BROKEN = ["रहल गांधी पर बरसे रहात कादरी, टिप्णी की आलोचन", "मगध विश्वविद्यलय में शिक्शकों की कर्कशला", "सङृन डरलत ने सतनी की तीन वशूली संचलकों"]; // (real ones)
@@ -30,12 +35,22 @@ const server = http.createServer((q, r) => {
       if (s.includes("Now the real stories.")) cloud.push(headlines(JSON.parse(s).prompt.split("Now the real stories.").at(-1)));
       return r.writeHead(503).end();
     }
-    const titles = headlines(JSON.parse(s).contents[0].parts[0].text);
+    const prompt = JSON.parse(s).contents[0].parts[0].text;
+    if (/^### 1\nNEW: /m.test(prompt)) {
+      const asks = prompt.split(/^### \d+\n/m).slice(1).map((x) => [...x.matchAll(/^(?:NEW|[A-D]): .* · (.*)$/gm)].map((m) => m[1]));
+      judged.push([q.url.match(/models\/([^:]+):/)[1], ...asks]);
+      const same = asks.map(([h, ...older]) => judge(h, older));
+      const answers = asks.map(([h, ...older], i) => ({ n: i + 1, news: h, older: older.map((o, k) => ({ l: "ABCD"[k], news: o, only_one: "", is: same[i].includes("ABCD"[k]) ? "same" : "next" })) }));
+      if (same.includes("busy")) return r.writeHead(503).end(JSON.stringify({ error: { code: 503, message: "The model is overloaded." } }));
+      return r.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ answers }) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
+    }
+    const titles = headlines(prompt);
     asked.push(titles);
     const broken = Array.isArray(bad) ? bad.shift() : bad-- > 0;
     const side = (h, text, label) => ({ h, points: [{ label, text }], ...Object.fromEntries(QUESTIONS.map((k, i) => [k, i ? "" : text])) });
     const hindi = (i) => (broken ? BROKEN[i % 3] : /भोमसिह/.test(titles[i]) ? "भोमसिंह ने तालाब बचाने की मांग की" : /राजस्थान/.test(titles[i]) ? "राजास्थान में लोगों की मांग" : /30 लाख/.test(titles[i]) ? `${GOOD}, 30 लाख लोग आए` : GOOD);
-    const stories = titles.map((t, i) => /क्रिकेट/.test(t) ? { n: i + 1, groups: ["other"], hi: side("", "", ""), en: side("", "", "") } : ({
+    const own = (v, label) => ({ h: v.h, points: v.p.map(([, text]) => ({ label, text })), ...Object.fromEntries(QUESTIONS.map((k, i) => [k, v.q[i]])) });
+    const stories = titles.map((t, i) => texts.has(t) ? { n: i + 1, groups: ["business"], hi: own(texts.get(t).hi, "क्या हुआ"), en: own(texts.get(t).en, "What happened"), importance: 5, scope: "country", country: "India", state: "", district: "", tehsil: "", place: "", spot: "", same_as: 0, left: titles.length - 1 - i } : /क्रिकेट/.test(t) ? { n: i + 1, groups: ["other"], hi: side("", "", ""), en: side("", "", "") } : ({
       n: i + 1, groups: [/मेला/.test(t) ? "other" : "politics"], hi: side(hindi(i), `${hindi(i)} (${t})`, "क्या हुआ"), en: side(`Pond news ${i}`, /30 लाख/.test(t) ? "Villagers want to save the pond, 30 million people came." : "Villagers want to save the pond.", "What happened"),
       importance: 5, scope: "state", country: "India", state: "Uttar Pradesh", ...(/राजस्थान/.test(t) ? { district: "Sant Kabir Nagar", district_hi: "संतकबीरनगर" } : { district: "" }), tehsil: "", place: "", spot: "", same_as: 0, left: titles.length - 1 - i,
     }));
@@ -52,9 +67,9 @@ const address = () => `http://127.0.0.1:${server.address().port}`;
 const read = () => JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
 async function run(db, more) {
   if (db) fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(db)));
-  [asked, cloud] = [[], []];
+  [asked, cloud, judged] = [[], [], []];
   const base = address();
-  const env = { ...process.env, MOCK_AI: "", RUN_EVENT: "", GEMINI_BATCH: "", GEMINI_PER_RUN: "", GEMINI_SORT_BATCH: "", DATA_DIR: tmp, OLD_DIR: path.join(tmp, "old"), GEMINI_API_KEY: "test-key", GEMINI_BASE: base, GEMINI_PAUSE_MS: "350", REWRITE_URL: `${base}/worker`, HTTPS_PROXY: "", HTTP_PROXY: "", ...more };
+  const env = { ...process.env, MOCK_AI: "", RUN_EVENT: "", GEMINI_BATCH: "", GEMINI_PER_RUN: "", GEMINI_SORT_BATCH: "", DATA_DIR: tmp, OLD_DIR: path.join(tmp, "old"), GEMINI_API_KEY: "test-key", GEMINI_BASE: base, GEMINI_PAUSE_MS: "350", GEMINI_BUSY_WAIT_MS: "50", REWRITE_URL: `${base}/worker`, HTTPS_PROXY: "", HTTP_PROXY: "", ...more };
   const robot = spawn(process.execPath, ["scripts/update.mjs", "--no-fetch"], { cwd: ROOT, env });
   let out = "";
   for (const s of [robot.stdout, robot.stderr]) s.on("data", (d) => (out += d));
@@ -190,4 +205,103 @@ test("a story that is on the website stays there, also when Gemini now finds tha
   assert.equal(get("new1").s, "skip");
   assert.deepEqual([get("old1").s, get("old1").bad, get("old1").a.en.h], ["ok", 1, "News"], "not written: only its English is shown");
   assert.deepEqual([get("old2").s, get("old2").bad, headline(db, "old2"), get("old2").a.g], ["ok", undefined, GOOD, ["politics"]], "written: it keeps its group");
+});
+
+// ---------- the same news from several newspapers ----------
+const report = reports(now);
+const similar = { share: 0.6 }; // two texts about the same topic: alike, but not surely the same news
+// 60 written stories about other matters, the given ones, and new headlines [id, newspaper, topic]
+function papers(saved, fresh = [], more = {}) {
+  texts.clear();
+  const old = Array.from({ length: 60 }, (_, i) => report(`other${i}`, Object.keys(PAPERS)[i % 4], 1 + (i % 40), `matter ${i}`, { ck: 1 }));
+  const found = fresh.map(([id, paper, topic, how = similar]) => {
+    const { a, ...rest } = report(id, paper, 1, topic, how);
+    texts.set(rest.t, a);
+    return { ...rest, u: `${address()}/${id}`, s: "new", tr: 0, sg: ["business"], loc: { c: "in" } };
+  });
+  return { ...database(), stories: [...old, ...saved, ...found], joined: 1, ...more };
+}
+const doubtful = (a, b) => {
+  const { like } = finder([a, b, ...Array.from({ length: 60 }, (_, i) => report(`other${i}`, "mint", 1 + (i % 40), `matter ${i}`))]);
+  assert.ok(like(b, a) < SURE, "a doubtful pair");
+};
+
+test("another newspaper tells a story that is on the website: it is written, then both are one story in the same run", async () => {
+  bad = 0;
+  judge = (h, older) => (older.length ? ["A"] : []);
+  const saved = report("bank1", "mint", 5, "bank", similar);
+  doubtful(saved, report("bank2", "ndtv", 1, "bank", similar));
+  const { db, out } = await run(papers([{ ...saved, ck: 1 }], [["bank2", "ndtv", "bank"]]));
+  assert.deepEqual(asked, [["Title of bank2"]], out);
+  assert.deepEqual(judged, [["gemini-3.1-flash-lite", [texts.get("Title of bank2").en.h, saved.a.en.h]]], "one question, for the model with a free limit of its own");
+  const [one, two] = ["bank1", "bank2"].map((id) => story(db, id));
+  assert.deepEqual([one.s, one.pub.en, one.also.map((r) => r.pub.en), one.a.en.h], ["ok", "NDTV", ["Mint"], texts.get("Title of bank2").en.h]);
+  assert.deepEqual([two.s, two.dup, two.pub.en], ["dup", "bank1", "Mint"]);
+  assert.match(out, /\[join\] 1 stories compared .*1 of them by gemini-3\.1-flash-lite \(1 requests\): 1 tell the same news as another one/);
+  const run1 = db.runLog.at(-1);
+  assert.deepEqual([run1.wrote, run1.joined, run1.joinReq, run1.joinWait, run1.joinErr], [1, 1, 1, undefined, undefined]);
+  assert.deepEqual([Object.values(db.aiUsage)[0]["gemini-3.1-flash-lite"].req, Object.values(db.aiUsage)[0]["gemini-flash-lite-latest"].req], [1, 1]);
+  // nothing is left to do
+  const again = await run();
+  assert.deepEqual([asked.length, judged.length, story(again.db, "bank1").pub.en], [0, 0, "NDTV"], again.out);
+});
+
+test("the same event, but another piece of news: two stories, and they are not compared again", async () => {
+  judge = () => [];
+  const { db, out } = await run(papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 })], [["bank2", "ndtv", "bank"]]));
+  assert.deepEqual([judged.length, story(db, "bank1").s, story(db, "bank2").s, story(db, "bank2").ck, story(db, "bank1").also], [1, "ok", "ok", 1, undefined], out);
+  assert.equal(db.runLog.at(-1).joined, undefined);
+  await run();
+  assert.equal(judged.length, 0);
+});
+
+test("Google's model for the question is busy: the main one is asked, within the run's share; else the next run asks", async () => {
+  judge = () => "busy";
+  const start = () => papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 })], [["bank2", "ndtv", "bank"]]);
+  const { db, out } = await run(start());
+  assert.deepEqual(judged.map(([m]) => m), Array.from({ length: 3 }, () => ["gemini-3.1-flash-lite", "gemini-flash-lite-latest"]).flat(), out);
+  assert.deepEqual([story(db, "bank2").s, story(db, "bank2").ck, db.runLog.at(-1).joinWait], ["ok", undefined, 1], "on the website, but not compared yet");
+  assert.match(db.runLog.at(-1).joinErr, /503/);
+  judge = (h, older) => (older.length ? ["A"] : []);
+  const next = await run();
+  assert.deepEqual([asked.length, judged.length, story(next.db, "bank1").pub.en, story(next.db, "bank2").dup], [0, 1, "NDTV", "bank1"], next.out);
+  assert.deepEqual(story(next.db, "bank1").aka, ["bank2"], "bank2 had a page: its address leads to the story now");
+  // this run has no try left for the main model: it is not asked
+  judge = () => "busy";
+  await run({ ...start(), aiUsage: leaves(1) });
+  assert.deepEqual([asked.length, [...new Set(judged.map(([m]) => m))]], [1, ["gemini-3.1-flash-lite"]]);
+});
+
+test("the stories that are on the website already: the sure ones at once, the others with questions, never by the main model", async () => {
+  judge = (h, older) => (older.length ? ["A"] : []);
+  const dup = (id, paper, ago, topic, of) => ({ ...report(id, paper, ago, topic), s: "dup", dup: of });
+  const flood = report("flood1", "mint", 9, "flood");
+  const start = papers([
+    report("bank1", "mint", 5, "bank"), report("bank2", "ndtv", 3, "bank"), // surely the same
+    report("fair1", "mint", 5, "fair", similar), report("fair2", "ndtv", 3, "fair", similar), // a question
+    { ...flood, also: [{ u: "https://tv9.example/flood2", pub: PAPERS.tv9 }] }, dup("flood2", "tv9", 8, "flood", "flood1"), // found by their headlines before
+  ], [], { joined: undefined });
+  const { db, out } = await run(start);
+  assert.deepEqual(["bank1", "fair1", "flood1"].map((id) => [story(db, id).pub.en, story(db, id).also.length, story(db, id).aka]), [["NDTV", 1, ["bank2"]], ["NDTV", 1, ["fair2"]], ["TV9 Bharatvarsh", 1, undefined]], out);
+  assert.deepEqual([judged.length, judged[0][0], db.joined], [1, "gemini-3.1-flash-lite", 1]);
+  assert.match(out, /\[join\] once: 1 stories/);
+  // busy: they wait, and the main model's tries stay for writing
+  judge = () => "busy";
+  const busy = await run(papers([report("fair1", "mint", 5, "fair", similar), report("fair2", "ndtv", 3, "fair", similar)]));
+  assert.deepEqual([[...new Set(judged.map(([m]) => m))], busy.db.runLog.at(-1).joinWait], [["gemini-3.1-flash-lite"], 1]);
+});
+
+test("what the editor has corrected is not joined, neither with a new story", async () => {
+  const corrections = path.join(tmp, "corrections.json");
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "https://thesimplestnews.com/story/bank1/", note_en: "The bank is in Agra.", date: "17 Nov 2026" }] }));
+  judge = () => ["A"];
+  const { db, out } = await run(papers([report("bank1", "mint", 5, "bank", { ck: 1 })], [["bank2", "ndtv", "bank", {}]]), { CORRECTIONS_FILE: corrections });
+  assert.deepEqual([judged.length, story(db, "bank1").s, story(db, "bank1").pub.en, story(db, "bank2").s], [0, "ok", "Mint", "ok"], out);
+});
+
+test("Gemini's free limit is used up: the question goes only to the model with its own limit", async () => {
+  judge = () => "busy";
+  const { db, out } = await run({ ...papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 }), report("bank2", "ndtv", 1, "bank", similar)]), aiUsage: leaves(0) });
+  assert.deepEqual([...new Set(judged.map(([m]) => m))], ["gemini-3.1-flash-lite"], out);
+  assert.equal(story(db, "bank2").ck, undefined);
 });

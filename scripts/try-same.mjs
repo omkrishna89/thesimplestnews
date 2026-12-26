@@ -1,5 +1,5 @@
 // TEMPORARY, removed before this branch is merged: asks the real Gemini which of some real stories tell the same news, so
-// that its answers can be compared with those of people. It saves and publishes nothing, and prints only letters.
+// that its answers can be compared with those of people. It saves and publishes nothing.
 import fs from "node:fs";
 import { loadDB } from "./lib/db.mjs";
 import { sleep } from "./lib/util.mjs";
@@ -34,6 +34,7 @@ await Promise.all(
         const t0 = Date.now();
         try {
           const r = await sameNews(part, [run.model]);
+          for (const a of r.list) console.log(`L:${JSON.stringify(a)}`);
           console.log(`R:${JSON.stringify({ run: i, model: r.model, k, ms: Date.now() - t0, usage: r.usage, ids: part.map((a) => a.id), answers: r.answers.map((a) => a && a.map((x) => x[0]).join("")) })}`);
           break;
         } catch (e) {
