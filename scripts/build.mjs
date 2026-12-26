@@ -121,6 +121,7 @@ const itemOf = (s) => {
   const areas = areasOf(s);
   const own = areas[0].loc;
   const place = own.d ? own : areas.find(({ loc }) => loc.d && (!own.s || loc.s === own.s))?.loc || own;
+  const more = areas.filter(({ loc }) => loc.s && (loc.s !== place.s || (loc.d && loc.d !== place.d))).map(({ loc }) => `${loc.s}/${loc.d || ""}`);
   // Groups: the AI's (which already include the news feed's own group). Before the AI has written a story:
   // the groups Gemini sorted its headline into — or, before that, the feed's group plus groups from clear
   // words in the headline (config/words.json).
@@ -135,6 +136,7 @@ const itemOf = (s) => {
     m: ok ? Math.max(...areas.map((a) => a.m || 0)) : guessImp(s),
     sc: areas.find((a) => a.sc !== "world")?.sc || "world",
     p: [place.s || "", place.d || "", place.t || "", place.l || ""],
+    ...(more.length ? { ps: [...new Set(more)] } : {}), // the other states and districts that the reports name
     ...(others.length ? { n: others.length } : {}), // how many other newspapers have it
   };
   const lang = (l) => ({
@@ -151,9 +153,12 @@ const itemOf = (s) => {
   // the Hindi of a "bad" one (scripts/lib/spelling.mjs): it is in the English lists, and its own page has the English text twice
   const langs = !ok ? [s.l] : s.bad ? ["en"] : ["hi", "en"];
   const en = lang("en");
-  // heads: the other newspapers' headlines, for the search and the Stocks box
-  const heads = { hi: others.flatMap((r) => r.h?.hi || []), en: others.flatMap((r) => r.h?.en || []) };
-  return { s, ok, langs, loc: own, areas, others, heads, g, m: common.m, p: common.p, t: common.t, day: istDay(s.p), hi: s.bad ? en : lang("hi"), en };
+  // For the search and the Stocks box: the headlines of all the other reports (a newspaper can have several), and for the
+  // search their places
+  const reports = (ok && s.also) || [];
+  const heads = { hi: reports.flatMap((r) => r.h?.hi || []), en: reports.flatMap((r) => r.h?.en || []) };
+  const spots = Object.fromEntries(["hi", "en"].map((l) => [l, [...new Set(reports.map((r) => placeName(r, l)).filter(Boolean))]]));
+  return { s, ok, langs, loc: own, areas, others, heads, spots, g, m: common.m, p: common.p, t: common.t, day: istDay(s.p), hi: s.bad ? en : lang("hi"), en };
 };
 const items = masters.map(itemOf).filter((it) => it.g.length); // not in any of the site's groups (yet): left out
 items.sort((a, b) => b.t - a.t);
@@ -224,8 +229,12 @@ for (const [key, days] of lists) {
 const STOCKS = config("stocks.json")?.list || [];
 const anyStock = wordTest(STOCKS.flatMap((s) => s.k), { names: true }); // quick first look, then company by company
 const stockTests = STOCKS.map((s) => [s.s, wordTest(s.k, { names: true })]);
+// (another newspaper's report may name a company that the shown one leaves out: its text is in the database for these days)
+const textsOf = new Map(); // a story's id -> the texts of its other reports
+for (const s of db.stories) if (s.s === "dup" && s.dup && s.a?.en?.h && !s.bad) (textsOf.get(s.dup) || textsOf.set(s.dup, []).get(s.dup)).push(s.a);
 const stocksIn = (it, lang) => {
-  const text = [wordsOf(it[lang]), ...it.heads[lang]].join(" \n ");
+  const reports = (textsOf.get(it.s.id) || []).map((a) => wordsOf({ h: a[lang].h, b: a[lang].p, q: a[lang].q }));
+  const text = [wordsOf(it[lang]), ...it.heads[lang], ...reports].join(" \n ");
   return anyStock?.(text) ? stockTests.filter(([, test]) => test?.(text)).map(([sym]) => sym) : [];
 };
 index.stocks = {};
@@ -244,9 +253,9 @@ for (const lang of ["hi", "en"]) {
 
 // Search: every story of a day in a small form (data/<lang>/search/<day>.json). "s" = the extra words to search in:
 // the other language's headline, both "what happened" and "who" answers, this language's "whose" and "which", the
-// names the AI made bold in the paragraph of both languages, the names in the other English answers, and the headlines of
-// the other newspapers with the same news (or the feed's own short text). "k" = written: its paragraph and answers are on
-// its own page.
+// names the AI made bold in the paragraph of both languages, the names in the other English answers, and the headlines and
+// places of the other newspapers with the same news (or the feed's own short text). "k" = written: its paragraph and
+// answers are on its own page.
 // The search takes neighbouring capital words for a name's short form ("BJP" = Bharatiya Janata Party). So the parts are
 // set apart by "·", and most of them are in small letters: "Delhi, Mumbai" must not be found as "DM".
 const names = (it) => [...new Set(["hi", "en"].flatMap((l) => (it[l].b || []).flatMap(([, d]) => boldWords(d))))];
@@ -265,7 +274,7 @@ for (const day of index.days.search) {
         // kept small for phones: a written story's link is its own page, so no original link (u) here
         const o = it[other].q || [];
         const own = [it[other].h, q?.[0], o[0], ...names(it), ...[q?.[1], o[1], q?.[3], q?.[7]].filter((a) => !isNotSaid(a)).map(small), otherNames(it.en.q).join(" ")];
-        const s = (it.ok ? [own.filter((a) => !isNotSaid(a)).join(" · ").slice(0, 700), ...it.heads.hi, ...it.heads.en].join(" · ") : (x || "").slice(0, 80)).replace(/\s+/g, " ");
+        const s = (it.ok ? [own.filter((a) => !isNotSaid(a)).join(" · ").slice(0, 700), ...it.heads.hi, ...it.heads.en, ...it.spots.hi, ...it.spots.en.map(small)].join(" · ") : (x || "").slice(0, 80)).replace(/\s+/g, " ");
         return { ...v, ...(it.ok ? {} : { u }), s };
       });
     writeJSON(`data/${lang}/search/${day}.json`, out);

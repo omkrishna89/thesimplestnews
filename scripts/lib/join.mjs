@@ -8,7 +8,8 @@
 //   - fill: answers that its own text leaves open, each from the newest other report that has it, with its newspaper;
 //   - aka: the former addresses of stories that had a page of their own before they became a part of this one;
 //   - p0: when the first of all these reports came out.
-import { WHERE, isNotSaid, mixedUp } from "./answers.mjs";
+import { isNotSaid } from "./answers.mjs";
+import { badEnglish, badHindi } from "./letters.mjs";
 import { AGREE, ASK, CLOSEST, SURE, finder } from "./same.mjs";
 
 const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck"];
@@ -35,11 +36,11 @@ function exchange(a, b) {
 
 // The answers (and the photo) that a story's own text leaves open. others: the written reports, the newest first
 function fillGaps(story, others, before = {}) {
-  const says = (s, i) => ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !mixedUp(s.a[l].q[i]));
+  const isBad = { hi: badHindi, en: badEnglish }; // (letters of the wrong language: only a story's own answers are written again)
+  const says = (s, i) => ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !isBad[l](s.a[l].q[i]));
   const q = {};
   story.a.en.q.forEach((_, i) => {
-    // ("Where?" is put together by the website from the place's names: answers.mjs)
-    if (i === WHERE || ["hi", "en"].some((l) => !isNotSaid(story.a[l].q[i]))) return;
+    if (["hi", "en"].some((l) => !isNotSaid(story.a[l].q[i]))) return;
     const from = others.find((s) => says(s, i));
     if (from) q[i] = { hi: from.a.hi.q[i], en: from.a.en.q[i], pub: from.pub };
     else if (before.q?.[i]) q[i] = before.q[i]; // (its report has left the database)

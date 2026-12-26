@@ -15,8 +15,8 @@ import { foldText, near } from "./search.js";
 export const ROWS = 128;
 export const STORIES = 64;
 // what a list shows of a story, one column each: id, time, headline, website, place, photo, groups, importance, scope,
-// state/district, how many other newspapers
-export const COLUMNS = ["i", "t", "h", "src", "pn", "img", "g", "m", "sc", "p", "n"];
+// state/district, how many other newspapers, the places that only these name
+export const COLUMNS = ["i", "t", "h", "src", "pn", "img", "g", "m", "sc", "p", "n", "ps"];
 
 // Numbers in growing order as a short text, only the steps between them: 3 8 9 40 -> "3 5 1 v"
 export const pack = (numbers) => numbers.map((n, i) => (n - (numbers[i - 1] || 0)).toString(36)).join(" ");
@@ -62,7 +62,7 @@ async function rows(day, numbers, lang) {
   return numbers
     .map((n) => {
       const columns = got.get(Math.floor(n / ROWS));
-      const it = Object.fromEntries(COLUMNS.map((c) => [c, columns[c][n % ROWS]]));
+      const it = Object.fromEntries(COLUMNS.map((c) => [c, columns[c]?.[n % ROWS]])); // (?.: a browser's copy from before an update)
       return { ...it, p: String(it.p).split("/"), k: 1, old: [day, n] };
     })
     .filter((it) => it.i);
@@ -106,7 +106,8 @@ export async function open(id, at) {
   if (!s) return null;
   const part = (l) => fixHTML(s.fix, l) + storyHTML(s[l], l);
   const links = [{ u: s.u, pub: s.pub }, ...(s.also || [])].map(({ u, pub }) => ({ u, hi: pub.hi || pub.en, en: pub.en }));
-  return { id: s.i, hi: part("hi"), en: part("en"), links, g: s.g };
+  // (u, src: for pages that were opened before 27 December 2026. They can go in January)
+  return { id: s.i, hi: part("hi"), en: part("en"), links, g: s.g, u: s.u, src: { hi: s.hi.src, en: s.en.src } };
 }
 
 // ---------- words ----------

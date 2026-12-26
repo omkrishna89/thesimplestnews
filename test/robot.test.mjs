@@ -19,12 +19,14 @@ const file = path.join(tmp, "db.json.gz");
 let bad = 0; // how many of the next answers have broken Hindi (or a list: [true, false, …])
 let asked = []; // the headlines of each request for stories
 let cloud = []; // … and of each request to Cloudflare's AI, which is not there
-let judge = () => []; // "is it the same news?": the letters of the older stories that are the same, or "busy"
+let closed = false; // Google is too busy for any request for stories
+let judge = () => []; // "is it the same news?": the letters of the older stories that are the same; or "busy", "limit", "refused"
 let judged = []; // the model of each request with that question, and the headlines (new, older ones)
 const texts = new Map(); // what the pretend Gemini writes for a headline, if not the usual (a saved story's "a")
 const headlines = (prompt) => [...prompt.matchAll(/^Title: (.*)$/gm)].map((m) => m[1]);
 const GOOD = "गांव के लोगों ने तालाब बचाने की मांग की";
 const BROKEN = ["रहल गांधी पर बरसे रहात कादरी, टिप्णी की आलोचन", "मगध विश्वविद्यलय में शिक्शकों की कर्कशला", "सङृन डरलत ने सतनी की तीन वशूली संचलकों"]; // (real ones)
+const OVERLOADED = JSON.stringify({ error: { code: 503, message: "The model is overloaded." } });
 const PAGES = { "/new1": "खबर new1", "/new4": "भोमसिह ने तालाब बचाया" }; // the articles that can be read; each repeats its headline
 const server = http.createServer((q, r) => {
   if (q.method === "GET") return PAGES[q.url] ? r.end(`<html><body><article><h1>${PAGES[q.url]}</h1><p>${PAGES[q.url]}। ${`${GOOD}। `.repeat(8)}</p></article></body></html>`) : r.writeHead(404).end();
@@ -40,12 +42,15 @@ const server = http.createServer((q, r) => {
       const asks = prompt.split(/^### \d+\n/m).slice(1).map((x) => [...x.matchAll(/^(?:NEW|[A-D]): .* · (.*)$/gm)].map((m) => m[1]));
       judged.push([q.url.match(/models\/([^:]+):/)[1], ...asks]);
       const same = asks.map(([h, ...older]) => judge(h, older));
-      const answers = asks.map(([h, ...older], i) => ({ n: i + 1, news: h, older: older.map((o, k) => ({ l: "ABCD"[k], news: o, only_one: "", is: same[i].includes("ABCD"[k]) ? "same" : "next" })) }));
-      if (same.includes("busy")) return r.writeHead(503).end(JSON.stringify({ error: { code: 503, message: "The model is overloaded." } }));
+      const answers = same.map((letters, i) => ({ n: i + 1, same: letters, next: [] }));
+      if (same.includes("busy")) return r.writeHead(503).end(OVERLOADED);
+      if (same.includes("limit")) return r.writeHead(429).end(JSON.stringify({ error: { code: 429, message: "You exceeded your current quota", details: [{ violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaValue: "500" }] }] } }));
+      if (same.includes("refused")) return r.end(JSON.stringify({ promptFeedback: { blockReason: "PROHIBITED_CONTENT" }, usageMetadata: {} }));
       return r.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ answers }) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
     }
     const titles = headlines(prompt);
     asked.push(titles);
+    if (closed) return r.writeHead(503).end(OVERLOADED);
     const broken = Array.isArray(bad) ? bad.shift() : bad-- > 0;
     const side = (h, text, label) => ({ h, points: [{ label, text }], ...Object.fromEntries(QUESTIONS.map((k, i) => [k, i ? "" : text])) });
     const hindi = (i) => (broken ? BROKEN[i % 3] : /भोमसिह/.test(titles[i]) ? "भोमसिंह ने तालाब बचाने की मांग की" : /राजस्थान/.test(titles[i]) ? "राजास्थान में लोगों की मांग" : /30 लाख/.test(titles[i]) ? `${GOOD}, 30 लाख लोग आए` : GOOD);
@@ -272,6 +277,63 @@ test("Google's model for the question is busy: the main one is asked, within the
   assert.deepEqual([asked.length, [...new Set(judged.map(([m]) => m))]], [1, ["gemini-3.1-flash-lite"]]);
 });
 
+test("Google is too busy to write: its main model is not asked the question after that, too", async () => {
+  judge = () => "busy";
+  closed = true;
+  const { db, out } = await run(papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 })], [["bank2", "ndtv", "bank"]]));
+  closed = false;
+  assert.deepEqual([db.runLog.at(-1).why, story(db, "bank2").s, judged.length], ["busy", "new", 0], out);
+  // (a story that Cloudflare's AI has written in the meantime)
+  closed = true;
+  const written = await run(papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 1 }), report("bank2", "ndtv", 1, "bank", similar)], [["other1", "tv9", "flood"]]));
+  closed = false;
+  assert.deepEqual([written.db.runLog.at(-1).why, [...new Set(judged.map(([m]) => m))], written.db.runLog.at(-1).joinWait], ["busy", ["gemini-3.1-flash-lite"], 1], written.out);
+});
+
+test("Google refuses one of the stories: all others are compared, and it is not asked about in every run", async () => {
+  bad = 0;
+  const names = ["bank", "fair", "flood", "vote", "match"];
+  const old = names.map((t) => report(`${t}1`, "mint", 5, t, { ...similar, ck: 1 }));
+  const young = names.map((t) => report(`${t}2`, "ndtv", 1, t, similar));
+  const odd = young[3].a.en.h;
+  judge = (h) => (h === odd ? "refused" : ["A"]);
+  const { db, out } = await run(papers([...old, ...young]));
+  assert.deepEqual(names.map((t) => story(db, `${t}2`).s), ["dup", "dup", "dup", "ok", "dup"], out);
+  assert.deepEqual([story(db, "vote2").ck, db.runLog.at(-1).joined, db.runLog.at(-1).joinWait], [1, 4, undefined], "it stays a story of its own");
+  assert.ok(judged.length <= 6, `${judged.length} questions`);
+  assert.equal((await run(), judged.length), 0);
+  // the words alone are sure: it is a part of the other story, also without an answer
+  const [sure1, sure2] = [report("sure1", "mint", 5, "bank", { ck: 1 }), report("sure2", "ndtv", 1, "bank")];
+  texts.set("Title of sure2", sure2.a);
+  judge = () => "refused";
+  const sure = await run(papers([sure1], [["sure2", "ndtv", "bank", {}]]));
+  assert.deepEqual([judged.length, story(sure.db, "sure2").s, story(sure.db, "sure1").pub.en], [1, "dup", "NDTV"], sure.out);
+});
+
+test("the model for the question has used up its own free limit: the main model writes on in the next run", async () => {
+  bad = 0;
+  judge = () => "limit";
+  const { db, out } = await run(papers([report("fair1", "mint", 5, "fair", similar), report("fair2", "ndtv", 3, "fair", similar)]));
+  assert.deepEqual([judged.length, db.runLog.at(-1).joinWait, Object.values(db.aiUsage)[0]?._hit], [1, 1, undefined], out);
+  const next = await run({ ...db, stories: [...db.stories, news("new1")] });
+  assert.deepEqual([asked, cloud], [[["खबर new1"]], []], next.out);
+});
+
+test("nearly the same title: a report of the same newspaper is not written, nor one that is no news for this site or that the editor removed; another newspaper's is", async () => {
+  bad = 0;
+  judge = () => [];
+  const at = (id, paper, t, n, more) => news(id, { l: "en", t, pub: PAPERS[paper], f: now - 3600e3 + n, ...more });
+  const [pond, cup, road] = ["Villagers want to save the old pond", "India wins the final by four wickets", "Road to the new airport opens in May"];
+  const found = [at("pond1", "mint", pond, 1), at("pond2", "mint", pond, 2, { d: "agra" }), at("pond3", "ndtv", pond, 3), at("cup1", "mint", cup, 4, { s: "skip" }), at("cup2", "ndtv", cup, 5), at("road1", "mint", road, 6, { s: "ok", ck: 1, a: answer(GOOD, now - 1800e3) }), at("road2", "ndtv", road, 7)];
+  const corrections = path.join(tmp, "corrections.json");
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "road1", remove: true }] }));
+  const start = database();
+  const { db, out } = await run({ ...start, stories: [...start.stories.filter((s) => s.s === "fail"), ...found] }, { CORRECTIONS_FILE: corrections });
+  assert.deepEqual(asked, [[pond, pond]], out);
+  assert.deepEqual(found.map(({ id }) => [story(db, id).s, story(db, id).dup]), [["ok", undefined], ["dup", "pond1"], ["ok", undefined], ["skip", undefined], ["dup", "cup1"], ["ok", undefined], ["dup", "road1"]]);
+  assert.equal(story(db, "pond1").d, "agra", "the newspaper's other feed knows the district");
+});
+
 test("the stories that are on the website already: the sure ones at once, the others with questions, never by the main model", async () => {
   judge = (h, older) => (older.length ? ["A"] : []);
   const dup = (id, paper, ago, topic, of) => ({ ...report(id, paper, ago, topic), s: "dup", dup: of });
@@ -297,6 +359,10 @@ test("what the editor has corrected is not joined, neither with a new story", as
   judge = () => ["A"];
   const { db, out } = await run(papers([report("bank1", "mint", 5, "bank", { ck: 1 })], [["bank2", "ndtv", "bank", {}]]), { CORRECTIONS_FILE: corrections });
   assert.deepEqual([judged.length, story(db, "bank1").s, story(db, "bank1").pub.en, story(db, "bank2").s], [0, "ok", "Mint", "ok"], out);
+  // … nor what the editor has removed: another newspaper's text would hide behind its address
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "bank1", remove: true }] }));
+  const gone = await run(papers([report("bank1", "mint", 5, "bank", { ck: 1 })], [["bank2", "ndtv", "bank", {}]]), { CORRECTIONS_FILE: corrections });
+  assert.deepEqual([judged.length, story(gone.db, "bank1").pub.en, story(gone.db, "bank2").s], [0, "Mint", "ok"], gone.out);
 });
 
 test("Gemini's free limit is used up: the question goes only to the model with its own limit", async () => {

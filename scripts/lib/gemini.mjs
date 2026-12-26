@@ -790,14 +790,12 @@ export async function sortHeadlines(items) {
 }
 
 // ---------- do two stories tell the same news? (scripts/lib/same.mjs) ----------
-const fields = (properties) => ({ type: "OBJECT", properties, required: Object.keys(properties), propertyOrdering: Object.keys(properties) });
-const TEXT = { type: "STRING" };
-const SAME_SCHEMA = fields({
-  answers: {
-    type: "ARRAY",
-    items: fields({ n: { type: "INTEGER" }, news: TEXT, older: { type: "ARRAY", items: fields({ l: { type: "STRING", enum: LETTERS }, news: TEXT, only_one: TEXT, is: { type: "STRING", enum: ["same", "next", "other"] } }) } }),
-  },
-});
+const SAME_LIST = { type: "ARRAY", items: { type: "STRING", enum: LETTERS } };
+const SAME_SCHEMA = {
+  type: "OBJECT",
+  properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
+  required: ["answers"],
+};
 export function sameBody(asks, variant = 0) {
   return {
     contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: ${REPLY}\n\n${asksText(asks)}` }] }],
@@ -814,7 +812,7 @@ export function sameBody(asks, variant = 0) {
 // each older story, or null where Gemini gave no answer. models: asked in this order
 export async function sameNews(asks, models = JUDGES) {
   const r = await ask((v) => sameBody(asks, v), "answers", models);
-  return { model: r.model, usage: r.usage, list: r.list, answers: readAsks(r.list, asks) };
+  return { model: r.model, usage: r.usage, answers: readAsks(r.list, asks) };
 }
 
 const tidy = (s, max) => {

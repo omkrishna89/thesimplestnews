@@ -33,6 +33,16 @@ test("two newspapers with the same news: one story with the newest text and time
   assert.deepEqual(await joinNews(db, { onSite: ids("first"), ask: nobody }), { compared: 0, sure: 0, asked: 0, joined: 0, waiting: 0 });
 });
 
+test("the two records exchange all that belongs to a newspaper's text", async () => {
+  const db = database(
+    report("a", "mint", 5, "bank", { loc: { c: "in", s: "up" }, sc: "state", x: "Old" }),
+    report("b", "ndtv", 1, "bank", { loc: { c: "in", s: "up", d: "agra" }, sc: "district", l: "hi", x: "Young", img: "https://ndtv.example/b.jpg" }),
+  );
+  const [old, young] = ["a", "b"].map((id) => structuredClone(get(db, id)));
+  await joinNews(db, { ask: silent });
+  for (const k of ["u", "src", "pub", "p", "l", "t", "x", "img", "loc", "sc", "a"]) assert.deepEqual([get(db, "a")[k], get(db, "b")[k]], [young[k], old[k]], k);
+});
+
 test("a third report joins: its links are in the order of time; an older one that comes in late changes no text", async () => {
   const db = database(report("a", "mint", 9, "bank"), report("b", "ndtv", 6, "bank"));
   await joinNews(db, { ask: silent });
@@ -60,8 +70,8 @@ test("two stories that have several newspapers each become one: every report poi
 });
 
 test("what the shown newspaper leaves open is filled in from the newest other one that says it, with its name", async () => {
-  const mint = { how_old: ["79 साल", "79 years old"], how_much: ["₹5 करोड़", "₹5 crore"], where: ["दिल्ली", "Delhi"], why: ["पैसा नहीं", "No money"] };
-  const tv9 = { how_much: ["₹6 करोड़", "₹6 crore"], how_long: ["दो दिन", "Two days"], how_far: ["विदisha तक", "To Vidisha"] };
+  const mint = { how_old: ["79 साल", "79 years old"], how_much: ["₹5 करोड़", "₹5 crore"], where: ["दिल्ली", "Delhi"], why: ["पैसा नहीं", "No money"], whose: ["स्पाइसजेट की", "SpiceJet's"] };
+  const tv9 = { how_much: ["₹6 करोड़", "₹6 crore"], how_long: ["दो दिन", "Two days"], how_far: ["विदisha तक", "To Vidisha"], whose: ["SpiceJet airline", "SpiceJet airline"] };
   const ndtv = { why: ["कर्ज", "Too much debt"] };
   const db = database(report("a", "mint", 9, "bank", { answers: mint, img: "https://mint.example/a.jpg" }), report("b", "tv9", 6, "bank", { answers: tv9 }), report("c", "ndtv", 3, "bank", { answers: ndtv }));
   await joinNews(db, { ask: silent });
@@ -70,13 +80,17 @@ test("what the shown newspaper leaves open is filled in from the newest other on
   assert.deepEqual(story.fill.q, {
     [q("how_much")]: { hi: "₹6 करोड़", en: "₹6 crore", pub: PAPERS.tv9 },
     [q("how_long")]: { hi: "दो दिन", en: "Two days", pub: PAPERS.tv9 },
+    [q("whose")]: { hi: "स्पाइसजेट की", en: "SpiceJet's", pub: PAPERS.mint }, // (TV9's Hindi answer is in English letters)
+    [q("where")]: { hi: "दिल्ली", en: "Delhi", pub: PAPERS.mint },
     [q("how_old")]: { hi: "79 साल", en: "79 years old", pub: PAPERS.mint },
-  }, "not the place (the website puts it together), and no answer with letters of two languages in one word");
+  }, "no answer in letters of the wrong language, or with two kinds of letters in one word");
   assert.deepEqual(story.fill.img, { u: "https://mint.example/a.jpg", pub: PAPERS.mint });
   // on the website: its own answers stay, the names stand only at the others
   const { q: answers, by } = filledAnswers(story, "hi", [...story.a.hi.q]);
   assert.deepEqual([answers[q("why")], answers[q("how_old")], answers[q("how_far")]], ["कर्ज", "79 साल", NONE.hi]);
-  assert.deepEqual(by, { [q("how_much")]: "टीवी9 भारतवर्ष", [q("how_long")]: "टीवी9 भारतवर्ष", [q("how_old")]: "मिंट" });
+  assert.deepEqual(by, { [q("how_much")]: "टीवी9 भारतवर्ष", [q("how_long")]: "टीवी9 भारतवर्ष", [q("whose")]: "मिंट", [q("where")]: "मिंट", [q("how_old")]: "मिंट" });
+  // (the website knows the place from the names of the state and the district: that is its own answer)
+  assert.equal(filledAnswers(story, "en", story.a.en.q.map((a, i) => (i === q("where") ? "Agra, Uttar Pradesh, India" : a))).by[q("where")], undefined);
   // a story from before the last 6 questions were asked has 9 answers: they are not mixed
   assert.equal(filledAnswers(story, "en", Array.from({ length: 9 }, () => "said")).by, undefined);
   // an own answer of the same newspaper's other report needs no name
@@ -201,9 +215,8 @@ test("the question to Gemini, and what its answer means", () => {
   assert.match(t, /^### 1\nNEW: Sat 26 Dec 10:00 · TV9 Bharatvarsh · India · /);
   assert.match(t, /\nA: Sat 26 Dec 04:00 · NDTV · .*\n.*\nB: Sat 26 Dec 03:00 · Mint · .*\n.*How much: ₹5 crore\n\n### 2\n/);
   assert.doesNotMatch(t, /Not mentioned|\*\*|[ऀ-ॿ]/, "short and in English");
-  const said = (...list) => ({ older: list.map(([l, is]) => ({ l, news: "x", only_one: "nothing", is })) });
-  assert.deepEqual(readAsks([{ n: 1, ...said(["B", "same"], ["A", "next"]) }, { n: 3, ...said(["A", "same"], ["A", "next"]) }], asks), [["next", "same"], null, ["next"]], "in doubt two stories");
-  assert.deepEqual(readAsks([{ n: "2", older: [null, {}] }, { n: 1 }, { n: 3, ...said(["B", "same"], ["A", "Same"]) }], asks), [null, ["other"], ["other"]]);
+  assert.deepEqual(readAsks([{ n: 1, same: ["B"], next: ["A"] }, { n: 3, same: ["A"], next: ["A"] }], asks), [["next", "same"], null, ["next"]], "in doubt two stories");
+  assert.deepEqual(readAsks([{ n: "2", same: [] }, { n: 1 }, null, { n: 3, same: ["B"] }], asks), [null, ["other"], ["other"]]);
 });
 
 test("groups, importance and places of all the reports", () => {

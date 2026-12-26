@@ -272,10 +272,13 @@ const inGroups = (it) => {
 function inTab(it, tab) {
   if (tab === "world") return true;
   if (tab === "country") return it.sc !== "world";
-  if (!loc || loc.c !== "in" || it.p[0] !== loc.s) return false;
-  return tab === "state" || ofDistrict(it);
+  if (!loc || loc.c !== "in") return false;
+  return tab === "state" ? ofState(it) : ofDistrict(it);
 }
-const ofDistrict = (it) => !!loc.d && it.p[1] === loc.d;
+// ps: the places that only other newspapers with the same news name
+const placesOf = (it) => [it.p, ...(it.ps || []).map((x) => x.split("/"))];
+const ofState = (it) => placesOf(it).some(([s]) => s === loc.s);
+const ofDistrict = (it) => !!loc.d && placesOf(it).some(([s, d]) => s === loc.s && d === loc.d);
 
 function keep(it) {
   const { tab } = list;
@@ -284,7 +287,7 @@ function keep(it) {
     // the reader's own stocks: news from every group; Country and World both show India + world news,
     // the place tabs only news from the reader's state / district
     if (!dayWanted(istDay(it.t * 1000))) return false;
-    if (PLACE_TABS.has(tab) && !(loc?.c === "in" && it.p[0] === loc.s)) return false;
+    if (PLACE_TABS.has(tab) && !(loc?.c === "in" && ofState(it))) return false;
     if (PLACE_KEY_TABS.has(tab) && !ofDistrict(it)) return false;
   } else if (PLACE_KEY_TABS.has(tab)) {
     if (!inGroups(it)) return false;

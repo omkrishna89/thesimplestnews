@@ -32,11 +32,11 @@ const NAME = /\p{Lu}[\p{Ll}\p{M}'’-]+(?:\s+(?:(?:of|and|the|for|&)\s+)?\p{Lu}[
 const SHORT = /(?<![\p{L}\p{M}\p{N}])[A-Za-z]{2,5}(?![\p{L}\p{M}\p{N}])/gu;
 const says = (texts) => texts.filter((x) => !isNotSaid(x));
 function wordsOf(it, stocks) {
-  const { hi, en, heads } = it;
+  const { hi, en, heads, spots } = it;
   const bolds = [hi, en].flatMap((v) => (v.b || []).flatMap(([, text]) => boldWords(text)));
   const answers = [hi, en].flatMap((v) => [0, 1, 3, 7].map((i) => v.q[i]));
   const names = says(en.q.filter((a, i) => i !== WHERE && i !== WHEN)).flatMap((a) => a.match(/\p{Lu}[\p{L}\p{N}&'’-]*/gu) || []);
-  const texts = says([hi.h, en.h, ...heads.hi, ...heads.en, hi.pn, en.pn, ...answers, ...bolds, ...names]);
+  const texts = says([hi.h, en.h, ...heads.hi, ...heads.en, hi.pn, en.pn, ...spots.hi, ...spots.en, ...answers, ...bolds, ...names]);
   const words = foldText(texts.join(" ")).trim().split(" ");
   const own = [...[en.h, ...heads.en].filter((h) => !titleCased(h)), ...says([hi.h, hi.q[0], en.q[0], ...bolds])]; // names in their own capital letters
   const first = own.flatMap((t) => t.match(NAME) || []).map((name) => (name.match(/(?<!\S)\p{Lu}/gu) || []).join("").toLowerCase());

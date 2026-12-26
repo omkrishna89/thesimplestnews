@@ -27,6 +27,7 @@ import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib
 import { plainWords } from "./lib/plain-words.mjs";
 import { brokenStories, fixWords, HINDI_CHECK, isBrokenAnswer, knownWords, oddWords, settleNames } from "./lib/spelling.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
+import { SURE } from "./lib/same.mjs";
 import { clip, config, get, hash, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
 import { groupsFromWords } from "./lib/words.mjs";
 import { AI_HOURS } from "../src/assets/js/ui.js";
@@ -151,15 +152,16 @@ const toks = (s, text) => {
 
 // Before Gemini: a new story with nearly the same title, in the same language and within 36 hours, as
 //  - another one of the same newspaper: it is not written (it is the same report in another of the newspaper's feeds);
-//  - a story that is not news for this site: it is not written either.
+//  - a story that is not news for this site, or that the editor removed: it is not written either.
 // Another newspaper's story is written like all others, and then both become one story (joinReports below).
 function dropTwins() {
+  const { remove } = loadCorrections();
   const recent = db.stories.filter((s) => s.s !== "dup" && now - s.p < 36 * 3600e3).sort((a, b) => a.f - b.f || b.pr - a.pr);
   const kept = [];
   let n = 0;
   for (const s of recent) {
     const w = toks(s, s.t);
-    const twin = s.s === "new" && kept.find((k) => (k.s === "skip" || k.pub?.en === s.pub?.en) && k.l === s.l && Math.abs(k.p - s.p) < 36 * 3600e3 && similarity(toks(k, k.t), w) >= 0.6);
+    const twin = s.s === "new" && kept.find((k) => (k.s === "skip" || k.pub?.en === s.pub?.en || isRemoved(k, remove)) && k.l === s.l && Math.abs(k.p - s.p) < 36 * 3600e3 && similarity(toks(k, k.t), w) >= 0.6);
     if (!twin) {
       kept.push(s);
       continue;
@@ -169,7 +171,7 @@ function dropTwins() {
     if (twin.s === "new" && !twin.d && s.d && (!twin.st || twin.st === s.st)) Object.assign(twin, { st: s.st, d: s.d, ...(s.th ? { th: s.th } : {}) }); // (its feed knows the district)
     n++;
   }
-  if (n) log(`[dedupe] ${n} stories have nearly the same title as another one of the same newspaper, or as one that is not news for this site`);
+  if (n) log(`[dedupe] ${n} stories have nearly the same title as another one of the same newspaper, or as one that is not on this site`);
 }
 
 // ---------- where a story happened ----------
@@ -738,7 +740,8 @@ async function fixLetters() {
 // ---------- 4. the same news from several newspapers becomes one story (scripts/lib/join.mjs) ----------
 // Where the words alone don't make it sure, a model of Gemini is asked that writes nothing (config/site.json >
 // gemini.judges): its free limit is its own. When it can't answer, the writing model is asked about the new stories, if
-// this run's share has a try left. The stories that are saved already are only asked about when there is time.
+// it isn't busy, too, and this run's share has a try left. The stories that are saved already are only asked about when
+// there is time.
 const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 2.5 minutes)
 const JOIN_SAVED_MS = 5 * 60e3; // saved stories: at most this long in one run (the new news waits for the end of the run)
 const JOIN_WAITS = 2; // the judge is busy: so many times a pause and another try
@@ -758,7 +761,7 @@ async function joinReports(geminiOff) {
     for (;;) {
       if (Date.now() - started > RUN_BUDGET_MS + (isSaved ? -JOIN_SAVED_MS : JOIN_NEW_MS) || (isSaved && Date.now() - begun > JOIN_SAVED_MS)) return null;
       if (runStats.joinReq) await sleep(Number(process.env.GEMINI_PAUSE_MS || site.gemini.pauseMs));
-      const models = [...JUDGES, ...(isSaved || geminiOff || triesOf(PRIMARY) >= runTries ? [] : [PRIMARY])];
+      const models = [...JUDGES, ...(isSaved || geminiOff || runStats.why === "busy" || triesOf(PRIMARY) >= runTries ? [] : [PRIMARY])];
       try {
         const r = await sameNews(asks, models);
         runStats.joinReq++;
@@ -769,6 +772,15 @@ async function joinReports(geminiOff) {
         if (err instanceof QuotaError) {
           noteLimit();
           return null;
+        }
+        // Google refuses to read one of these stories, and would refuse it in every run: the others are asked about
+        // without it, and its words alone decide
+        if (err.refused && asks.length === 1) return [asks[0].near.map((o) => (o.like >= SURE ? "same" : "other"))];
+        if (err.refused) {
+          const half = Math.ceil(asks.length / 2);
+          const first = await ask(asks.slice(0, half), isSaved);
+          const rest = first && (await ask(asks.slice(half), isSaved));
+          return first && [...first, ...(rest || asks.slice(half).map(() => null))];
         }
         if (err.late || err.unreadable || waits++ >= JOIN_WAITS) return null;
         await sleep(BUSY_WAIT_MS);

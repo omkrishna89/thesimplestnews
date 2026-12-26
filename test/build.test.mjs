@@ -225,11 +225,15 @@ test("the same news from several newspapers is one story: in all their places, w
   });
   const report = (paper, hours, more) => ({ u: `https://${paper}.example/${hours}`, pub: PAPERS[paper], p: noon - hours * 3600e3, h: { hi: `${PAPERS[paper].hi} की हेडलाइन`, en: `Headline of ${PAPERS[paper].en}` }, g: ["business"], m: 5, sc: "country", loc: { c: "in" }, ...more });
   const joined = {
-    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" } })],
+    also: [report("ndtv", 2, { m: 8, g: ["politics", "business"], sc: "district", loc: { c: "in", s: "up", d: "agra" }, h: { hi: "आगरा में बैंक लूट", en: "Agra bank robbery, Wipro says" } }), report("mint", 3, { h: { hi: "बैंक की पहली खबर", en: "First report of the bank" } }), report("tv9", 60, { g: ["politics"], sc: "state", loc: { c: "in", s: "br" } })],
     fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: PAPERS.ndtv }, 9: { hi: "3 लोग", en: "3 people", pub: PAPERS.mint }, 0: { hi: "नहीं दिखे", en: "never shown", pub: PAPERS.ndtv } }, img: { u: "https://ndtv.example/photo.jpg", pub: PAPERS.ndtv } },
     aka: ["former1", "alone"], p0: noon - 60 * 3600e3,
   };
-  const stories = [story("many", joined), story("alone"), story("wrong", { aka: ["former2"] }), story("noted", { aka: ["former3"], p0: noon - 3600e3 })];
+  const stories = [story("many", joined), story("alone"), story("wrong", { aka: ["former2"] }), story("noted", { aka: ["former3"], p0: noon - 3600e3, loc: { c: "in", s: "up" }, sc: "state", also: [report("ndtv", 5, { sc: "district", loc: { c: "in", s: "br", d: "gaya" } })] })];
+  stories[3].a.en.h = "Fewer <b>jobs";
+  // (the whole text of another newspaper's report names a company; an unreadable one says nothing)
+  const told = (id, dup, word, more) => ({ ...story(id), s: "dup", dup, a: { ...story(id).a, en: { h: "x", p: [["", `The bank asks **${word}** for help.`]], q: answers("en") } }, ...more });
+  stories.push(told("part1", "many", "HDFC Bank"), told("part2", "many", "Infosys", { bad: 1 }));
   fs.mkdirSync(path.join(tmp, "data"));
   fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify({ v: 1, seen: {}, feeds: {}, names: {}, metals: null, trends: null, stories })));
   // the editor's corrections name the addresses the stories had before
@@ -247,7 +251,11 @@ test("the same news from several newspapers is one story: in all their places, w
   const card = list("in/all").find((it) => it.i === "many");
   assert.deepEqual([card.n, card.m, card.sc, card.p.slice(0, 2), card.g, card.by], [2, 8, "country", ["up", "agra"], ["business", "politics"], undefined], "two other newspapers (Mint has two reports)");
   assert.equal(card.img, "https://ndtv.example/photo.jpg", "a photo from another newspaper, when its own one has none");
-  assert.equal(list("in/all").find((it) => it.i === "alone").n, undefined);
+  const alone = list("in/all").find((it) => it.i === "alone");
+  assert.deepEqual([alone.n, alone.ps], [undefined, undefined]);
+  // the State and District tabs look for the reader's place among those of all the reports (in the search, too)
+  const noted = list("s-br/all").find((it) => it.i === "noted");
+  assert.deepEqual([card.ps, noted.p.slice(0, 2), noted.ps], [["br/"], ["up", ""], ["br/gaya"]], "a district of another state is not its place");
   assert.ok(!list("in/all").some((it) => it.i === "wrong"), "removed under its former address");
   // its page
   const page = read("story/many/index.html");
@@ -269,13 +277,17 @@ test("the same news from several newspapers is one story: in all their places, w
   assert.match(former, /noindex/);
   assert.match(read("story/alone/index.html"), /News alone<\/h1>/);
   assert.ok(!fs.existsSync(path.join(out, "story/former2/index.html")));
+  assert.match(read("story/former3/index.html"), /Fewer &lt;b/);
   assert.doesNotMatch(read("sitemap.xml"), /former|wrong/);
   const recent = [...read("news-sitemap.xml").matchAll(/story\/(\w+)\/<\/loc>.*?<news:publication_date>([^<]+)</g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(recent.sort(), [["alone", new Date(noon).toISOString()], ["noted", new Date(noon - 3600e3).toISOString()]], "Google's news sitemap: only news that came out in the last 2 days");
-  // the search and the Stocks box know the other newspapers' headlines
+  // the search knows the headlines and places of all the other reports, also of a newspaper's second one
   const found = list("search").find((it) => it.i === "many");
-  assert.match(found.s, /आगरा में बैंक लूट · .*Agra bank robbery/);
-  assert.deepEqual([found.n, found.by], [2, undefined]);
-  assert.deepEqual(JSON.parse(read("data/en/stock/wipro.json")).map((it) => it.i), ["many"]);
+  assert.match(found.s, /आगरा में बैंक लूट · बैंक की पहली खबर · .*Agra bank robbery.* · First report of the bank · /);
+  assert.match(found.s, / · बिहार · agra · bihar$/, "(in small letters: \"Agra Bihar\" is no name with the short form AB)");
+  assert.deepEqual([found.n, found.by, found.ps], [2, undefined, ["br/"]]);
+  // … and the Stocks box what is in their headlines and texts
+  const stock = (f) => (fs.existsSync(path.join(out, `data/en/stock/${f}.json`)) ? JSON.parse(read(`data/en/stock/${f}.json`)).map((it) => it.i) : []);
+  assert.deepEqual(["wipro", "hdfcbank", "infy"].map(stock), [["many"], ["many"], []]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
