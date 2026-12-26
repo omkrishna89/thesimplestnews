@@ -33,8 +33,8 @@ export const hasKey = () => !!KEY;
 // each language the hard words, the points (telling the story), and from them the headline and the answers. Readers don't
 // see the points' labels: the site prints the sentences one after the other as a paragraph. What was tested on 26 December
 // 2026 with 22 stories, and is therefore not asked for: points without labels (less simple, and many of the Hindi answers
-// came back in English), and sentences that "go on from the one before" (twice as many wrong details: made-up reasons and
-// speakers, numbers that count something else)
+// came back in English), and sentences that "go on from the one before" (48 and 53 wrong details instead of 29: made-up
+// reasons and speakers, numbers that count something else)
 const ASKED = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
 const TEXT_ORDER = ["easy", "points", "h", ...ASKED];
 const STORY_ORDER = ["n", "groups", "day_said", "hi", "en", "importance", "scope", "country", "state", "district", "tehsil", "place", "spot", "place_hi", "tehsil_hi", "district_hi", "state_hi", "country_hi", "spot_hi", "same_as", "left"];
