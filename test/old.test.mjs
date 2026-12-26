@@ -16,7 +16,7 @@ const item = (day, en, { hi = `खबर ${en}`, what = "", m = 5, g = ["politic
   const i = `${(++id % 40).toString(16).padStart(2, "0")}${String(id).padStart(10, "0")}`;
   const s = { id: i, u: `https://news.example/${i}`, pub: { en: "Amar Ujala", hi: "अमर उजाला" }, img: `https://news.example/${i}.jpg`, also };
   const v = (l, h) => ({ i, t: Date.parse(`${day}T00:00:00+05:30`) / 1000 + t * 3600, h, src: s.pub[l], pn: pn[l] || "", img: s.img, g, m, sc, k: 1, b: [[l === "hi" ? "क्या हुआ" : "What happened", `**${what || h}** ${i}.`]], q: Array.from({ length: 15 }, (_, n) => (n === 0 ? what || h : NONE[l])) });
-  return { s, ok: true, langs: ["hi", "en"], loc, sc, g, m, t: v("en").t, stock, hi: v("hi", hi), en: v("en", en) };
+  return { s, ok: true, langs: ["hi", "en"], loc, areas: [{ loc, sc }], others: also, heads: { hi: [], en: [] }, p: [loc.s || "", loc.d || "", "", ""], sc, g, m, t: v("en").t, stock, hi: v("hi", hi), en: v("en", en) };
 };
 const keysOf = (it) => [...(it.loc.c === "world" ? ["world/all"] : it.sc === "country" ? ["in/all", ...it.g.map((x) => `in/${x}`)] : []), ...(it.loc.s ? [`s-${it.loc.s}/all`, `d/${it.loc.s}/${it.loc.d}`] : [])];
 const cap = (list, key) => (key === "in/all" ? [...list].sort((a, b) => b.m - a.m || b.t - a.t).slice(0, 150) : list);
@@ -67,13 +67,14 @@ test("a story in is the same story out, in both languages, and looks like its pa
     const s = await story(it.s.id);
     const { u, pub, img } = it.s;
     const { h, src, pn, b, q } = it.hi;
-    assert.deepEqual(s, { i: it.s.id, t: it.t, u, pub, also: it.s.also, img, g: it.g, hi: { h, src, pn, b, q }, en: { h: it.en.h, src: it.en.src, pn: it.en.pn, b: it.en.b, q: it.en.q }, ...(it === some[7] ? { fix: NOTES.get(it.s.id) } : {}) });
+    assert.deepEqual(s, { i: it.s.id, t: it.t, u, pub, ...(it.s.also.length ? { also } : {}), img, g: it.g, hi: { h, src, pn, b, q }, en: { h: it.en.h, src: it.en.src, pn: it.en.pn, b: it.en.b, q: it.en.q }, ...(it === some[7] ? { fix: NOTES.get(it.s.id) } : {}) });
     const page = { base: "", groups: { politics: { icon: "x", hi: "राजनीति", en: "Politics" } }, shareUrl: "https://x.example/", proxy: "" };
     assert.equal(articleHTML(s, page), articleHTML({ i: it.s.id, t: it.t, u, pub, also: it.s.also, img, g: it.g, fix: NOTES.get(it.s.id), hi: it.hi, en: it.en }, page));
     // the same opens under its headline in a list
     const opened = await open(it.s.id);
     for (const l of ["hi", "en"]) assert.equal(opened[l], fixHTML(NOTES.get(it.s.id), l) + storyHTML(it[l], l));
-    assert.deepEqual([opened.u, opened.src, opened.g], [u, { hi: "अमर उजाला", en: "Amar Ujala" }, ["politics"]]);
+    const links = [{ u, hi: "अमर उजाला", en: "Amar Ujala" }, ...(!it.s.also.length ? [] : [{ u: "https://other.example/1", hi: "जागरण", en: "Jagran" }])];
+    assert.deepEqual([opened.id, opened.links, opened.g], [it.s.id, links, ["politics"]]);
   }
   assert.equal(await story("ffffffffffff"), null, "an address that never was");
   assert.equal(await story("zz"), null);

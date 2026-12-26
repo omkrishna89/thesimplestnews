@@ -801,7 +801,7 @@ export function sameBody(asks, variant = 0) {
     contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: {"answers":[{"n":1,"same":["A"],"next":["C"]},{"n":2,"same":[],"next":[]}]}\n\n${asksText(asks)}` }] }],
     generationConfig: {
       temperature: 0.2,
-      maxOutputTokens: 30000,
+      maxOutputTokens: 65000, // (it thinks about 700 tokens for each story)
       ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
       ...(variant === 0 ? { responseSchema: SAME_SCHEMA } : {}),
       thinkingConfig: { thinkingLevel: "high" },
