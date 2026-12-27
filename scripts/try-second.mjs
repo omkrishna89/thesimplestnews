@@ -64,6 +64,20 @@ for (const q of plan.questions || []) {
   plan.requests = [99];
   await ask(q.groups.map((g) => g.map((h) => byLink.get(h))));
 }
+// (a normal day: the older reports are combined already, as the readers sorted them)
+const pieceOf = new Map((plan.base || []).flatMap((list, i) => list.map((h) => [h, i])));
+if (plan.base) {
+  const old = texts.filter((s) => pieceOf.has(s.id));
+  for (const s of old) texts.splice(texts.indexOf(s), 1);
+  db.stories.push(...old);
+  const known = async (groups) => groups.map((g) => g.map((s) => pieceOf.get(hash(s.u))));
+  for (let i = 0; i < 4; i++) {
+    const count = await joinNews(db, { onSite, leave, ask: known });
+    for (const s of old) onSite.add(s.id);
+    console.log(`B:${JSON.stringify(count)}`);
+  }
+  console.log(`E0:${JSON.stringify(Object.fromEntries(db.stories.filter((s) => pieceOf.has(hash(s.u))).map((s) => [hash(s.u), s.s === "dup" ? s.dup : s.id])))}`);
+}
 for (; !plan.questions && step < plan.requests.length; step++) {
   const n = plan.requests.length;
   const part = texts.slice(Math.round((step * texts.length) / n), Math.round(((step + 1) * texts.length) / n));
