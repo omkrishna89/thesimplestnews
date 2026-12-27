@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { LETTERS, REPLY, RULES, asksText, readAsks } from "./same.mjs";
+import { EXAMPLE_GROUP, KINDS, REPLY, RULES, groupsText, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -25,7 +25,7 @@ const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") :
 
 export class QuotaError extends Error {}
 export const PRIMARY = MODELS[0]; // the model the free limit is planned for; the others only stand in when it is busy
-// Another model answers whether two stories tell the same news (sameNews below): it has a free limit of its own
+// Another model finds out which reports tell the same news (sortReports below): it has a free limit of its own
 export const JUDGES = (process.env.GEMINI_JUDGES ? process.env.GEMINI_JUDGES.split(",") : site.gemini.judges || []).map((m) => m.trim()).filter(Boolean);
 // Models whose free limit for today is used up, with the limit Google gave (e.g. 500 requests a day)
 const dailyLimits = new Map();
@@ -569,7 +569,7 @@ export function parseAnswer(raw) {
   try {
     if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
   } catch {}
-  const m = /"(stories|items|answers)"\s*:\s*\[/.exec(s);
+  const m = /"(stories|items|groups)"\s*:\s*\[/.exec(s);
   const list = m ? complete(s.slice(m.index + m[0].length)) : [];
   if (list.length) return { [m[1]]: list };
   throw new Error("answer is not JSON");
@@ -597,8 +597,8 @@ function complete(text) {
   return out;
 }
 
-const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "answers:<model>" (same news?) -> request shape that works
-const broken = new Set(); // models that refused every request shape in this run
+const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "groups:<model>" (same news?) -> request shape that works
+const broken = new Map(); // models that are not asked any more in this run -> why (they refused every request shape, or they hang)
 
 // The request shape each model accepts, kept between runs (the database stores it), so no run wastes a request
 // on a shape that model refuses
@@ -606,11 +606,11 @@ export const requestShapes = {
   get: () => Object.fromEntries(variantOf),
   set: (shapes = {}) => {
     // (names without the job are from before Gemini could think first: its shapes are tried again)
-    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|answers):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
+    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|groups):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
   },
 };
 
-// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "answers").
+// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "groups").
 // The run must end in time (GitHub stops it after 24 minutes, and then all its work is lost): no request after this moment
 let deadline = Infinity;
 export const setDeadline = (at) => (deadline = at);
@@ -626,7 +626,7 @@ async function callModel(model, makeBody, key) {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": KEY },
       body: JSON.stringify(makeBody(variant)),
-      signal: AbortSignal.timeout(Math.min(150000, left)),
+      signal: AbortSignal.timeout(Math.min(key === "groups" ? 60000 : 150000, left)), // ("groups": takes 3 to 10 seconds, or it hangs)
     });
     const text = await res.text();
     if (res.status === 429) {
@@ -647,7 +647,7 @@ async function callModel(model, makeBody, key) {
       variantOf.set(job, variant + 1);
       continue;
     }
-    if (res.status === 400 || res.status === 404) broken.add(model);
+    if (res.status === 400 || res.status === 404) broken.set(model, `HTTP ${res.status}`);
     if (!res.ok) {
       const err = new Error(`${model}: HTTP ${res.status} ${firstLine(text)}`);
       err.status = res.status;
@@ -693,6 +693,7 @@ const firstLine = (text) => {
 };
 
 const outOfQuota = new Set();
+const hanging = new Map(); // model -> how many questions "is it the same news?" in a row it has not answered in time
 // Every request sent to each model in this run, answered or not: Google counts failed tries ("busy") against the
 // free daily limit too, so the day is planned by tries, not only by answers
 const tries = new Map();
@@ -708,7 +709,9 @@ async function ask(makeBody, key, models = MODELS) {
     if (outOfQuota.has(model) || broken.has(model)) continue;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        return { model, ...(await callModel(model, makeBody, key)) };
+        const answer = await callModel(model, makeBody, key);
+        hanging.delete(model);
+        return { model, ...answer };
       } catch (err) {
         lastErr = err;
         if (err instanceof QuotaError) {
@@ -718,7 +721,12 @@ async function ask(makeBody, key, models = MODELS) {
         }
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
         // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
-        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "answers"))) throw err;
+        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "groups"))) throw err;
+        // (it hangs: not asked in this run any more, because every question would wait 2 minutes for it)
+        if (key === "groups" && err.name === "TimeoutError") {
+          hanging.set(model, (hanging.get(model) || 0) + 1);
+          if (hanging.get(model) >= 3) broken.set(model, "timeout");
+        }
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
@@ -732,7 +740,9 @@ async function ask(makeBody, key, models = MODELS) {
   }
   // e.g. the main model busy (503) and a stand-in model at its own small limit: Gemini is busy, not out of its limit
   if (lastErr instanceof QuotaError) throw new Error(`Gemini is busy (${lastErr.message.slice(0, 120)})`);
-  throw lastErr || new Error("no model available");
+  // (late: another try in this run would not help)
+  const why = models.filter((m) => broken.has(m)).map((m) => `${m}: ${broken.get(m)}`).join(", ");
+  throw Object.assign(lastErr || new Error(`no model available${why && ` (${why})`}`), models.every((m) => broken.has(m)) ? { late: true } : {});
 }
 
 const byNumber = (list, i) => list.find((a) => Number(a?.n) === i + 1);
@@ -790,31 +800,42 @@ export async function sortHeadlines(items) {
   return { model: r.model, usage: r.usage, groups };
 }
 
-// ---------- do two stories tell the same news? (scripts/lib/same.mjs) ----------
-const SAME_LIST = { type: "ARRAY", items: { type: "STRING", enum: LETTERS } };
-const SAME_SCHEMA = {
+// Which reports of a group tell the same news? groups: [[story, …], …]. Returns { model, usage, answers, list }: for each
+// group the piece of news (a number) that each report tells, or null where Gemini gave no answer
+const REPORT_ORDER = ["n", "news", "kind", "as"];
+const GROUPS_SCHEMA = {
   type: "OBJECT",
-  properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
-  required: ["answers"],
+  properties: {
+    groups: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          g: { type: "INTEGER" },
+          reports: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, news: { type: "STRING" }, kind: { type: "STRING", enum: KINDS }, as: { type: "INTEGER" } }, required: REPORT_ORDER, propertyOrdering: REPORT_ORDER } },
+        },
+        required: ["g", "reports"],
+        propertyOrdering: ["g", "reports"],
+      },
+    },
+  },
+  required: ["groups"],
 };
-export function sameBody(asks, variant = 0) {
+export function groupsBody(groups, variant = 0) {
   return {
-    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: ${REPLY}\n\n${asksText(asks)}` }] }],
+    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only. An example (it is not a part of the question):\n\n${EXAMPLE_GROUP}\n\nIts answer: ${REPLY}\n\nNow the groups of the question:\n\n${groupsText(groups)}` }] }],
     generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 65000, // (it thinks about 700 tokens for each story)
+      maxOutputTokens: 65000, // (no "temperature": below 1, Gemini 3 may repeat itself, says Google's guide)
       ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
-      ...(variant === 0 ? { responseSchema: SAME_SCHEMA } : {}),
-      thinkingConfig: { thinkingLevel: "high" },
+      ...(variant === 0 ? { responseSchema: GROUPS_SCHEMA } : {}),
+      thinkingConfig: { thinkingLevel: "low" }, // (with "high" it finds a small difference between any two reports: join.mjs)
     },
   };
 }
-// asks: [{ story, near: [{ story }] }]. Returns { model, usage, answers }: for each of them "same", "next" or "other" for
-// each older story, or null where Gemini gave no answer. models: asked in this order
-export async function sameNews(asks, models = JUDGES) {
-  const r = await ask((v) => sameBody(asks, v), "answers", models);
-  const answers = readAsks(r.list, asks);
-  if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the stories`), { unreadable: true });
+export async function sortReports(groups, models = JUDGES) {
+  const r = await ask((v) => groupsBody(groups, v), "groups", models);
+  const answers = readGroups(r.list, groups);
+  if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the groups`), { unreadable: true });
   return { model: r.model, usage: r.usage, answers };
 }
 

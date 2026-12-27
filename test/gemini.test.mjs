@@ -2,6 +2,7 @@
 // and Google being busy (503) never counts against the stories.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EXAMPLE_GROUP, KINDS, REPLY, RULES } from "../scripts/lib/same.mjs";
 
 process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_MODEL = "lite-model,big-model";
@@ -99,8 +100,9 @@ test("a per-minute 429 is not the daily free limit", () => {
 
 test("the request shape a model accepts is remembered between runs", () => {
   assert.equal(requestShapes.get()["stories:lite-model"], 1, "lite-model refused shape 0 for writing earlier in this file");
-  requestShapes.set({ "stories:big-model": 2, "stories:bad-model": 9, "big-model": 1 });
+  requestShapes.set({ "stories:big-model": 2, "items:other-model": 1, "groups:other-model": 1, "stories:bad-model": 9, "big-model": 1 });
   assert.equal(requestShapes.get()["stories:big-model"], 2);
+  assert.deepEqual(["items:other-model", "groups:other-model"].map((job) => requestShapes.get()[job]), [1, 1], "for sorting headlines and for the same news, too");
   assert.equal(requestShapes.get()["stories:bad-model"], undefined, "a shape that doesn't exist is ignored");
   assert.equal(requestShapes.get()["big-model"], undefined, "so is one from before writing and sorting had their own");
   requestShapes.set({ "stories:big-model": 0 });
@@ -425,18 +427,82 @@ test("an answer cut off in the middle: the complete stories are used, the rest i
   assert.throws(() => parseAnswer('{"stories":[{"n":1,"hi"'), "nothing complete in it");
 });
 
-test("do two stories tell the same news? A question with a fixed form, after thinking; a cut answer counts as far as it goes", async () => {
-  const told = (h, p) => ({ p, pub: { en: "Mint" }, a: { en: { h, p: [["", `${h}.`]], q: QUESTIONS.map(() => "Not mentioned") }, place: { country: "India" } } });
-  const asks = [1, 2].map((n) => ({ story: told(`New ${n}`, n * 3600e3), near: [{ story: told(`Old ${n}`, 0) }] }));
-  const text = JSON.stringify({ answers: [1, 2].map((n) => ({ n, same: ["A"], next: [] })) });
+test("which reports tell the same news? A question with a fixed form, after thinking; a cut answer counts as far as it goes", async () => {
+  const told = (h, p) => ({ p, pub: { en: "Mint" }, a: { en: { h, p: [["", `${h}. ${"The first lines of a report. ".repeat(20)}`]], q: QUESTIONS.map(() => "Not mentioned") }, place: { country: "India" } } });
+  const groups = [1, 2].map((n) => [told(`Old ${n}`, 0), told(`New ${n}`, n * 3600e3)]);
+  const reports = (first) => [0, 1].map((i) => ({ n: first + i, news: "Rain stops the match", kind: "event", as: first }));
+  const text = JSON.stringify({ groups: [{ g: 1, reports: reports(1) }, { g: 2, reports: reports(3) }] });
   let sent;
-  globalThis.fetch = async (url, opts) => {
+  const reply = (t, more) => async (url, opts) => {
     sent = JSON.parse(opts.body);
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '{"answers":[]} perhaps' }, { text: text.slice(0, -12) }] }, finishReason: "MAX_TOKENS" }] }), { status: 200 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '{"groups":[]} perhaps' }, { text: t }] }, ...more }] }), { status: 200 });
   };
-  const r = await fresh.sameNews(asks, ["judge"]);
-  assert.deepEqual([r.model, r.answers], ["judge", [["same"], null]]);
-  assert.match(sent.contents[0].parts[0].text, /### 1\nNEW: .* · New 1\n[^#]*\nA: .* · Old 1\n[^#]*### 2\n/);
-  const { thinkingConfig, responseSchema } = sent.generationConfig;
-  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.answers.items.properties)], [{ thinkingLevel: "high" }, ["answers"], ["n", "same", "next"]]);
+  globalThis.fetch = reply(text, { finishReason: "STOP" });
+  const { timeout } = AbortSignal;
+  let waits;
+  AbortSignal.timeout = (ms) => timeout.call(AbortSignal, (waits = ms));
+  const r = await fresh.sortReports(groups, ["judge"]);
+  AbortSignal.timeout = timeout;
+  assert.deepEqual([r.model, r.answers, waits], ["judge", [[0, 0], [0, 0]], 60e3]);
+  const asked = sent.contents[0].parts[0].text;
+  for (const part of [RULES, EXAMPLE_GROUP, REPLY]) assert.ok(asked.includes(part), part.slice(0, 60));
+  assert.ok(asked.includes("The first lines of a report. ".repeat(10).trim()), "enough of every report");
+  assert.match(asked, /=== GROUP 1 \(2 reports\)\n1\. .* · Old 1\n[^=]*\n2\. .* · New 1\n[^=]*=== GROUP 2 \(2 reports\)\n3\. /);
+  // the example has the form of the question and of its answer
+  const example = asked.slice(asked.indexOf("=== EXAMPLE GROUP"), asked.indexOf("Now the groups of the question"));
+  const { groups: [{ reports: shown }] } = JSON.parse(example.slice(example.indexOf("{")));
+  assert.deepEqual(shown.map((x) => x.n), [...example.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])));
+  assert.ok(shown.every((x) => shown[x.as - 1].as === x.as && shown[x.as - 1].kind === x.kind && x.as <= x.n), "every report names the first one with its news");
+  const { thinkingConfig, responseSchema, temperature, maxOutputTokens } = sent.generationConfig;
+  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.groups.items.properties), temperature], [{ thinkingLevel: "low" }, ["groups"], ["g", "reports"], undefined]);
+  // first the news in Gemini's own words and its kind, and only then which report has told it before
+  const { propertyOrdering, required, properties } = responseSchema.properties.groups.items.properties.reports.items;
+  assert.deepEqual([propertyOrdering, required, properties.kind.enum], [["n", "news", "kind", "as"], ["n", "news", "kind", "as"], KINDS]);
+  assert.ok(maxOutputTokens >= 20000, "for the answer, and for what Gemini thinks before it");
+  assert.deepEqual(Object.keys(shown[0]), Object.keys(responseSchema.properties.groups.items.properties.reports.items.properties));
+  // cut in the second group
+  globalThis.fetch = reply(text.slice(0, text.indexOf('{"n":4')), { finishReason: "MAX_TOKENS" });
+  assert.deepEqual((await fresh.sortReports(groups, ["judge"])).answers, [[0, 0], null]);
+  // nothing that can be read
+  globalThis.fetch = reply('{"groups":[]}', { finishReason: "STOP" });
+  await assert.rejects(fresh.sortReports(groups, ["judge"]), (err) => err.unreadable === true);
+  // a model that hangs is asked three times, then never again in this run: the next one answers at once
+  const { setTimeout: later } = globalThis;
+  globalThis.setTimeout = (f, ms, ...more) => later(f, ms > 1000 ? 0 : ms, ...more); // (the robot's pauses take no time here)
+  const list = [];
+  const hangs = (models) => async (url, opts) => {
+    list.push(url.match(/models\/([^:]+)/)[1]);
+    if (models.includes(list.at(-1))) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    return reply(text, { finishReason: "STOP" })(url, opts);
+  };
+  const askBoth = async () => ((list.length = 0), (await fresh.sortReports(groups, ["slow", "judge"])).model, list.join());
+  globalThis.fetch = hangs(["slow"]);
+  assert.deepEqual([await askBoth(), await askBoth(), await askBoth()], ["slow,slow,judge", "slow,judge", "judge"]);
+  // (an answer in between: it doesn't hang always, so it starts from the beginning)
+  globalThis.fetch = hangs(["odd"]);
+  await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => err.name === "TimeoutError" && !err.late);
+  globalThis.fetch = hangs([]);
+  await fresh.sortReports(groups, ["odd"]);
+  globalThis.fetch = hangs(["odd"]);
+  await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => !err.late);
+  // (nor does one hang that is only busy)
+  globalThis.fetch = async () => err(503, "The model is overloaded.");
+  for (let i = 0; i < 4; i++) await assert.rejects(fresh.sortReports(groups, ["judge"]), (e) => e.status === 503 && !e.late);
+  globalThis.fetch = hangs(["odd"]);
+  // no other model is left: the robot need not wait for another try
+  await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => err.name === "TimeoutError" && err.late);
+  globalThis.fetch = async () => assert.fail("nobody is asked");
+  await assert.rejects(fresh.sortReports(groups, ["slow", "odd"]), (err) => err.late && /\(slow: timeout, odd: timeout\)/.test(err.message));
+  // (one is out, and the other one is only busy: another try may help)
+  globalThis.fetch = async () => err(503, "The model is overloaded.");
+  await assert.rejects(fresh.sortReports(groups, ["slow", "judge"]), (e) => e.status === 503 && !e.late);
+  // … nor when Google doesn't have the model any more
+  globalThis.fetch = async () => err(404, "models/old is not found");
+  await assert.rejects(fresh.sortReports(groups, ["old"]), (e) => e.status === 404 && e.late);
+  // (only at this question: a text that takes too long to write says nothing about the next one)
+  list.length = 0;
+  globalThis.fetch = hangs(["lite-model"]);
+  for (let i = 0; i < 3; i++) await fresh.summarize([story]).catch(() => {});
+  assert.equal(list.filter((m) => m === "lite-model").length, 6);
+  globalThis.setTimeout = later;
 });
