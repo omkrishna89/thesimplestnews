@@ -8,10 +8,12 @@ import { hash, sleep } from "./lib/util.mjs";
 
 const plan = JSON.parse(fs.readFileSync(new URL("./try-second.json", import.meta.url), "utf8"));
 let tries = 0; // never more than the plan allows, whatever happens
+let level = plan.level || ""; // (another thinking level than the robot's)
 const seen = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opt) => {
   if (/generateContent/.test(String(url)) && ++tries > plan.maxTries) throw new Error("no tries left");
+  if (level && opt?.body) opt = { ...opt, body: opt.body.replace(/"thinkingLevel":"\w+"/, `"thinkingLevel":"${level}"`) };
   const r = await realFetch(url, opt);
   if (/generativelanguage/.test(String(url))) {
     const text = await r.clone().text();
@@ -28,7 +30,7 @@ const own = (s) => {
   return Object.assign(r, { id: hash(s.u), s: "ok" });
 };
 const all = loadDB().stories.filter((s) => s.a?.en?.h && s.a?.hi?.h && !s.bad).map(own);
-const mine = new Set(plan.groups.flatMap((g) => g.r));
+const mine = new Set(plan.groups ? plan.groups.flatMap((g) => g.r) : plan.questions.flatMap((q) => q.groups.flat()));
 const texts = all.filter((s) => mine.has(s.id)).sort((a, b) => a.p - b.p);
 const rest = all.filter((s) => !mine.has(s.id));
 const db = { stories: rest };
@@ -45,7 +47,7 @@ async function ask(groups) {
     const t0 = Date.now();
     try {
       const r = await sortReports(groups);
-      console.log(`U:${JSON.stringify({ step, groups: groups.length, texts: groups.flat().length, ms: Date.now() - t0, usage: r.usage, none: r.answers.filter((a) => !a).length })}`);
+      console.log(`U:${JSON.stringify({ step, level, groups: groups.length, texts: groups.flat().length, ms: Date.now() - t0, usage: r.usage, none: r.answers.filter((a) => !a).length })}`);
       groups.forEach((g, i) => console.log(`Q:${JSON.stringify({ step, r: g.map((s) => hash(s.u)), of: r.answers[i], raw: (r.list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [x.n, x.news, x.kind, x.as]) })}`));
       await sleep(plan.pause ?? 5000);
       return r.answers;
@@ -56,7 +58,13 @@ async function ask(groups) {
     }
   }
 }
-for (; step < plan.requests.length; step++) {
+const byLink = new Map(all.map((s) => [s.id, s]));
+for (const q of plan.questions || []) {
+  level = q.level || "";
+  plan.requests = [99];
+  await ask(q.groups.map((g) => g.map((h) => byLink.get(h))));
+}
+for (; !plan.questions && step < plan.requests.length; step++) {
   const n = plan.requests.length;
   const part = texts.slice(Math.round((step * texts.length) / n), Math.round(((step + 1) * texts.length) / n));
   db.stories.push(...part);
