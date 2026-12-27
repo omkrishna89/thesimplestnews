@@ -18,11 +18,11 @@
 import { boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
-import { AGREE, SURE, dateOf, finder, isDaily, mainHeadlines } from "./same.mjs";
+import { AGREE, SURE, dateOf, dayOf, finder, isDaily, mainHeadlines } from "./same.mjs";
 import { hash } from "./util.mjs";
 
 const JOINED = ["also", "fill", "aka", "p0", "seen"];
-const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck"];
+const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck", "bad"];
 const MOST_LINKS = 100; // (the lists of the places and the search need them all; the biggest news of a week had 31 reports)
 const LOOKED = 2; // a text's mark `ck`: it was compared with all texts that are alike (1: before 27 December 2026, with the shown ones)
 
@@ -211,8 +211,8 @@ function families(db, { like, has }, onSite) {
 //     So a wrong decision is put right. Nobody is asked about them for their own sake, unless both together have at least
 //     doubled: then everything starts anew, because then other reports speak for them.
 //   - Gemini only joins stories. When it finds that a report tells something else than its story, it is wrong more often
-//     than right, so the report stays. Only the reports of another day's prices leave their story (same.mjs: their likeness
-//     is 0), without a question.
+//     than right, so the report stays. Only the reports of another day's prices leave their story, without a question: a
+//     story about prices, markets or the weather has the one day that most of its reports name.
 const ENOUGH = 2;
 const CLEAR = 0.9;
 const NEAR = 0.15; // "the same" also counts for two stories that nobody asked about (below), when some of their words are the same
@@ -253,13 +253,21 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   };
   const moved = (...list) => list.forEach((story) => textsOf(story).forEach((s) => holder.set(s.u, s)));
   const isOpen = (s) => s.ck !== LOOKED && isStory(storyWith(s.u));
+  // A story about prices, markets or the weather has one day: the one that most of its reports name
+  const dayOfStory = (story) => {
+    if (!isDaily(middleOf(story))) return "";
+    const days = textsOf(story).filter(isDaily).map(dayOf).filter(Boolean);
+    const times = (day) => days.filter((x) => x === day).length;
+    return days.reduce((best, day) => (times(day) > times(best) ? day : best), "");
+  };
 
-  // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its middle),
-  // and a story with texts that have still to be compared shows a report whose headline fits
+  // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its day), and a
+  // story with texts that have still to be compared shows a report whose headline fits
   for (const story of new Set(texts().map((s) => storyWith(s.u)).filter(isStory))) {
     const reports = textsOf(story);
     if (reports.length < 2) continue;
-    const far = reports.filter((s) => like(s, middleOf(story)) === 0);
+    const day = dayOfStory(story);
+    const far = day ? reports.filter((s) => isDaily(s) && dayOf(s) && dayOf(s) !== day) : [];
     const free = far.length ? news.release(story, far) : [];
     if (!free.length && reports.some(isOpen)) news.arrange(story);
     count.left += far.length;
@@ -279,7 +287,8 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   };
   const mayJoin = (a, b) => {
     if (a === b || ![a, b].every(isShown) || (isGone(a) && isGone(b)) || (isGone(a) && !isNew(b)) || (isGone(b) && !isNew(a))) return false;
-    return alike(a, b) > 0 && verdict(a, b) !== "other";
+    const [day, other] = [a, b].map(dayOfStory);
+    return (!day || !other || day === other) && verdict(a, b) !== "other";
   };
   const pairs = new Map(); // two links -> { u, v, like }
   const note = (s, e, x) => x >= AGREE && pairs.set([s.u, e.u].sort().join(" "), { u: s.u, v: e.u, like: x });

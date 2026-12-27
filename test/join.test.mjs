@@ -562,6 +562,18 @@ test("prices: a report that names no day held two days together. When the middle
   assert.deepEqual([parts[0].s, a.also.map((r) => r.u).includes(parts[0].u), a.p0], ["ok", false, none.p]);
 });
 
+test("prices: the report in the middle of a story names no day: the day that most of the others name stays, another one leaves", async () => {
+  const none = report("none", "ndtv", 28, "gold");
+  none.a.en.h = "Gold and silver prices drop again";
+  const list = [goldPrice("mint", 24, 30), none, goldPrice("tv9", 25, 6), goldPrice("toi", 25, 8)];
+  const [other, a, ...parts] = list.map((s) => Object.assign(s, { ck: 2 }));
+  for (const s of [other, ...parts]) Object.assign(s, { s: "dup", dup: a.id });
+  const db = database(other, a, ...parts);
+  assert.equal((await joinNews(db, { onSite: ids(a.id), ask: nobody })).left, 1);
+  assert.deepEqual([other, a, ...parts].map((s) => s.s), ["ok", "ok", "dup", "dup"]);
+  assert.equal((await joinNews(db, { onSite: ids(a.id, other.id), ask: allSame })).joined, 0, "and it stays away");
+});
+
 test("prices: a story and a report of the next day stay apart, whichever report of the story is shown", async () => {
   const day = (id, paper, when, ago, more) => {
     const s = report(id, paper, ago, "gold", { answers: { when: ["कब", when] }, ck: 2, ...more });
@@ -574,12 +586,30 @@ test("prices: a story and a report of the next day stay apart, whichever report 
     [day("a", "tv9", "Not mentioned", 27), day("b", "ndtv", "On 24 December", 29, part), day("c", "mint", "On 24 December", 31, part)],
     // the other way round, with two reports
     [day("a", "mint", "On 24 December", 30), day("b", "ndtv", "Not mentioned", 31, part)],
+    // only a report that is neither shown nor in the middle names a day
+    [day("a", "mint", "Not mentioned", 30), day("b", "ndtv", "On 24 December", 31, part)],
+    [day("a", "mint", "Not mentioned", 30), day("b", "ndtv", "Not mentioned", 31, part), day("c", "tv9", "On 24 December", 40, part)],
   ];
   for (const story of stories) {
     const db = database(...story, day("next", "toi", "On 25 December", 20, { ck: undefined }));
     const count = await joinNews(db, { onSite: ids("a"), ask: allSame });
     assert.deepEqual([count.asked, count.joined, get(db, "next").s], [0, 0, "ok"], `${story.length} reports`);
   }
+});
+
+test("only reports about prices, markets or the weather belong to one day: those of other news stay together", async () => {
+  const say = (id, paper, headline, when, ago, more) => {
+    const s = report(id, paper, ago, "the robbery", { answers: { when: ["कब", when] }, ck: 2, ...more });
+    s.a.en.h = headline;
+    return s;
+  };
+  const [NEWS, SHARES] = ["Bank robbed in Agra", "Bank shares fall after robbery"];
+  const part = { s: "dup", dup: "a" };
+  const stories = {
+    "the report in the middle isn't about shares": [say("a", "mint", NEWS, "On 24 December", 20), say("b", "ndtv", SHARES, "On 24 December", 8, part), say("c", "tv9", SHARES, "On 25 December", 26, part)],
+    "only the report in the middle is about shares": [say("a", "mint", SHARES, "On 25 December", 24), say("b", "ndtv", NEWS, "On 24 December", 3, part), say("c", "tv9", NEWS, "On 24 December", 45, part)],
+  };
+  for (const [name, story] of Object.entries(stories)) assert.equal((await joinNews(database(...story), { onSite: ids("a"), ask: nobody })).left, 0, name);
 });
 
 test("the prices of three days in one story become three stories", async () => {
@@ -661,6 +691,7 @@ test("a report leaves its story, and the free place there holds a text that can'
     assert.deepEqual(await joinNews(db, { onSite: ids(a.id), since: NOW - 72 * HOUR, ask: silent }).then(({ left, joined }) => [left, joined]), [1, 1], "the other stories are joined, too");
     assert.deepEqual([get(db, a.id).u, get(db, "twin").u, get(db, "twin").s, get(db, "twin").dup, db.stories.map((s) => s.u).sort()], [young, old, "ok", undefined, links]);
     assert.equal(db.stories.filter((s) => s.s === "ok" && s.u === old).length, 1);
+    assert.deepEqual(db.stories.filter((s) => s.bad).map((s) => s.u), more.bad ? ["https://ndtv.example/twin"] : [], "the mark 'nobody can read its Hindi' goes with its text");
   }
 });
 
