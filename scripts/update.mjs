@@ -755,7 +755,8 @@ async function joinReports(geminiOff) {
   const begun = Date.now();
   let [asked, answered, failed, waits] = [0, 0, 0, 0];
   const lone = new Set(); // groups that got no readable answer, although nothing else was in the question
-  const usedBefore = Math.max(today()[JUDGES[0]]?.tries || 0, today()[JUDGES[0]]?.req || 0); // (every try counts for Google, answered or not)
+  const day = today(); // (also for a run that goes on after midnight in California: the new day begins with 0)
+  const usedBefore = Math.max(day[JUDGES[0]]?.tries || 0, day[JUDGES[0]]?.req || 0); // (every try counts for Google, answered or not)
   const spare = (site.gemini.judgeRequests || 500) - usedBefore - JOIN_NEW_REQ * Math.ceil(msToReset(now) / (30 * 60e3));
   const isTimeForSaved = () => Date.now() - begun < JOIN_SAVED_MS && Date.now() - started < RUN_BUDGET_MS - JOIN_SAVED_MS && triesOf(JUDGES[0]) < spare;
   const question = async (groups, isSaved) => {
@@ -802,7 +803,7 @@ async function joinReports(geminiOff) {
     return (await question(groups, isSaved))?.map((a, i) => a || (answered > before && lone.has(groups[i]) ? "words" : null));
   };
   const r = await joinNews(db, { onSite, leave, gone, since, ask });
-  if (triesOf(JUDGES[0])) usageOf(JUDGES[0]).tries = usedBefore + triesOf(JUDGES[0]);
+  if (triesOf(JUDGES[0])) usageOf(JUDGES[0], day).tries = usedBefore + triesOf(JUDGES[0]);
   runStats.joined = r.joined;
   runStats.left = r.left;
   runStats.joinWait = r.waiting;
