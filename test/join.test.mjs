@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QUESTIONS } from "../scripts/lib/answers.mjs";
-import { areasOf, filledAnswers, groupsOf, joinNews, otherPapers, rejoin } from "../scripts/lib/join.mjs";
+import { areasOf, filledAnswers, groupsOf, joinNews, otherPapers } from "../scripts/lib/join.mjs";
 import { AGREE, ASK, SURE, asksText, finder, readAsks } from "../scripts/lib/same.mjs";
 import { HOUR, NONE, PAPERS, reports } from "./fixtures/reports.mjs";
 
@@ -32,7 +32,7 @@ test("two newspapers with the same news: one story with the newest text and time
   assert.equal(story.aka, undefined, "the second one had no page yet: no address is given up");
   assert.deepEqual([get(db, "second").s, get(db, "second").dup, get(db, "second").u, get(db, "second").a.en.h], ["dup", "first", oldText.u, oldText.a.en.h], "the older text is kept, but not shown");
   // nothing is compared a second time
-  assert.deepEqual(await joinNews(db, { onSite: ids("first"), ask: nobody }), { compared: 0, sure: 0, asked: 0, joined: 0, waiting: 0 });
+  assert.deepEqual(await joinNews(db, { onSite: ids("first"), ask: nobody }), { compared: 0, sure: 0, asked: 0, again: 0, joined: 0, left: 0, waiting: 0 });
 });
 
 test("the two records exchange all that belongs to a newspaper's text", async () => {
@@ -303,35 +303,6 @@ test("one link for each newspaper, and none for a second report of the shown one
   const also = ["ndtv", "mint", "ndtv", "tv9"].map((k, i) => ({ u: `https://${k}.example/${i}`, pub: PAPERS[k] }));
   assert.deepEqual(otherPapers({ pub: PAPERS.mint, also }).map((r) => r.u), ["https://ndtv.example/0", "https://tv9.example/3"]);
   assert.deepEqual(otherPapers({ pub: PAPERS.mint }), []);
-});
-
-test("once: the stories that were joined by their headlines before get today's form; what is not the same is free again", () => {
-  const dup = (id, paper, ago, topic, of, more) => report(id, paper, ago, topic, { s: "dup", dup: of, ...more });
-  const link = (s) => ({ u: s.u, pub: s.pub });
-  const a = report("a", "mint", 9, "bank");
-  const b = dup("b", "ndtv", 6, "bank", "a");
-  const c = dup("c", "tv9", 5, "flood", "a"); // (only its headline was alike)
-  const never = { ...dup("never", "toi", 4, "bank", "a"), a: undefined }; // never written: only its link is known
-  const early = { ...dup("early", "toi", 12, "bank", "e"), a: undefined }; // … and the first one of all
-  a.also = [link(b), link(c), link(never)];
-  const apart = dup("apart", "toi", 6, "polo", "f"); // (it hangs on "f", and only its headline was alike)
-  const chain = [report("e", "mint", 8, "fair", { also: [link(early)] }), dup("f", "ndtv", 7, "fair", "e", { also: [link(apart)] }), dup("g", "tv9", 6, "fair", "f")];
-  const circle = [dup("h", "mint", 5, "match", "i"), dup("i", "ndtv", 4, "match", "h")];
-  const lost = dup("k", "ndtv", 4, "strike", "gone");
-  const left = [{ ...report("l", "mint", 5, "cricket"), s: "skip", a: undefined }, dup("m", "ndtv", 4, "cricket", "l")];
-  const old = [report("n", "mint", 40, "vote"), dup("o", "ndtv", 20, "vote", "n")]; // its story leaves the 7 days
-  const db = database(a, b, c, never, early, apart, ...chain, ...circle, lost, ...left, ...old);
-  const count = rejoin(db, { since: NOW - 30 * HOUR });
-  const story = get(db, "a");
-  assert.deepEqual([story.pub.en, story.also.map((r) => r.pub.en), story.p0], ["NDTV", ["Times of India", "Mint"], NOW - 9 * HOUR]);
-  assert.deepEqual([get(db, "b").dup, get(db, "never").s, get(db, "never").dup], ["a", "dup", "a"]);
-  assert.deepEqual([get(db, "c").s, get(db, "c").dup, get(db, "c").ck], ["ok", undefined, undefined], "it is compared like a new one");
-  assert.deepEqual([get(db, "e").pub.en, get(db, "f").dup, get(db, "g").dup, get(db, "e").also.map((r) => r.pub.en), get(db, "e").p0], ["TV9 Bharatvarsh", "e", "e", ["NDTV", "Mint", "Times of India"], NOW - 12 * HOUR]);
-  assert.deepEqual([get(db, "apart").s, get(db, "apart").also, get(db, "f").also], ["ok", undefined, undefined], "its link has left the story, too");
-  assert.deepEqual(["h", "i", "m"].map((id) => get(db, id).s), ["ok", "ok", "ok"], "nobody could see them");
-  assert.deepEqual([get(db, "k").s, get(db, "k").dup], ["dup", "gone"], "its story is not known any more");
-  assert.deepEqual([get(db, "n").s, get(db, "o").s, get(db, "o").dup], ["ok", "dup", "n"]);
-  assert.deepEqual(count, { joined: 3, free: 5 });
 });
 
 test("the order of the runs makes no difference: all at once or one after the other", async () => {

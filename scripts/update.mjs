@@ -16,7 +16,7 @@ import { isRemoved, loadCorrections, noteOf } from "./lib/corrections.mjs";
 import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
 import { JUDGES, NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, readSort, readWrite, requestShapes, sameNews, setDeadline, sortHeadlines, sortPrompt, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
-import { joinNews, rejoin } from "./lib/join.mjs";
+import { joinNews } from "./lib/join.mjs";
 import { googleDay, learnLimit, msToReset, runBudget } from "./lib/pace.mjs";
 import { daysOf, forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
@@ -321,7 +321,7 @@ function noteLimit() {
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
 // What each run did (kept in the database as db.runLog): requests, stories written, and how often Gemini was busy
-const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, words: 0, amounts: 0, joined: 0, joinReq: 0, joinWait: 0, joinErr: "" };
+const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, words: 0, amounts: 0, joined: 0, left: 0, joinReq: 0, joinWait: 0, joinErr: "" };
 let runTries = Infinity; // set by ai(): this run's share of the free limit, in tries
 const SORT_SMALL = 50; // a busy Gemini takes small requests more easily
 const CF_BATCH = 100; // headlines in one request to Cloudflare's AI (headlines only: its free daily allowance is small)
@@ -752,15 +752,10 @@ async function joinReports(geminiOff) {
   const gone = removedIds(fix);
   const leave = new Set(db.stories.filter((s) => noteOf(s, fix.notes)).map((s) => s.id));
   const since = Date.parse(`${daysOf(db.stories, site).first}T00:00:00+05:30`); // (the days before are among the older days)
-  if (!db.joined) {
-    const r = rejoin(db, { leave: new Set([...leave, ...gone]), since });
-    db.joined = 1;
-    log(`[join] once: ${r.joined} stories that were found to be the same before are a part of their story now, ${r.free} are stories of their own again`);
-  }
   const begun = Date.now();
   let [asked, answered, failed, waits] = [0, 0, 0, 0];
   const lone = new Set(); // stories that got no readable answer, although nothing else was in the question
-  const byWords = ({ near }) => near.map((o) => (o.like >= SURE ? "same" : "other"));
+  const byWords = ({ near }) => near.map((o) => (o.home || o.like >= SURE ? "same" : "other")); // (home: it is a part of this story, and stays there)
   const question = async (asks, isSaved) => {
     if (MOCK) return null;
     for (;;) {
@@ -803,8 +798,9 @@ async function joinReports(geminiOff) {
   const ask = async (asks, isSaved) => (await question(asks, isSaved))?.map((a, i) => a || (answered && lone.has(asks[i]) ? byWords(asks[i]) : null));
   const r = await joinNews(db, { onSite, leave, gone, since, ask });
   runStats.joined = r.joined;
+  runStats.left = r.left;
   runStats.joinWait = r.waiting;
-  log(`[join] ${r.compared} stories compared with the older ones, ${r.asked} of them by ${JUDGES.join(", ") || PRIMARY} (${runStats.joinReq} requests): ${r.joined} tell the same news as another one${r.waiting ? `; ${r.waiting} wait for the next run` : ""}${runStats.joinErr ? ` (${runStats.joinErr})` : ""}`);
+  log(`[join] ${r.compared} stories compared with the older ones, ${r.again} questions about stories that are alike (${runStats.joinReq} requests to ${JUDGES.join(", ") || PRIMARY}): ${r.joined} tell the same news as another one${r.left ? `, ${r.left} reports left their story` : ""}${r.waiting ? `; ${r.waiting} wait for the next run` : ""}${runStats.joinErr ? ` (${runStats.joinErr})` : ""}`);
 }
 
 // Sorting first (new news can only be shown once it is sorted), then writing — together never more than this
@@ -854,8 +850,8 @@ async function ai() {
     log(`[ai] Cloudflare's free AI today (UTC): the robot used ${Math.round(u.sort + u.write)} neurons (${Math.round(u.sort)} sorting ${u.sorted} headlines, ${Math.round(u.write)} writing ${u.stories} stories); ${cfLeft(db, "write")} left`);
   }
   // this run in a few numbers (the last 200 runs, about 4 days)
-  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, words, amounts, joined, joinReq, joinWait, joinErr } = runStats;
-  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), ...(joined ? { joined } : {}), ...(joinReq ? { joinReq } : {}), ...(joinWait ? { joinWait } : {}), ...(joinErr ? { joinErr } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
+  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, words, amounts, joined, left, joinReq, joinWait, joinErr } = runStats;
+  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), ...(joined ? { joined } : {}), ...(left ? { left } : {}), ...(joinReq ? { joinReq } : {}), ...(joinWait ? { joinWait } : {}), ...(joinErr ? { joinErr } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
 }
 
 // "Trending now": what India searches on Google (sorted into the site's groups in step 2)

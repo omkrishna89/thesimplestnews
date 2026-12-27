@@ -134,7 +134,7 @@ export function finder(stories) {
     return lo;
   };
   const times = list.map((s) => s.p);
-  const closest = (s, test = () => true) => {
+  const closest = (s, test = () => true, most = 40) => {
     const [first, end] = [from(times, s.p - WITHIN), from(times, s.p + WITHIN + 1)];
     const sum = new Map();
     for (const l of LANGS)
@@ -146,7 +146,7 @@ export function finder(stories) {
     return [...sum]
       .filter(([i, x]) => x > 0.15 && list[i] !== s && test(list[i]))
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 3 * CLOSEST)
+      .slice(0, most)
       .map(([i]) => ({ story: list[i], like: like(s, list[i]) }))
       .sort((a, b) => b.like - a.like);
   };
