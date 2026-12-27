@@ -194,16 +194,12 @@ The same matter is not enough. These are different pieces of news:
 Ask yourself: if the website showed only one of the two reports, would a reader miss a fact that is news? Yes: two pieces of news. No: one.
 The texts are short summaries by an AI: small differences in names, dates and numbers are normal.
 
-Answer for every group: "g" (its number), "reports" and "join".
-
-"reports": for EVERY report of the group, in the same order:
+Answer for every group: "g" (its number) and "reports": for EVERY report of the group, in the same order:
 - "n": its number;
 - "news": the news that this report tells: who did what, and where, in 5 to 12 words. Be exact: not "news about the bus scheme", but "Chief Minister starts free bus travel for women in Shimla";
 - "kind": "plan" = it is still to come when the report is written; "event" = it has happened, was decided or was found out; "reply" = somebody answers, protests, praises or comments; "view" = an opinion, an explanation, advice or a look back; "numbers" = prices, markets, weather or other numbers of a day;
-- "as": the number of the FIRST report of this group that tells the same piece of news. It is the report's own number when no earlier report has told it. A plan and its event, an event and a reply to it are never the same.
-
-"join": when all reports of the group are done, read your notes about them once more. Some of your pieces of news are only other angles or details of one and the same event. A minister visits a town, prays in its temple, opens a museum there and is cheered by the crowd; or a factory burns, twenty fire engines come, and the workers tell how they escaped: that is one visit and one fire, and one story on the website is enough for each. Write the numbers of such pieces of news (the numbers that stand in "as") together in one list, for example [[8,11,15]]. But never join a plan with its event, an event with a later step (another day, new numbers, an arrest, a result) or with a reply to it, or two events of the same kind. When there is nothing to join, write [].`;
-export const SORT_REPLY = '{"groups":[{"g":1,"reports":[{"n":1,"news":"Himachal to start free bus travel for women on Monday","kind":"plan","as":1},{"n":2,"news":"Women in Himachal get free bus rides from Monday","kind":"plan","as":1},{"n":3,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":4,"news":"Opposition calls free bus travel an election trick","kind":"reply","as":4},{"n":5,"news":"Chief Minister takes first free bus ride with women","kind":"event","as":5},{"n":6,"news":"Free bus travel for women starts in Himachal","kind":"event","as":3}],"join":[[3,5]]},{"g":2,"reports":[{"n":7,"news":"…","kind":"event","as":7}],"join":[]}]}';
+- "as": the number of the FIRST report of this group that tells the same piece of news. It is the report's own number when no earlier report has told it. A plan and its event, an event and a reply to it are never the same.`;
+export const SORT_REPLY = '{"groups":[{"g":1,"reports":[{"n":1,"news":"Himachal to start free bus travel for women on Monday","kind":"plan","as":1},{"n":2,"news":"Women in Himachal get free bus rides from Monday","kind":"plan","as":1},{"n":3,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":4,"news":"Opposition calls free bus travel an election trick","kind":"reply","as":4},{"n":5,"news":"Free bus travel for women starts in Himachal","kind":"event","as":3}]},{"g":2,"reports":[{"n":6,"news":"…","kind":"event","as":6}]}]}';
 export const KINDS = ["plan", "event", "reply", "view", "numbers"];
 // A report in a group: number, time, newspaper, place, headline; the first lines and the answers about time and numbers
 function asLine(s, n) {
@@ -223,8 +219,7 @@ export function readGroups(list, groups) {
   return groups.map((reports, i) => {
     const start = first;
     first += reports.length;
-    const answer = list.find((x) => Number(x?.g) === i + 1);
-    const said = new Map((answer?.reports || []).map((x) => [Number(x?.n) - start, x]));
+    const said = new Map((list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [Number(x?.n) - start, x]));
     if (reports.filter((_, k) => !said.has(k)).length > reports.length / 4) return null;
     // the first report with this news: the answer may name one that itself names an earlier one
     const of = [];
@@ -233,11 +228,6 @@ export function readGroups(list, groups) {
       const isSame = as >= 0 && as < k && said.has(as) && said.get(as).kind === said.get(k).kind;
       of.push(isSame ? of[as] : k);
     });
-    // its second thoughts: pieces of news that are only angles of one event
-    for (const numbers of Array.isArray(answer.join) ? answer.join : []) {
-      const [k, ...others] = [...new Set((Array.isArray(numbers) ? numbers : []).map((n) => of[n - start]))].filter((x) => x !== undefined);
-      for (const x of others) if (said.get(x)?.kind === said.get(k)?.kind) of.forEach((y, m) => y === x && (of[m] = k));
-    }
     return of;
   });
 }

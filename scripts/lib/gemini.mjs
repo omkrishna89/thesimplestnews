@@ -831,10 +831,9 @@ const GROUPS_SCHEMA = {
         properties: {
           g: { type: "INTEGER" },
           reports: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, news: { type: "STRING" }, kind: { type: "STRING", enum: KINDS }, as: { type: "INTEGER" } }, required: REPORT_ORDER, propertyOrdering: REPORT_ORDER } },
-          join: { type: "ARRAY", items: { type: "ARRAY", items: { type: "INTEGER" } } },
         },
-        required: ["g", "reports", "join"],
-        propertyOrdering: ["g", "reports", "join"],
+        required: ["g", "reports"],
+        propertyOrdering: ["g", "reports"],
       },
     },
   },
