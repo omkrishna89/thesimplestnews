@@ -12,7 +12,7 @@
 // alone find 28 of 100 repeats, and 97 of 100 joined pairs are right. With the answers of gemini-3.1-flash-lite (for 121 of
 // these stories) 77 of 100 are found, and 88 of 100 are right: the others were the next step of the same matter, never two
 // different ones.
-import { QUESTIONS, WHERE, isNotSaid } from "./answers.mjs";
+import { QUESTIONS, WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { TZ } from "./util.mjs";
 
 const HOUR = 3600e3;
@@ -42,7 +42,7 @@ const wordsOf = (text, lang) => WORDS[lang](text).filter((w) => w.length > 1 && 
 const plain = (t) => String(t || "").replace(/\*\*/g, "");
 // The first lines of a story: its paragraph (stories from before 25 December 2026 have none: their most important answers)
 const FIRST = ["what", "who", "when", "why"].map((q) => QUESTIONS.indexOf(q));
-const firstLines = (v) => plain(v.p?.length ? v.p.map((x) => x[1]).join(" ") : FIRST.map((i) => v.q[i]).filter((x) => !isNotSaid(x)).join(". "));
+const firstLines = (v) => plain(v.p?.length ? v.p.map((x) => x[1]).join(" ") : FIRST.map((i) => v.q[i]).filter((x) => !isNotSaid(x)).map((x) => x.replace(/\.+$/, "")).join(". "));
 const allText = (v) => [v.h, v.h, firstLines(v), ...v.q.filter((x) => !isNotSaid(x)).map(plain)].join(" . ");
 
 // How much each signal counts (a logistic regression on the pairs that were compared by hand):
@@ -50,6 +50,26 @@ const allText = (v) => [v.h, v.h, firstLines(v), ...v.q.filter((x) => !isNotSaid
 //   hours: how far apart they came out (1 = 2 days); paper: both from the same newspaper (its second story about a
 //   matter is mostly the next step)
 export const WEIGHTS = { start: -3.53, en: 6.78, hi: 1.73, head: 1.87, far: -2.34, hours: -3.33, paper: -1.03 };
+// Prices, markets and the weather: every day has its own report, in nearly the same words ("Gold and silver prices drop").
+// Two of them are never the same news when their answers to "When?" name different days
+const DAILY = [
+  /\b(gold|silver|bullion|petrol|diesel|crude|oil|lpg|sensex|nifty|markets?|mandi|shares|stocks|rupee|bitcoin|vegetables?|onions?|tomato(es)?|wheat|jute)\b.*\b(prices?|rates?|falls?|fell|drops?|rises?|rose|surges?|jumps?|gains?|crash(es)?|plunges?|tumbles?|slips?|declines?|climbs?|soars?|rall(y|ies)|slides?|higher|lower|flat|low|high|rebounds?|recovers?|opens?|closes?|costlier|cheaper)\b/i,
+  /\b(weather|cold ?waves?|fog|rains?|rainfall|snowfall|temperatures?|heat ?waves?|aqi|air quality|horoscope)\b/i,
+];
+const isDaily = (s) => DAILY.some((r) => r.test(s.a.en.h));
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const WEEK = "sun mon tue wed thu fri sat".split(" ");
+const DATE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (${MONTHS.join("|")})|\\b(${MONTHS.join("|")})[a-z]* (\\d{1,2})\\b`);
+// The day that "When?" names, e.g. "12-25" (a weekday: the last one before the report), or "" when it names none
+export function dayOf(s) {
+  const when = plain(s.a.en.q[WHEN]).toLowerCase();
+  const [date, d1, m1, m2, d2] = DATE.exec(when) || [];
+  if (date) return [MONTHS.indexOf(m1 || m2) + 1, d1 || d2].map((n) => String(n).padStart(2, "0")).join("-");
+  const week = WEEK.findIndex((d) => new RegExp(`\\b${d}[a-z]*day\\b`).test(when));
+  if (week < 0) return "";
+  const day = Math.floor((s.p + 5.5 * HOUR) / (24 * HOUR)); // (in India; day 0 was a Thursday)
+  return new Date((day - ((day + 4 - week) % 7)) * 24 * HOUR).toISOString().slice(5, 10);
+}
 const isFar = ({ loc: a = {} }, { loc: b = {} }) => (a.c !== "world" && b.c !== "world" && ((a.s && b.s && a.s !== b.s) || (a.d && b.d && a.d !== b.d)) ? 1 : 0);
 
 // stories: written ones. Returns { like(a, b): the likeness, signalsOf(a, b), closest(s, test): the older stories that are
@@ -99,6 +119,7 @@ export function finder(stories) {
     return { en: alike(x.en, y.en), hi: alike(x.hi, y.hi), head: alike(x.head, y.head), far: isFar(a, b), hours: Math.min(WITHIN, Math.abs(a.p - b.p)) / WITHIN, paper: a.pub?.en === b.pub?.en ? 1 : 0 };
   };
   const like = (a, b) => {
+    if (isDaily(a) && isDaily(b) && dayOf(a) && dayOf(b) && dayOf(a) !== dayOf(b)) return 0;
     const s = signalsOf(a, b);
     return 1 / (1 + Math.exp(-Object.entries(WEIGHTS).reduce((sum, [k, w]) => sum + w * (k === "start" ? 1 : s[k]), 0)));
   };
@@ -150,15 +171,64 @@ export const LETTERS = ["A", "B", "C", "D"];
 const cut = (t, n) => (t.length > n ? `${t.slice(0, n).replace(/\s\S*$/, "")}…` : t);
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const NAMES = { what: "What", who: "Who", whom: "Whom", where: "Where", when: "When", why: "Why", how: "How", how_many: "How many", how_much: "How much" };
+const placeOf = ({ a: { place: p = {} } }) => [p.local, p.district, p.state].filter((x) => !isNotSaid(x)).filter((x, i, all) => all.indexOf(x) === i).join(", ") || (isNotSaid(p.country) ? "India" : p.country);
 // A story as the question shows it: time, newspaper, place, headline; the paragraph and some answers
 function asText(s) {
   const v = s.a.en;
-  const p = s.a.place || {};
-  const place = [p.local, p.district, p.state].filter((x) => !isNotSaid(x)).filter((x, i, all) => all.indexOf(x) === i).join(", ") || (isNotSaid(p.country) ? "India" : p.country);
   const answers = v.p?.length ? ["where", "when", "how_many", "how_much"] : Object.keys(NAMES);
   const said = answers.map((q) => [NAMES[q], v.q[QUESTIONS.indexOf(q)]]).filter(([, a]) => a && !isNotSaid(a)).map(([q, a]) => `${q}: ${cut(plain(a), 130)}`);
-  return `${clock.format(new Date(s.p)).replace(/,/g, "")} · ${s.pub?.en} · ${place} · ${v.h}\n   ${v.p?.length ? `${cut(firstLines(v), 420)} ` : ""}${said.join(" | ")}`;
+  return `${clock.format(new Date(s.p)).replace(/,/g, "")} · ${s.pub?.en} · ${placeOf(s)} · ${v.h}\n   ${v.p?.length ? `${cut(firstLines(v), 420)} ` : ""}${said.join(" | ")}`;
 }
+// ---------- 3. the second question: whole groups of reports ----------
+export const SORT_RULES = `A news website shows the same news only once, although many newspapers tell it; but every new development is a story of its own. Below are GROUPS of newspaper reports that look alike by their words, each group in the order of time. Sort the reports of every group into pieces of news.
+
+Reports tell the same piece of news when they are about the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the others, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is the same news, too.
+
+They are different pieces of news when one of them tells something else that readers also want to know, although it is the same matter:
+- the plan or the announcement before an event ("today", "tomorrow", "to visit", "will launch"), and that it has happened;
+- a later step: the arrest after the crime, the result after the vote, first "X leads" and then "X wins";
+- somebody else's reply or reaction; another speech, or another statement of the same person on another topic;
+- another day's numbers (prices, markets, weather);
+- an opinion or an explanation with its own point;
+- the same kind of event in another place or with other people.
+
+Ask yourself: if the website showed only one of the two reports, would a reader miss a fact that is news? Yes: two pieces of news. No: one. The website must not be full of repeats: ten newspapers that tell the same event with ten different angles in their headlines are ONE piece of news. Decide by what happened, not by the words of the headline.
+A report that tells two pieces of news belongs to the one that it is mostly about.
+The texts are short summaries by an AI: small differences in names, dates and numbers are normal.
+
+Answer for every group: "g" (its number) and "news", its pieces of news in the order of time, each with "name" (what happened, in 5 to 12 words) and "r" (the numbers of ALL reports that tell it). Every report of the group is in exactly one piece of news; a piece of news can have a single report.`;
+export const SORT_REPLY = '{"groups":[{"g":1,"news":[{"name":"State to launch free bus travel for women on Monday","r":[1,2]},{"name":"Chief Minister launches free bus travel for women","r":[3,4,6]},{"name":"Opposition calls free bus travel an election trick","r":[5]}]},{"g":2,"news":[{"name":"…","r":[7,8]}]}]}';
+// A report in a group: number, time, newspaper, place, headline; the first lines and the answers about time and numbers
+function asLine(s, n) {
+  const v = s.a.en;
+  const said = [...(v.p?.length ? ["when"] : []), "how_many", "how_much"].map((q) => [NAMES[q], v.q[QUESTIONS.indexOf(q)]]).filter(([, a]) => a && !isNotSaid(a)).map(([q, a]) => `${q}: ${cut(plain(a), 90)}`);
+  return `${n}. ${clock.format(new Date(s.p)).replace(/,/g, "")} · ${s.pub?.en} · ${placeOf(s)} · ${v.h}\n   ${cut(firstLines(v), 330)}${said.length ? ` (${said.join(" | ")})` : ""}`;
+}
+// groups: [[story, …], …]. The numbers go on from group to group, so that every report has a number of its own
+export function groupsText(groups) {
+  let n = 0;
+  return groups.map((list, i) => `=== GROUP ${i + 1} (${list.length} reports)\n${list.map((s) => asLine(s, ++n)).join("\n")}`).join("\n\n");
+}
+// Gemini's answer for the same groups: for each of them the piece of news (0, 1, …) that each report tells, or null (no
+// answer, or one that leaves out more than a few of the reports). A report that it left out is alone
+export function readGroups(list, groups) {
+  let first = 1;
+  return groups.map((reports, i) => {
+    const start = first;
+    first += reports.length;
+    const news = list.find((x) => Number(x?.g) === i + 1)?.news;
+    if (!Array.isArray(news)) return null;
+    const of = reports.map(() => -1);
+    news.forEach((x, k) => (Array.isArray(x?.r) ? x.r : []).forEach((n) => {
+      if (of[n - start] === -1) of[n - start] = k;
+    }));
+    const missing = of.filter((k) => k < 0).length;
+    if (missing > reports.length / 4) return null;
+    let more = news.length;
+    return of.map((k) => (k < 0 ? more++ : k));
+  });
+}
+
 // asks: [{ story, near: [{ story, like }] }]
 export const asksText = (asks) =>
   asks.map(({ story, near }, i) => `### ${i + 1}\nNEW: ${asText(story)}\n${near.map((o, k) => `${LETTERS[k]}: ${asText(o.story)}`).join("\n")}`).join("\n\n");

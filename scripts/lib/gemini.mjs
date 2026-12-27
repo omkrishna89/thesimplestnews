@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { LETTERS, REPLY, RULES, asksText, readAsks } from "./same.mjs";
+import { LETTERS, REPLY, RULES, SORT_REPLY, SORT_RULES, asksText, groupsText, readAsks, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -718,7 +718,7 @@ async function ask(makeBody, key, models = MODELS) {
         }
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
         // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
-        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "answers"))) throw err;
+        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "answers" || key === "groups"))) throw err;
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
@@ -816,6 +816,45 @@ export async function sameNews(asks, models = JUDGES) {
   const answers = readAsks(r.list, asks);
   if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the stories`), { unreadable: true });
   return { model: r.model, usage: r.usage, answers };
+}
+
+// Which reports of a group tell the same news? groups: [[story, …], …]. Returns { model, usage, answers, list }: for each
+// group the piece of news (a number) that each report tells, or null where Gemini gave no answer
+const GROUPS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    groups: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          g: { type: "INTEGER" },
+          news: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, r: { type: "ARRAY", items: { type: "INTEGER" } } }, required: ["name", "r"], propertyOrdering: ["name", "r"] } },
+        },
+        required: ["g", "news"],
+        propertyOrdering: ["g", "news"],
+      },
+    },
+  },
+  required: ["groups"],
+};
+export function groupsBody(groups, variant = 0) {
+  return {
+    contents: [{ role: "user", parts: [{ text: `${SORT_RULES}\nReply with JSON only, like this: ${SORT_REPLY}\n\n${groupsText(groups)}` }] }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 65000,
+      ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
+      ...(variant === 0 ? { responseSchema: GROUPS_SCHEMA } : {}),
+      thinkingConfig: { thinkingLevel: "high" },
+    },
+  };
+}
+export async function sortReports(groups, models = JUDGES) {
+  const r = await ask((v) => groupsBody(groups, v), "groups", models);
+  const answers = readGroups(r.list, groups);
+  if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the groups`), { unreadable: true });
+  return { model: r.model, usage: r.usage, answers, list: r.list };
 }
 
 const tidy = (s, max) => {
