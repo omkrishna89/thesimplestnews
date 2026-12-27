@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { LETTERS, REPLY, RULES, SORT_REPLY, SORT_RULES, asksText, groupsText, readAsks, readGroups } from "./same.mjs";
+import { KINDS, LETTERS, REPLY, RULES, SORT_REPLY, SORT_RULES, asksText, groupsText, readAsks, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -820,6 +820,7 @@ export async function sameNews(asks, models = JUDGES) {
 
 // Which reports of a group tell the same news? groups: [[story, …], …]. Returns { model, usage, answers, list }: for each
 // group the piece of news (a number) that each report tells, or null where Gemini gave no answer
+const REPORT_ORDER = ["n", "news", "kind", "as"];
 const GROUPS_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -829,10 +830,10 @@ const GROUPS_SCHEMA = {
         type: "OBJECT",
         properties: {
           g: { type: "INTEGER" },
-          news: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, r: { type: "ARRAY", items: { type: "INTEGER" } } }, required: ["name", "r"], propertyOrdering: ["name", "r"] } },
+          reports: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, news: { type: "STRING" }, kind: { type: "STRING", enum: KINDS }, as: { type: "INTEGER" } }, required: REPORT_ORDER, propertyOrdering: REPORT_ORDER } },
         },
-        required: ["g", "news"],
-        propertyOrdering: ["g", "news"],
+        required: ["g", "reports"],
+        propertyOrdering: ["g", "reports"],
       },
     },
   },

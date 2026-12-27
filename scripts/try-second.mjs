@@ -23,6 +23,7 @@ globalThis.fetch = async (url, opt) => {
 const { sortReports } = await import("./lib/gemini.mjs");
 const attempts = plan.attempts || 2;
 for (const [k, request] of plan.requests.entries()) {
+  if (plan.only && !plan.only.includes(k)) continue;
   const groups = request.map((g) => ({ k: g.k, r: g.r.filter((h) => byLink.has(h)) })).filter((g) => g.r.length > 1);
   console.log(`request ${k}: ${groups.length} of ${request.length} groups, ${groups.reduce((n, g) => n + g.r.length, 0)} of ${request.reduce((n, g) => n + g.r.length, 0)} reports`);
   for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -30,7 +31,7 @@ for (const [k, request] of plan.requests.entries()) {
     try {
       const r = await sortReports(groups.map((g) => g.r.map((h) => byLink.get(h))));
       console.log(`U:${JSON.stringify({ request: k, model: r.model, ms: Date.now() - t0, usage: r.usage, none: r.answers.filter((a) => !a).length })}`);
-      groups.forEach((g, i) => console.log(`G:${JSON.stringify({ k: g.k, r: g.r, of: r.answers[i], names: (r.list.find((x) => Number(x?.g) === i + 1)?.news || []).map((x) => x.name) })}`));
+      groups.forEach((g, i) => console.log(`G:${JSON.stringify({ k: g.k, r: g.r, of: r.answers[i], raw: (r.list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [x.n, x.news, x.kind, x.as]) })}`));
       break;
     } catch (e) {
       console.log(`request ${k} try ${attempt}: ${String(e.message).slice(0, 300)} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);

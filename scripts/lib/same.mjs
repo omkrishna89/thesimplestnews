@@ -180,24 +180,27 @@ function asText(s) {
   return `${clock.format(new Date(s.p)).replace(/,/g, "")} · ${s.pub?.en} · ${placeOf(s)} · ${v.h}\n   ${v.p?.length ? `${cut(firstLines(v), 420)} ` : ""}${said.join(" | ")}`;
 }
 // ---------- 3. the second question: whole groups of reports ----------
-export const SORT_RULES = `A news website shows the same news only once, although many newspapers tell it; but every new development is a story of its own. Below are GROUPS of newspaper reports that look alike by their words, each group in the order of time. Sort the reports of every group into pieces of news.
+export const SORT_RULES = `A news website shows the same news only once, although many newspapers tell it; but every new development is a story of its own. Below are GROUPS of newspaper reports that look alike by their words, each group in the order of time. Find out for every report which piece of news it tells, and whether an earlier report of its group has already told exactly this piece of news.
 
-Reports tell the same piece of news when they are about the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the others, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is the same news, too.
+Two reports tell the same piece of news when they are about the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the other, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is the same news, too. Ten newspapers that tell the same event with ten different angles in their headlines tell ONE piece of news.
 
-They are different pieces of news when one of them tells something else that readers also want to know, although it is the same matter:
+The same matter is not enough. These are different pieces of news:
 - the plan or the announcement before an event ("today", "tomorrow", "to visit", "will launch"), and that it has happened;
-- a later step: the arrest after the crime, the result after the vote, first "X leads" and then "X wins";
+- every later step: a bridge falls; the number of the dead rises to 12; two engineers are suspended; the minister visits the families: four pieces of news;
 - somebody else's reply or reaction; another speech, or another statement of the same person on another topic;
-- another day's numbers (prices, markets, weather);
-- an opinion or an explanation with its own point;
-- the same kind of event in another place or with other people.
-
-Ask yourself: if the website showed only one of the two reports, would a reader miss a fact that is news? Yes: two pieces of news. No: one. The website must not be full of repeats: ten newspapers that tell the same event with ten different angles in their headlines are ONE piece of news. Decide by what happened, not by the words of the headline.
-A report that tells two pieces of news belongs to the one that it is mostly about.
+- the numbers of another day (prices, markets, weather, registrations);
+- an opinion, an explanation or advice with its own point;
+- the same kind of event in another town or with other people: the same festival in two towns, two frauds with different victims.
+Ask yourself: if the website showed only one of the two reports, would a reader miss a fact that is news? Yes: two pieces of news. No: one.
 The texts are short summaries by an AI: small differences in names, dates and numbers are normal.
 
-Answer for every group: "g" (its number) and "news", its pieces of news in the order of time, each with "name" (what happened, in 5 to 12 words) and "r" (the numbers of ALL reports that tell it). Every report of the group is in exactly one piece of news; a piece of news can have a single report.`;
-export const SORT_REPLY = '{"groups":[{"g":1,"news":[{"name":"State to launch free bus travel for women on Monday","r":[1,2]},{"name":"Chief Minister launches free bus travel for women","r":[3,4,6]},{"name":"Opposition calls free bus travel an election trick","r":[5]}]},{"g":2,"news":[{"name":"…","r":[7,8]}]}]}';
+Answer for every group: "g" (its number) and "reports": for EVERY report of the group, in the same order:
+- "n": its number;
+- "news": the news that this report tells: who did what, and where, in 5 to 12 words. Be exact: not "news about the bus scheme", but "Chief Minister starts free bus travel for women in Shimla";
+- "kind": "plan" = it is still to come when the report is written; "event" = it has happened, was decided or was found out; "reply" = somebody answers, protests, praises or comments; "view" = an opinion, an explanation, advice or a look back; "numbers" = prices, markets, weather or other numbers of a day;
+- "as": the number of the FIRST report of this group that tells the same piece of news. It is the report's own number when no earlier report has told it. A plan and its event, an event and a reply to it are never the same.`;
+export const SORT_REPLY = '{"groups":[{"g":1,"reports":[{"n":1,"news":"Himachal to start free bus travel for women on Monday","kind":"plan","as":1},{"n":2,"news":"Women in Himachal get free bus rides from Monday","kind":"plan","as":1},{"n":3,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":4,"news":"Opposition calls free bus travel an election trick","kind":"reply","as":4},{"n":5,"news":"Free bus travel for women starts in Himachal","kind":"event","as":3}]},{"g":2,"reports":[{"n":6,"news":"…","kind":"event","as":6}]}]}';
+export const KINDS = ["plan", "event", "reply", "view", "numbers"];
 // A report in a group: number, time, newspaper, place, headline; the first lines and the answers about time and numbers
 function asLine(s, n) {
   const v = s.a.en;
@@ -216,16 +219,16 @@ export function readGroups(list, groups) {
   return groups.map((reports, i) => {
     const start = first;
     first += reports.length;
-    const news = list.find((x) => Number(x?.g) === i + 1)?.news;
-    if (!Array.isArray(news)) return null;
-    const of = reports.map(() => -1);
-    news.forEach((x, k) => (Array.isArray(x?.r) ? x.r : []).forEach((n) => {
-      if (of[n - start] === -1) of[n - start] = k;
-    }));
-    const missing = of.filter((k) => k < 0).length;
-    if (missing > reports.length / 4) return null;
-    let more = news.length;
-    return of.map((k) => (k < 0 ? more++ : k));
+    const said = new Map((list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [Number(x?.n) - start, x]));
+    if (reports.filter((_, k) => !said.has(k)).length > reports.length / 4) return null;
+    // the first report with this news: the answer may name one that itself names an earlier one
+    const of = [];
+    reports.forEach((_, k) => {
+      const as = Number(said.get(k)?.as) - start;
+      const isSame = as >= 0 && as < k && said.has(as) && said.get(as).kind === said.get(k).kind;
+      of.push(isSame ? of[as] : k);
+    });
+    return of;
   });
 }
 
