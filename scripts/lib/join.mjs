@@ -2,23 +2,23 @@
 //
 // Every newspaper's report is a record of its own in the news database. Of those that tell the same news, one is the story
 // on the website (s: "ok"), and the others point to it (s: "dup", dup: its id). The story
-//   - shows the text, the photo and the time of the newest newspaper;
+//   - shows the text, the photo and the time of the newest newspaper (but not one that tells the news only from the side:
+//     mainHeadlines in same.mjs);
 //   - keeps its address: when another text is shown, the two records exchange what belongs to a newspaper's text (TEXT);
 //   - also: the other newspapers' reports, the newest first, with what the website needs of them;
-//   - fill: answers that its own text leaves open, each from the newest other report that has it, with its newspaper;
+//   - fill: answers that its own text leaves open, each from the report that is most like it, with its newspaper;
 //   - aka: the former addresses of stories that had a page of their own before they became a part of this one;
 //   - p0: when the first of all these reports came out;
 //   - seen: what Gemini said about other stories that are alike: { id: [reports, same, other] }: the number of reports that
 //     both had, how many answers called them the same news, and how many another news.
 //
-// The middle of a story is the report that is most like its others. A report that is far from it is not shown: newspapers
-// also tell the news together with something else. When only the shown text was compared (until 27 December 2026), such
-// reports led stories away from their news: "Noorpur gets national recognition" was the headline of 20 reports about the
-// Prime Minister's rally, and the next report of the rally became a second story.
+// The middle of a story is the report that is most like its others. It speaks for the story when stories are compared.
+// (When the shown text did, until 27 December 2026, a report that told the news from the side led the story away, and the
+// next report of the same news became a second story.)
 import { boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
-import { AGREE, SURE, finder } from "./same.mjs";
+import { AGREE, SURE, finder, mainHeadlines } from "./same.mjs";
 import { hash } from "./util.mjs";
 
 const JOINED = ["also", "fill", "aka", "p0", "seen"];
@@ -55,9 +55,9 @@ function exchange(a, b) {
   }
 }
 
-// The answers (and the photo) that a story's own text leaves open. others: the reports that may fill them, the newest first.
-// before: what was filled in until now. It stays when its report has left the database, but not when the report turned out
-// to tell something else (odd: the newspapers of such reports)
+// The answers (and the photo) that a story's own text leaves open. others: the reports that may fill them, those that are
+// most like it first. before: what was filled in until now. It stays when its report has left the database, but not when
+// the report is still there and isn't like the shown text (odd: the newspapers of such reports)
 function fillGaps(story, others, before = {}, odd = new Set()) {
   const isBad = { hi: badHindi, en: badEnglish }; // (letters of the wrong language: only a story's own answers are written again)
   // ("Where?": the website knows the country anyway, so only a report that names a state, a district or a town says more)
@@ -98,19 +98,12 @@ function families(db, { like, has }, onSite) {
     }
     return all.find((x) => x.u === middles.get(s.id));
   }
-  // The reports that tell this news in the main
-  function fitting(s) {
-    const middle = middleOf(s);
-    return textsOf(s).filter((x, _, all) => all.length < 3 || x === middle || like(x, middle) >= AGREE);
-  }
-
-  // The story shows the newest text that fits (one in the old form, without a paragraph, only when there is no other), and
-  // links to all the others
+  // The story shows the newest text whose headline fits (one in the old form, without a paragraph, only when there is no
+  // other), and links to all the others
   function arrange(story) {
-    const fit = fitting(story);
+    const fit = mainHeadlines(textsOf(story));
     const better = (x, y) => (hasParagraph(y) - hasParagraph(x) || y.p - x.p) > 0;
     const best = fit.reduce((x, y) => (better(x, y) ? y : x), fit.includes(story) ? story : fit[0]);
-    const odd = textsOf(story).filter((x) => !fit.includes(x)).map((x) => ({ u: x.u, pub: x.pub?.en }));
     if (best !== story) exchange(story, best);
 
     const others = partsOf(story).filter(isWritten);
@@ -120,7 +113,10 @@ function families(db, { like, has }, onSite) {
     // (too many: a newspaper's second link goes first, because the website shows only one of each)
     const once = otherPapers({ pub: story.pub, also });
     story.also = [...once, ...also.filter((r) => !once.includes(r))].slice(0, MOST_LINKS).sort(newest);
-    fillGaps(story, others.filter((s) => !odd.some((x) => x.u === s.u)).sort(newest), story.fill, new Set(odd.map((x) => x.pub)));
+    // (a report from before the 7 newest days can't be compared any more: what it filled in stays)
+    const known = others.filter(has);
+    const near = known.filter((s) => like(s, story) >= AGREE).sort((x, y) => like(y, story) - like(x, story) || newest(x, y));
+    fillGaps(story, near, story.fill, new Set(known.filter((s) => !near.includes(s)).map((s) => s.pub?.en)));
     if (!story.also.length) for (const k of ["also", "p0"]) delete story[k];
   }
 
@@ -188,7 +184,7 @@ function families(db, { like, has }, onSite) {
       return list;
     }, []);
   }
-  return { byId, partsOf, textsOf, middleOf, fitting, arrange, join, release };
+  return { byId, partsOf, textsOf, middleOf, arrange, join, release };
 }
 
 // ---------- finding and joining the same news ----------
@@ -244,7 +240,7 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
   const moved = (...list) => list.forEach((story) => [story, ...news.partsOf(story)].forEach((s) => holder.set(s.u, s)));
   const isOpen = (s) => s.ck !== LOOKED && isStory(storyWith(s.u));
 
-  // 1. Without a question: another day's prices leave their story, and every story shows a report that is like its middle
+  // 1. Without a question: another day's prices leave their story, and every story shows a report whose headline fits
   for (const story of new Set(all.filter(isOpen).map((s) => storyWith(s.u)))) {
     if (textsOf(story).length < 2) continue;
     const far = textsOf(story).filter((s) => like(s, middleOf(story)) === 0);

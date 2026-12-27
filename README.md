@@ -263,15 +263,19 @@ The borders are only good for finding a district's name: never draw them as a ma
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
 - **The same news from several newspapers:** every report is written like any other story. At the end of a run the robot compares the
-  new ones with the stories of the two days before: first their words, Hindi and English (`scripts/lib/same.mjs`, no AI); then Google's
-  model `gemini-3.1-flash-lite` says which of the similar ones really tell the same news and which are the next step of the matter. That
-  model has a free limit of its own, so the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`).
+  new ones with all reports of the two days before: first their words, Hindi and English (`scripts/lib/same.mjs`, no AI); then Google's
+  model `gemini-3.1-flash-lite` gets small groups of stories that are alike and says which of them tell the same news and which are the
+  next step of the matter. One answer is not enough, because this model is sometimes too strict and sometimes too careless: two stories
+  become one when **two answers agree** (nearly the same words count as one answer). That model has a free limit of its own, about 180 of
+  its 500 requests a day are needed, and the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`).
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
-  others lead to it. The search, the State and District tabs and the Stocks box find it by what any of its reports says. When Google
-  doesn't answer, only those are joined whose words leave no doubt; the others wait for the next run. (One odd story that Google
-  refuses to read, or never gives a readable answer about, is found by asking with half of the stories; its words alone decide.)
+  others lead to it. It shows the newest report that is about this news in the main, not one that only mentions it beside something else.
+  The search, the State and District tabs and the Stocks box find it by what any of its reports says. Prices, markets and the weather of
+  two different days ("When?") are never one story. When Google doesn't answer, only those are joined whose words leave no doubt; the
+  others wait for the next run. (One odd story that Google refuses to read, or never gives a readable answer about, is found by asking
+  with half of the groups; its words alone decide.)
   A story with a correction note (below) is never joined. A new report of news that the editor has removed is hidden, too.
-  In the log: "[join]"; in `db.runLog`: `joined`, `joinReq` (requests),
+  In the log: "[join]"; in `db.runLog`: `joined`, `left` (reports of another day that left their story), `joinReq` (requests),
   `joinWait` (stories that wait for an answer), `joinErr`.
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again

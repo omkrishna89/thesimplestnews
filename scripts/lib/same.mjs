@@ -36,6 +36,7 @@ const WORDS = {
       .map((w) => (/^\d/.test(w) ? number(w) : w.replace(/़/g, "").replace(/ँ/g, "ं").toLowerCase()))
       .map((w) => (/^[ऀ-ॿ]{4,}$/.test(w) ? w.replace(/(ियों|ियां|ाओं|ाएं|ों|ें|ीं|े|ी|ा|ि)$/, "") : w)),
 };
+const LANGS = ["en", "hi"];
 const wordsOf = (text, lang) => WORDS[lang](text).filter((w) => w.length > 1 && !STOP[lang].has(w));
 const plain = (t) => String(t || "").replace(/\*\*/g, "");
 // The first lines of a story: its paragraph (stories from before 25 December 2026 have none: their most important answers)
@@ -74,7 +75,6 @@ const isFar = ({ loc: a = {} }, { loc: b = {} }) => (a.c !== "world" && b.c !== 
 // most like s and pass the test, best first: [{ story, like }] }
 export function finder(stories) {
   const list = stories.filter((s) => s.a?.en?.h && s.a?.hi?.h).sort((a, b) => a.p - b.p);
-  const LANGS = ["en", "hi"];
   const texts = list.map((s) => ({ en: wordsOf(allText(s.a.en), "en"), hi: wordsOf(allText(s.a.hi), "hi"), head: wordsOf(s.a.hi.h, "hi") }));
   // in how many stories a word is: a rare word says more than a common one
   const count = { en: new Map(), hi: new Map() };
@@ -149,6 +149,21 @@ export function finder(stories) {
       .sort((a, b) => b.like - a.like);
   };
   return { like, signalsOf, closest, has: (s) => vectors.has(s.u) };
+}
+
+// Those of the reports of one story whose headline tells its news. A newspaper also tells the news from the side: "Noorpur gets
+// national recognition" was the newest of 20 reports about the Prime Minister's rally in Hapur. Nearly all other headlines
+// have the words "Modi" and "Hapur". So a headline must have more than half of the words that 7 of 10 headlines have, in
+// one of the two languages. (Of 2 or 3 reports nobody can say which one is told from the side.)
+export function mainHeadlines(reports) {
+  const fits = LANGS.map((l) => {
+    const heads = reports.map((s) => new Set(wordsOf(s.a[l].h, l)));
+    const count = new Map();
+    for (const w of heads.flatMap((words) => [...words])) count.set(w, (count.get(w) || 0) + 1);
+    const common = [...count].filter(([, n]) => n >= 0.7 * reports.length).map(([w]) => w);
+    return heads.map((words) => common.filter((w) => words.has(w)).length > common.length / 2 || !common.length);
+  });
+  return reports.filter((_, i) => fits.some((l) => l[i]));
 }
 
 // ---------- 2. the question to Gemini ----------

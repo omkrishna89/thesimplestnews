@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QUESTIONS } from "../scripts/lib/answers.mjs";
 import { areasOf, filledAnswers, groupsOf, joinNews, otherPapers } from "../scripts/lib/join.mjs";
-import { AGREE, SURE, dayOf, finder, groupsText, readGroups } from "../scripts/lib/same.mjs";
+import { AGREE, SURE, dayOf, finder, groupsText, mainHeadlines, readGroups } from "../scripts/lib/same.mjs";
 import { hash } from "../scripts/lib/util.mjs";
 import { HOUR, NONE, PAPERS, reports } from "./fixtures/reports.mjs";
 
@@ -78,7 +78,7 @@ test("two stories that have several newspapers each become one: every report poi
   assert.deepEqual([get(db, "a").pub.en, get(db, "a").also.map((r) => r.pub.en), get(db, "a").p0], ["Times of India", ["TV9 Bharatvarsh", "NDTV", "Mint"], NOW - 30 * HOUR]);
 });
 
-test("what the shown newspaper leaves open is filled in from the newest other one that says it, with its name", async () => {
+test("what the shown newspaper leaves open is filled in from another one that says it, with its name", async () => {
   const mint = { how_old: ["79 साल", "79 years old"], how_much: ["₹5 करोड़", "₹5 crore"], where: ["दिल्ली", "Delhi"], why: ["पैसा नहीं", "No money"], whose: ["स्पाइसजेट की", "SpiceJet's"] };
   const tv9 = { how_much: ["₹6 करोड़", "₹6 crore"], how_long: ["दो दिन", "Two days"], how_far: ["विदisha तक", "To Vidisha"], whose: ["SpiceJet airline", "SpiceJet airline"], where: ["भारत में", "In India"] };
   const ndtv = { why: ["कर्ज", "Too much debt"] };
@@ -106,6 +106,35 @@ test("what the shown newspaper leaves open is filled in from the newest other on
   // an own answer of the same newspaper's other report needs no name
   assert.equal(filledAnswers({ ...story, pub: PAPERS.mint }, "en", [...story.a.en.q]).by[q("how_old")], undefined);
   assert.equal(filledAnswers({ a: story.a }, "en", ["x"]).by, undefined);
+});
+
+test("the report that is most like the shown one fills in the answers, not the newest; one that isn't like it fills in nothing", async () => {
+  const parts = { s: "dup", dup: "a" };
+  const [age, ages, days] = [["79 साल", "79 years old"], ["60 साल", "60 years old"], ["दो दिन", "Two days"]];
+  const db = database(
+    report("a", "ndtv", 1, "bank"),
+    report("b", "mint", 2, "bank", { ...parts, share: 0.8, answers: { how_old: ages } }),
+    report("c", "tv9", 5, "bank", { ...parts, answers: { how_old: age } }),
+    report("d", "toi", 3, "bank", { ...parts, share: 0.4, answers: { how_long: days }, img: "https://toi.example/d.jpg" }),
+  );
+  const { like } = finder(db.stories);
+  const [b, c, d] = ["b", "c", "d"].map((id) => like(get(db, "a"), get(db, id)));
+  assert.ok(c > b && b > AGREE && AGREE > d, `${c} > ${b} > ${d}`);
+  await joinNews(db, { onSite: ids("a"), ask: nobody });
+  assert.deepEqual([get(db, "a").fill, get(db, "a").also.map(nameOf)], [{ q: { [q("how_old")]: { hi: age[0], en: age[1], pub: PAPERS.tv9 } } }, ["b", "d", "c"]]);
+});
+
+test("a story with a report from a day that has left the 7 newest days: what this report filled in stays", async () => {
+  const [age, days] = [["79 साल", "79 years old"], ["दो दिन", "Two days"]];
+  const parts = { s: "dup", dup: "a" };
+  const fill = { q: { [q("how_old")]: { hi: age[0], en: age[1], pub: PAPERS.mint } }, img: { u: "https://mint.example/b.jpg", pub: PAPERS.mint } };
+  const db = database(
+    report("a", "ndtv", 1, "bank", { fill: structuredClone(fill), p0: NOW - 30 * HOUR }),
+    report("b", "mint", 30, "bank", { ...parts, answers: { how_old: age }, img: fill.img.u }),
+    report("c", "tv9", 5, "bank", { ...parts, answers: { how_long: days } }),
+  );
+  await joinNews(db, { onSite: ids("a"), since: NOW - 24 * HOUR, ask: nobody });
+  assert.deepEqual([get(db, "a").fill, get(db, "a").also.map(nameOf)], [{ q: { ...fill.q, [q("how_long")]: { hi: days[0], en: days[1], pub: PAPERS.tv9 } }, img: fill.img }, ["c", "b"]]);
 });
 
 test("filled answers and a photo stay when their reports have left the database", async () => {
@@ -383,14 +412,33 @@ test("the prices of two days in one story: those of the other day are a story of
   assert.equal((await joinNews(db, { onSite: ids(first.id, mint25.id), ask: nobody })).left, 0, "and it stays so");
 });
 
-test("a report that tells the news together with something else is not shown, although it is the newest", async () => {
+test("a headline tells the news of the story when it has more than half of the words that most headlines have", () => {
+  const list = [
+    ["PM Modi addresses rally in Hapur", "हापुड़ में पीएम मोदी की रैली"],
+    ["Prime Minister Modi unveils a statue in Hapur", "पीएम मोदी ने हापुड़ में प्रतिमा का अनावरण किया"],
+    ["Farmers in Hapur listen to Modi's speech", "हापुड़ के किसानों से मोदी का संवाद"],
+    ["Noorpur gets national recognition", "नूरपुर को मिली राष्ट्रीय पहचान"],
+  ].map(([en, hi]) => ({ a: { en: { h: en }, hi: { h: hi } } }));
+  assert.deepEqual(mainHeadlines(list), list.slice(0, 3));
+  // one language is enough, because the same name is not always written in the same way
+  const other = { a: { en: list[3].a.en, hi: list[0].a.hi } };
+  assert.deepEqual(mainHeadlines([...list.slice(0, 3), other]), [...list.slice(0, 3), other]);
+  // half of the words is not enough: "Hapur" alone
+  const half = { a: { en: { h: "Traffic jam in Hapur" }, hi: { h: "हापुड़ में जाम" } } };
+  assert.deepEqual(mainHeadlines([...list.slice(0, 3), half]), list.slice(0, 3));
+  // of three reports nobody can say which one is told from the side; and headlines without a common word all fit
+  assert.equal(mainHeadlines(list.slice(1)).length, 3);
+  assert.equal(mainHeadlines([list[3], list[0], half, { a: { en: { h: "Gold gets cheaper" }, hi: { h: "सोना सस्ता" } } }]).length, 4);
+});
+
+test("a report that tells the news from the side is not shown, although it is the newest", async () => {
   const make = (id, paper, ago, share, more) => report(id, paper, ago, "rally", { share, ...more });
   const parts = { s: "dup", dup: "a" };
   // the side story is shown: it was once like the report that was shown before
   const db = database(make("a", "toi", 1, 0.15), make("b", "mint", 5, 0.8, parts), make("c", "ndtv", 4, 0.8, parts), make("d", "tv9", 3, 0.8, parts));
   Object.assign(get(db, "a"), { p0: NOW - 5 * HOUR, also: ["b", "c", "d"].map((id) => ({ u: get(db, id).u, pub: get(db, id).pub, p: get(db, id).p })) });
   const count = await joinNews(db, { onSite: ids("a"), ask: nobody });
-  assert.deepEqual([nameOf(get(db, "a")), count.left, get(db, "a").also.map(nameOf)], ["d", 0, ["a", "c", "b"]], "the newest of those that are like the middle; the odd one stays a part of the story");
+  assert.deepEqual([nameOf(get(db, "a")), count.left, get(db, "a").also.map(nameOf)], ["d", 0, ["a", "c", "b"]], "the newest of those whose headline tells the news; the odd one stays a part of the story");
   // … and the next report of the rally finds the story, although it is not like the newest one
   db.stories.push(make("e", "mint", 0.5, 0.8));
   await joinNews(db, { onSite: ids("a"), ask: allSame });

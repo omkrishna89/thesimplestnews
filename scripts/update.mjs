@@ -738,10 +738,10 @@ async function fixLetters() {
 }
 
 // ---------- 4. the same news from several newspapers becomes one story (scripts/lib/join.mjs) ----------
-// Where the words alone don't make it sure, a model of Gemini is asked that writes nothing (config/site.json >
-// gemini.judges): its free limit is its own. When it can't answer, the writing model is asked about the new stories, if
-// it isn't busy, too, and this run's share has a try left. The stories that are saved already are only asked about when
-// there is time.
+// Which of the stories that are alike tell the same news is decided by a model of Gemini that writes nothing
+// (config/site.json > gemini.judges): its free limit is its own. When it can't answer, the writing model is asked about the
+// new stories, if it isn't busy, too, and this run's share has a try left. The stories that are saved already are only asked
+// about when there is time.
 const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 2.5 minutes)
 const JOIN_SAVED_MS = 5 * 60e3; // saved stories: at most this long in one run (the new news waits for the end of the run)
 const JOIN_WAITS = 2; // the judge is busy: so many times a pause and another try
