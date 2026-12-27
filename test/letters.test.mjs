@@ -107,6 +107,10 @@ test("dates and stray signs need no AI; other ways to say \"not mentioned\"", ()
   const c = story({}, { 1: "Dr. अग्रवाल" }, { hi: { p: [["आरोपी क्या कहते हैं", "पुलिस जांच कर रही है। आरोपी क्या कहते हैं"], ["अब क्या", "सब पूछ रहे हैं कि अब क्या"]] }, en: { p: [["", "He is from **Ratlam**.ecosystem"], ["", "The site is example.com"]] } });
   fixSmall(c);
   assert.deepEqual([c.en.q[1], ...c.hi.p.map((x) => x[1]), ...c.en.p.map((x) => x[1])], ["Dr. अग्रवाल", "पुलिस जांच कर रही है।", "सब पूछ रहे हैं कि अब क्या", "He is from **Ratlam**.", "The site is example.com"]);
+  // (a letter or a vowel sign that got stuck behind the full stop goes; the time of day and web addresses stay)
+  const d = story({ 0: "लोगों ने प्रदर्शन किया।्" }, { 5: "At 11 a.m" }, { en: { p: [["", "They fight along with **Congress**.g"], ["", "He joined the party.g"], ["", "Apply at pmsuryaghar.gov.in"], ["", "The shop opens at **11 a**.m"]] } });
+  fixSmall(d);
+  assert.deepEqual([d.hi.q[0], d.en.q[5], ...d.en.p.map((x) => x[1])], ["लोगों ने प्रदर्शन किया।", "At 11 a.m", "They fight along with **Congress**.", "He joined the party.", "Apply at pmsuryaghar.gov.in", "The shop opens at **11 a**.m"]);
   fixSmall(undefined);
   assert.equal(englishDates("23 दिसंबर 2026"), "23 December 2026");
   for (const s of ["Information not available", "जानकारी उपलब्ध नहीं है", "कुछ जानकरी नहीं", "अज्ञात", "नहीं", "पता नहीं", "उल्लेख नहीं किया गया है।", "Not disclosed", "—"]) assert.ok(isNotSaid(s), s);

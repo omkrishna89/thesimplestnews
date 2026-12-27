@@ -13,7 +13,7 @@ const OURS = new RegExp(`(?:${[...MONTHS.hi, ...WEEKDAYS.hi, "करोड", "�
 export const badHindi = (s) => mixedUp(s) || (!DEVA.test(String(s).normalize("NFC").replace(OURS, "")) && /[a-z]{2}|(?:^| )(?:By|On|In|At|To) /.test(s));
 export const badEnglish = (s) => mixedUp(s) || DEVA.test(s);
 
-// What needs no AI: a sign of another language at the end of a sentence ("है。", "camp.ﺔ", but not "Dr. अग्रवाल"), parts of a web page (">& उन्होंने",
+// What needs no AI: a sign of another language or a stray letter at the end of a sentence ("है。", "camp.ﺔ", "किया।्", "**Congress**.g", but not "Dr. अग्रवाल" or "at 11 a.m"), parts of a web page (">& उन्होंने",
 // "<i>suo motu</i>"), Hindi letters with only one right form, and dates ("24 Dec 2026" -> "24 दिसंबर 2026", and the other
 // way round)
 const noCode = (v) =>
@@ -27,7 +27,7 @@ const noLabel = (s, label) => {
   return label && bare.endsWith(label) && /[.!?।]\s*$/.test(rest) ? rest.trim() : s;
 };
 export function fixSmall(a) {
-  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।"), en: (v) => noCode(v).replace(/(?<=[.!?])(?:[^\p{Script=Latin}\p{Script=Common}]+|\s+[^\p{Script=Latin}\p{Script=Common}\p{Script=Devanagari}]+)$|(?<=\*\*[.!?])[a-z]{3,}$/u, "") }; // ("**Ratlam**.ecosystem")
+  const tidy = { hi: (v) => sureForm(noCode(v)).replace(/。/g, "।").replace(/(?<=[।!?])\p{M}+/gu, ""), en: (v) => noCode(v).replace(/(?<=[.!?])(?:[^\p{Script=Latin}\p{Script=Common}]+|\s+[^\p{Script=Latin}\p{Script=Common}\p{Script=Devanagari}]+)$|(?<=\*\*[.!?])[a-z]{3,}$|(?<=(?:\*\*|\p{L}{3})[.!?])(?!m$)[a-z]$/u, "") }; // ("**Ratlam**.ecosystem")
   for (const lang of ["hi", "en"]) {
     const x = a?.[lang];
     if (x?.h) x.h = tidy[lang](x.h);
