@@ -8,8 +8,8 @@
 //   - fill: answers that its own text leaves open, each from the newest other report that has it, with its newspaper;
 //   - aka: the former addresses of stories that had a page of their own before they became a part of this one;
 //   - p0: when the first of all these reports came out;
-//   - seen: the stories that Gemini called another news, with the number of reports that both had then: { id: number }.
-//     Nobody is asked about such a pair again, unless both together have at least doubled since then.
+//   - seen: what Gemini said about other stories that are alike: { id: [reports, same, other] }: the number of reports that
+//     both had, how many answers called them the same news, and how many another news.
 //
 // The middle of a story is the report that is most like its others. A report that is far from it is not shown: newspapers
 // also tell the news together with something else. When only the shown text was compared (until 27 December 2026), such
@@ -27,7 +27,7 @@ const MOST_LINKS = 20;
 const LOOKED = 2; // a text's mark `ck`: it was compared with all texts that are alike (1: before 27 December 2026, with the shown ones)
 
 const isWritten = (s) => !!(s.a?.hi?.h && s.a?.en?.h) && !s.bad; // (bad: nobody can read its Hindi, it is written again first)
-const remember = (story, id, n) => ((story.seen ||= {})[id] = Math.max(story.seen[id] || 0, n));
+const remember = (story, id, known) => ((story.seen ||= {})[id] = known.map((n, i) => Math.max(n, story.seen[id]?.[i] || 0)));
 const isOlder = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
 // Has a story the paragraph? (stories from before 25 December 2026 have only answers)
 const hasParagraph = (s) => !!s.a.en.p?.length;
@@ -140,8 +140,12 @@ function families(db, { like, has }, onSite) {
     const aka = new Set([...(story.aka || []), ...(onSite.has(other.id) ? [other.id] : []), ...(other.aka || [])]);
     if (aka.size) story.aka = [...aka];
     // (what was another news than one of them is another news than this story)
-    for (const [id, n] of Object.entries(other.seen || {})) remember(story, id, n);
-    for (const s of db.stories) if (s.seen?.[other.id]) [s.seen[story.id], s.seen[other.id]] = [Math.max(s.seen[story.id] || 0, s.seen[other.id]), undefined];
+    for (const [id, known] of Object.entries(other.seen || {})) remember(story, id, known);
+    for (const s of db.stories)
+      if (s.seen?.[other.id]) {
+        remember(s, story.id, s.seen[other.id]);
+        delete s.seen[other.id];
+      }
     for (const id of [story.id, other.id]) if (story.seen) delete story.seen[id];
     story.p0 = first;
     for (const k of JOINED) delete other[k];
@@ -167,7 +171,7 @@ function families(db, { like, has }, onSite) {
       parts.set(story.id, partsOf(story).filter((x) => x !== s));
       story.aka = story.aka?.filter((id) => id !== s.id);
       for (const k of ["dup", "ck"]) delete s[k];
-      return Object.assign(s, { s: "ok", seen: { [story.id]: textsOf(story).length + 1 } });
+      return Object.assign(s, { s: "ok", seen: { [story.id]: [textsOf(story).length + 1, 0, ENOUGH] } });
     });
     middles.delete(story.id);
     if (!story.aka?.length) delete story.aka;
@@ -190,13 +194,20 @@ function families(db, { like, has }, onSite) {
 // ---------- finding and joining the same news ----------
 // Two stories may tell the same news when a report of one is like a report of the other (AGREE). Gemini decides about them:
 // it gets small groups of such stories, each shown by a few of its reports, and sorts the reports into pieces of news
-// (same.mjs). The stories with the same piece of news become one.
-//   - The groups are small, because in a big one (30 reports about one matter) Gemini takes too much for the same news.
-//     What doesn't fit into a group is asked about in the next round, or in the next run.
+// (same.mjs). What was measured with the real Gemini on 27 December 2026 (1,700 reports, sorted by hand):
+//   - In a big group (30 reports about one matter) it takes too much for the same news, so the groups are small. What
+//     doesn't fit in is asked about in the next round, or in the next run.
+//   - One answer alone is often wrong: in one request it takes nearly everything about a matter for the same news, in the
+//     next one hardly anything. Two answers that agree were right in 93 to 100 of 100 cases. So two answers must agree,
+//     and more must not say the opposite. When the words are nearly the same (CLEAR), they count as one of the two.
+//   - Every answer counts, also about stories that were compared before and are in a group again because of a new report.
+//     So a wrong decision is put right. Nobody is asked about them for their own sake, unless both together have at least
+//     doubled: then everything starts anew, because then other reports speak for them.
 //   - Gemini only joins stories. When it finds that a report tells something else than its story, it is wrong more often
 //     than right, so the report stays. Only the reports of another day's prices leave their story (same.mjs: their likeness
 //     is 0), without a question.
-// Measured on 27 December 2026: see same.mjs.
+const ENOUGH = 2;
+const CLEAR = 0.9;
 const LINES = 16; // reports in one group
 const MANY = 210; // … and in all groups of one question
 const [FEW, SOME] = [3, 5]; // so many reports show a story that has more of them (SOME: when the group has room)
@@ -211,8 +222,8 @@ const ROUNDS = 4;
 //     text tells; "words" (it will never answer: the words decide); or null (no answer this time). Or null instead of all
 //     answers: it can't be asked now. isSaved: no story in these groups is new
 // The new stories go first, then the saved ones: those of the first day (it leaves the 7 newest days next, and after that
-// nothing can be joined any more), then the biggest. What gets no answer waits for the next run, but the words join two
-// stories alone when they are very sure (SURE).
+// nothing can be joined any more), then the biggest. What isn't decided waits for the next run, but the words join two
+// stories alone when they are very sure (SURE) and no answer says the opposite.
 export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone = new Set(), since = 0, ask }) {
   const count = { compared: 0, asked: 0, sure: 0, joined: 0, left: 0, waiting: 0 };
   const all = db.stories.filter((s) => isWritten(s) && (s.s === "ok" || s.s === "dup") && s.p >= since);
@@ -243,13 +254,20 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
     moved(story, ...free);
   }
 
-  // 2. All pairs of texts that are alike and belong to two stories. Have these stories still to be compared? Not when they
-  // were, and have hardly grown since then
+  // 2. All pairs of texts that are alike and belong to two stories. Have these stories still to be compared?
   const sizeOf = (a, b) => textsOf(a).length + textsOf(b).length;
+  const known = (a, b) => [0, 1, 2].map((i) => Math.max(a.seen?.[b.id]?.[i] || 0, b.seen?.[a.id]?.[i] || 0));
+  const alike = (a, b) => like(middleOf(a), middleOf(b));
+  const verdict = (a, b) => {
+    const [size, answers, other] = known(a, b);
+    const same = answers + (alike(a, b) >= CLEAR ? 1 : 0);
+    if (same >= ENOUGH && same > other) return "same";
+    const hasGrown = sizeOf(a, b) >= Math.max(2 * size, size + 3);
+    return other >= ENOUGH && other >= same ? (hasGrown ? "anew" : "other") : "open";
+  };
   const mayJoin = (a, b) => {
     if (a === b || ![a, b].every(isShown) || (isGone(a) && isGone(b)) || (isGone(a) && !isNew(b)) || (isGone(b) && !isNew(a))) return false;
-    const [before, now] = [a.seen?.[b.id] ?? b.seen?.[a.id] ?? 0, sizeOf(a, b)];
-    return (!before || (now >= 2 * before && now >= before + 3)) && like(middleOf(a), middleOf(b)) > 0;
+    return alike(a, b) > 0 && verdict(a, b) !== "other";
   };
   const pairs = new Map(); // two links -> { u, v, like }
   const note = (s, e, x) => x >= AGREE && pairs.set([s.u, e.u].sort().join(" "), { u: s.u, v: e.u, like: x });
@@ -288,7 +306,9 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
       for (const p of own.flatMap((r) => r.pairs)) for (const u of [p.u, p.v]) near.set(u, Math.max(near.get(u) || 0, p.like));
       const first = [...stories].map((s) => [middleOf(s), ...textsOf(s).filter((x) => x !== middleOf(s)).sort((x, y) => (near.get(y.u) || 0) - (near.get(x.u) || 0) || y.p - x.p)]);
       const texts = Array.from({ length: SOME }, (_, i) => first.map((list) => list[i]).filter(Boolean)).flat().slice(0, LINES);
-      return { stories, relations: own, texts: texts.sort((a, b) => (isOlder(a, b) ? -1 : 1)) };
+      // The order of time, for the second answer the other way round: so it is an opinion of its own
+      const answers = Math.min(...own.map(({ a, b }) => (([, same, other]) => same + other)(known(a, b))));
+      return { stories, relations: own, texts: texts.sort((a, b) => (isOlder(a, b) === (answers % 2 === 0) ? -1 : 1)) };
     });
   };
   const hasNew = ({ stories }) => [...stories].some((s) => isStory(s) && isNew(s));
@@ -317,19 +337,23 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
       return said.reduce((best, n) => (times(n) > times(best) ? n : best));
     };
     const piece = new Map(answer === "words" ? [] : [...stories].map((s) => [s, pieceOf(s)]));
-    const isSame = (a, b) => (answer === "words" ? like(middleOf(a), middleOf(b)) >= SURE : piece.get(a) === piece.get(b));
-    // (what the editor removed comes last: another story of the website may tell this news, too, and the editor left it there)
-    for (const r of [...own].sort((x, y) => [x.a, x.b].some(isGone) - [y.a, y.b].some(isGone))) {
-      const [a, b] = now(r);
-      if (!mayJoin(a, b) || !isSame(a, b)) continue;
-      const fresh = isGone(a) ? b : isGone(b) ? a : null;
-      if (fresh && [...stories].some((s) => s !== fresh && isStory(s) && !isNew(s) && isSame(s, fresh))) continue;
-      const n = piece.get(a);
-      piece.set(unite(a, b), n);
+    const isRelated = (a, b) => known(a, b)[0] || own.some((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+    const duos = [...stories].flatMap((a, i, list) => list.slice(i + 1).map((b) => [a, b])).filter(([a, b]) => [a, b].some(isStory) && isRelated(a, b));
+    for (const [a, b] of duos) {
+      const [story, other] = isGone(a) ? [b, a] : [a, b]; // (a removed story stays as it is)
+      const state = verdict(a, b);
+      const [size, ...said] = state === "anew" ? [0, 0, 0] : known(a, b);
+      const isIt = answer === "words" ? alike(a, b) >= SURE : piece.get(a) === piece.get(b);
+      said[isIt ? 0 : 1] += answer === "words" ? ENOUGH : 1;
+      if (!isGone(other)) delete other.seen?.[story.id];
+      story.seen = { ...story.seen, [other.id]: [state === "other" ? size : sizeOf(a, b), ...said] };
     }
-    for (const r of own) {
-      const [a, b] = now(r);
-      if (mayJoin(a, b)) remember(isGone(a) ? b : a, (isGone(a) ? a : b).id, sizeOf(a, b));
+    // Those that are most alike go first; what the editor removed comes last (another story of the website may tell this
+    // news, too, and the editor left it there)
+    const links = new Map([...stories].map((s) => [s, s.u]));
+    for (const duo of duos.sort((x, y) => x.some(isGone) - y.some(isGone) || alike(...y) - alike(...x))) {
+      const [a, b] = duo.map((s) => storyWith(links.get(s)));
+      if (mayJoin(a, b) && verdict(a, b) === "same") unite(a, b);
     }
   };
 
@@ -356,7 +380,7 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
   }
   for (const r of relations()) {
     const [a, b] = now(r);
-    if (!mayJoin(a, b) || like(middleOf(a), middleOf(b)) < SURE) continue;
+    if (!mayJoin(a, b) || alike(a, b) < SURE || known(a, b)[2] > 0) continue;
     unite(a, b);
     count.sure++;
   }

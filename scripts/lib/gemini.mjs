@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { KINDS, LETTERS, REPLY, RULES, SORT_REPLY, SORT_RULES, asksText, groupsText, readAsks, readGroups } from "./same.mjs";
+import { EXAMPLE_GROUP, KINDS, REPLY, RULES, groupsText, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
 export { NOT_SAID, QUESTIONS };
@@ -25,7 +25,7 @@ const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") :
 
 export class QuotaError extends Error {}
 export const PRIMARY = MODELS[0]; // the model the free limit is planned for; the others only stand in when it is busy
-// Another model answers whether two stories tell the same news (sameNews below): it has a free limit of its own
+// Another model finds out which reports tell the same news (sortReports below): it has a free limit of its own
 export const JUDGES = (process.env.GEMINI_JUDGES ? process.env.GEMINI_JUDGES.split(",") : site.gemini.judges || []).map((m) => m.trim()).filter(Boolean);
 // Models whose free limit for today is used up, with the limit Google gave (e.g. 500 requests a day)
 const dailyLimits = new Map();
@@ -569,7 +569,7 @@ export function parseAnswer(raw) {
   try {
     if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
   } catch {}
-  const m = /"(stories|items|answers)"\s*:\s*\[/.exec(s);
+  const m = /"(stories|items|groups)"\s*:\s*\[/.exec(s);
   const list = m ? complete(s.slice(m.index + m[0].length)) : [];
   if (list.length) return { [m[1]]: list };
   throw new Error("answer is not JSON");
@@ -597,7 +597,7 @@ function complete(text) {
   return out;
 }
 
-const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "answers:<model>" (same news?) -> request shape that works
+const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "groups:<model>" (same news?) -> request shape that works
 const broken = new Set(); // models that refused every request shape in this run
 
 // The request shape each model accepts, kept between runs (the database stores it), so no run wastes a request
@@ -610,7 +610,7 @@ export const requestShapes = {
   },
 };
 
-// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "answers").
+// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "groups").
 // The run must end in time (GitHub stops it after 24 minutes, and then all its work is lost): no request after this moment
 let deadline = Infinity;
 export const setDeadline = (at) => (deadline = at);
@@ -718,7 +718,7 @@ async function ask(makeBody, key, models = MODELS) {
         }
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
         // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
-        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "answers" || key === "groups"))) throw err;
+        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "groups"))) throw err;
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
@@ -790,34 +790,6 @@ export async function sortHeadlines(items) {
   return { model: r.model, usage: r.usage, groups };
 }
 
-// ---------- do two stories tell the same news? (scripts/lib/same.mjs) ----------
-const SAME_LIST = { type: "ARRAY", items: { type: "STRING", enum: LETTERS } };
-const SAME_SCHEMA = {
-  type: "OBJECT",
-  properties: { answers: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, same: SAME_LIST, next: SAME_LIST }, required: ["n", "same", "next"], propertyOrdering: ["n", "same", "next"] } } },
-  required: ["answers"],
-};
-export function sameBody(asks, variant = 0) {
-  return {
-    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only: ${REPLY}\n\n${asksText(asks)}` }] }],
-    generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 65000, // (it thinks about 700 tokens for each story)
-      ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
-      ...(variant === 0 ? { responseSchema: SAME_SCHEMA } : {}),
-      thinkingConfig: { thinkingLevel: "high" },
-    },
-  };
-}
-// asks: [{ story, near: [{ story }] }]. Returns { model, usage, answers }: for each of them "same", "next" or "other" for
-// each older story, or null where Gemini gave no answer. models: asked in this order
-export async function sameNews(asks, models = JUDGES) {
-  const r = await ask((v) => sameBody(asks, v), "answers", models);
-  const answers = readAsks(r.list, asks);
-  if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the stories`), { unreadable: true });
-  return { model: r.model, usage: r.usage, answers };
-}
-
 // Which reports of a group tell the same news? groups: [[story, …], …]. Returns { model, usage, answers, list }: for each
 // group the piece of news (a number) that each report tells, or null where Gemini gave no answer
 const REPORT_ORDER = ["n", "news", "kind", "as"];
@@ -841,10 +813,9 @@ const GROUPS_SCHEMA = {
 };
 export function groupsBody(groups, variant = 0) {
   return {
-    contents: [{ role: "user", parts: [{ text: `${SORT_RULES}\nReply with JSON only, like this: ${SORT_REPLY}\n\n${groupsText(groups)}` }] }],
+    contents: [{ role: "user", parts: [{ text: `${RULES}\nReply with JSON only. An example (it is not a part of the question):\n\n${EXAMPLE_GROUP}\n\nIts answer: ${REPLY}\n\nNow the groups of the question:\n\n${groupsText(groups)}` }] }],
     generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 65000,
+      maxOutputTokens: 65000, // (no "temperature": below 1, Gemini 3 may repeat itself, says Google's guide)
       ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
       ...(variant === 0 ? { responseSchema: GROUPS_SCHEMA } : {}),
       thinkingConfig: { thinkingLevel: "high" },

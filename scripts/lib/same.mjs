@@ -17,10 +17,8 @@ import { TZ } from "./util.mjs";
 
 const HOUR = 3600e3;
 export const WITHIN = 48 * HOUR; // two reports of the same news come out at most this long apart
-export const SURE = 0.95; // from here on the words decide alone
-export const AGREE = 0.5; // from here on Gemini decides (below, its "same" was wrong too often)
-export const ASK = 0.1; // a question also shows the other older stories that are at least so much alike
-export const CLOSEST = 4; // so many older stories are compared with a new one
+export const SURE = 0.95; // from here on the words decide alone, when Gemini gives no answer
+export const AGREE = 0.5; // from here on Gemini is asked (below, its "same" was wrong too often)
 
 // ---------- 1. the words ----------
 const STOP = {
@@ -154,33 +152,7 @@ export function finder(stories) {
 }
 
 // ---------- 2. the question to Gemini ----------
-export const RULES = `A news website shows the same news only once, although many newspapers tell it. Below are NEW stories. Under each of them are up to ${CLOSEST} OLDER stories (A, B, C, D) that are on the website already and look alike. Decide for every older story what it is to the NEW story above it:
-
-- "same": both tell the same piece of news: the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the other, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is "same", too.
-- "next": the same matter, but another piece of news that readers also want to know: a later step (the arrest after the crime, the result after the vote), the plan before an event and what then happened, somebody else's reply or reaction, another speech or statement of the same person, another day's numbers, an opinion or explanation with its own point.
-- "other": another matter. Also the same kind of event in another place or with other people: two towns that celebrate the same birthday, two frauds with different victims.
-
-Between "same" and "next", ask yourself: if the website showed only one of the two, would a reader miss a fact that is news? Yes: "next". No: "same". One story only expects or announces something ("today", "tomorrow", "will visit") and the other one tells that it has happened: "next". Both announce it, or both tell that it happened: "same".
-Between "same" and "other", compare the place, the people, the amount and the date.
-The texts are short summaries by an AI: small differences in names, dates and numbers are normal.
-
-Answer for every NEW story, in the same order: "n" (its number), "same" (the letters of the older stories that tell the same news) and "next" (the letters of those that are another piece of news about the same matter). A letter in neither list means "other". Both lists can be empty.`;
-export const REPLY = '{"answers":[{"n":1,"same":["A"],"next":["C"]},{"n":2,"same":[],"next":[]}]}';
-
-export const LETTERS = ["A", "B", "C", "D"];
-const cut = (t, n) => (t.length > n ? `${t.slice(0, n).replace(/\s\S*$/, "")}…` : t);
-const clock = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
-const NAMES = { what: "What", who: "Who", whom: "Whom", where: "Where", when: "When", why: "Why", how: "How", how_many: "How many", how_much: "How much" };
-const placeOf = ({ a: { place: p = {} } }) => [p.local, p.district, p.state].filter((x) => !isNotSaid(x)).filter((x, i, all) => all.indexOf(x) === i).join(", ") || (isNotSaid(p.country) ? "India" : p.country);
-// A story as the question shows it: time, newspaper, place, headline; the paragraph and some answers
-function asText(s) {
-  const v = s.a.en;
-  const answers = v.p?.length ? ["where", "when", "how_many", "how_much"] : Object.keys(NAMES);
-  const said = answers.map((q) => [NAMES[q], v.q[QUESTIONS.indexOf(q)]]).filter(([, a]) => a && !isNotSaid(a)).map(([q, a]) => `${q}: ${cut(plain(a), 130)}`);
-  return `${clock.format(new Date(s.p)).replace(/,/g, "")} · ${s.pub?.en} · ${placeOf(s)} · ${v.h}\n   ${v.p?.length ? `${cut(firstLines(v), 420)} ` : ""}${said.join(" | ")}`;
-}
-// ---------- 3. the second question: whole groups of reports ----------
-export const SORT_RULES = `A news website shows the same news only once, although many newspapers tell it; but every new development is a story of its own. Below are GROUPS of newspaper reports that look alike by their words, each group in the order of time. Find out for every report which piece of news it tells, and whether an earlier report of its group has already told exactly this piece of news.
+export const RULES = `A news website shows the same news only once, although many newspapers tell it; but every new development is a story of its own. Below are GROUPS of newspaper reports that look alike by their words. Find out for every report which piece of news it tells, and whether a report above it in its group has already told exactly this piece of news. (The reports of a group are sorted by time, the oldest or the newest first.)
 
 Two reports tell the same piece of news when they are about the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the other, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is the same news, too. Ten newspapers that tell the same event with ten different angles in their headlines tell ONE piece of news.
 
@@ -198,9 +170,29 @@ Answer for every group: "g" (its number) and "reports": for EVERY report of the 
 - "n": its number;
 - "news": the news that this report tells: who did what, and where, in 5 to 12 words. Be exact: not "news about the bus scheme", but "Chief Minister starts free bus travel for women in Shimla";
 - "kind": "plan" = it is still to come when the report is written; "event" = it has happened, was decided or was found out; "reply" = somebody answers, protests, praises or comments; "view" = an opinion, an explanation, advice or a look back; "numbers" = prices, markets, weather or other numbers of a day;
-- "as": the number of the FIRST report of this group that tells the same piece of news. It is the report's own number when no earlier report has told it. A plan and its event, an event and a reply to it are never the same.`;
-export const SORT_REPLY = '{"groups":[{"g":1,"reports":[{"n":1,"news":"Himachal to start free bus travel for women on Monday","kind":"plan","as":1},{"n":2,"news":"Women in Himachal get free bus rides from Monday","kind":"plan","as":1},{"n":3,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":4,"news":"Opposition calls free bus travel an election trick","kind":"reply","as":4},{"n":5,"news":"Free bus travel for women starts in Himachal","kind":"event","as":3}]},{"g":2,"reports":[{"n":6,"news":"…","kind":"event","as":6}]}]}';
+- "as": the number of the FIRST report in the group's list that tells the same piece of news. It is the report's own number when no report above it has told it. A plan and its event, an event and a reply to it are never the same.`;
+// An invented group with its answer. (Without it, Gemini found nearly twice as many pieces of news in one request as in
+// another one: "launches", "relief for patients" and "nobody should die" are three angles of one event)
+const LINES = [
+  ["Mon 7 Dec 08:10 · Mint · Jaipur, Rajasthan · Chief Minister to launch free insulin scheme in Jaipur today", "The Chief Minister of Rajasthan will start a scheme for free insulin in government hospitals today. About **4 lakh** patients are to benefit.", "Rajasthan Chief Minister to launch free insulin scheme", "plan", 1],
+  ["Mon 7 Dec 13:05 · NDTV · Jaipur, Rajasthan · Rajasthan launches free insulin scheme for 4 lakh patients", "The Chief Minister launched the free insulin scheme at SMS Hospital in Jaipur. Patients get insulin free of charge in 900 government hospitals.", "Rajasthan Chief Minister launches free insulin scheme", "event", 2],
+  ["Mon 7 Dec 13:40 · TV9 Bharatvarsh · Rajasthan · Big relief for diabetes patients in Rajasthan", "Diabetes patients no longer have to buy insulin. From today they get it free of charge in government hospitals.", "Free insulin for patients starts in Rajasthan", "event", 2],
+  ["Mon 7 Dec 14:20 · Times of India · Jaipur, Rajasthan · 'Nobody should die for want of insulin', says Chief Minister", "At the start of the free insulin scheme in Jaipur, the Chief Minister said that nobody should die for want of insulin.", "Chief Minister speaks at launch of free insulin scheme", "event", 2],
+  ["Mon 7 Dec 15:30 · Mint · Jaipur, Rajasthan · Chief Minister promises 10,000 new jobs in hospitals", "At an event in Jaipur, the Chief Minister announced that 10,000 nurses and doctors will be hired by March.", "Chief Minister announces 10,000 hospital jobs in Rajasthan", "event", 5],
+  ["Mon 7 Dec 16:00 · Hindustan Times · Rajasthan · Free insulin scheme to cost Rajasthan ₹200 crore a year", "The free insulin scheme that started in Rajasthan on Monday will cost ₹200 crore a year.", "Rajasthan starts free insulin scheme, costs 200 crore a year", "event", 2],
+  ["Mon 7 Dec 18:10 · NDTV · Jaipur, Rajasthan · Congress calls free insulin an election trick", "The opposition said that the government starts the scheme only because of the elections.", "Congress calls free insulin scheme an election trick", "reply", 7],
+  ["Tue 8 Dec 07:30 · Times of India · Rajasthan · Why now? Opposition asks about free insulin", "Opposition leaders asked why the scheme starts three months before the elections.", "Opposition criticises timing of free insulin scheme", "reply", 7],
+  ["Tue 8 Dec 09:00 · Mint · Rajasthan · How to get free insulin: the papers you need", "Patients need a Jan Aadhaar card and a doctor's prescription to get free insulin.", "How patients get free insulin in Rajasthan", "view", 9],
+  ["Tue 8 Dec 20:15 · TV9 Bharatvarsh · Udaipur, Rajasthan · Free insulin runs out in Udaipur on second day", "The free insulin was used up in two hospitals in Udaipur on Tuesday. Patients protested.", "Free insulin runs out in Udaipur hospitals", "event", 10],
+];
+export const EXAMPLE_GROUP = `=== EXAMPLE GROUP (${LINES.length} reports)\n${LINES.map(([head, text], i) => `${i + 1}. ${head}\n   ${plain(text)}`).join("\n")}`;
+export const REPLY = JSON.stringify({ groups: [{ g: 1, reports: LINES.map(([, , news, kind, as], i) => ({ n: i + 1, news, kind, as })) }] });
 export const KINDS = ["plan", "event", "reply", "view", "numbers"];
+
+const cut = (t, n) => (t.length > n ? `${t.slice(0, n).replace(/\s\S*$/, "")}…` : t);
+const clock = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const NAMES = { when: "When", how_many: "How many", how_much: "How much" };
+const placeOf = ({ a: { place: p = {} } }) => [p.local, p.district, p.state].filter((x) => !isNotSaid(x)).filter((x, i, all) => all.indexOf(x) === i).join(", ") || (isNotSaid(p.country) ? "India" : p.country);
 // A report in a group: number, time, newspaper, place, headline; the first lines and the answers about time and numbers
 function asLine(s, n) {
   const v = s.a.en;
@@ -229,19 +221,5 @@ export function readGroups(list, groups) {
       of.push(isSame ? of[as] : k);
     });
     return of;
-  });
-}
-
-// asks: [{ story, near: [{ story, like }] }]
-export const asksText = (asks) =>
-  asks.map(({ story, near }, i) => `### ${i + 1}\nNEW: ${asText(story)}\n${near.map((o, k) => `${LETTERS[k]}: ${asText(o.story)}`).join("\n")}`).join("\n\n");
-// Gemini's answer for the same asks: for each of them "same", "next" or "other" for each older story, or null (no answer)
-export function readAsks(list, asks) {
-  return asks.map(({ near }, i) => {
-    const a = list.find((x) => Number(x?.n) === i + 1);
-    if (!a || !Array.isArray(a.same)) return null;
-    const next = Array.isArray(a.next) ? a.next : [];
-    // (a letter in both lists: in doubt they stay two stories)
-    return near.map((_, k) => (next.includes(LETTERS[k]) ? "next" : a.same.includes(LETTERS[k]) ? "same" : "other"));
   });
 }

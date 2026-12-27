@@ -425,18 +425,33 @@ test("an answer cut off in the middle: the complete stories are used, the rest i
   assert.throws(() => parseAnswer('{"stories":[{"n":1,"hi"'), "nothing complete in it");
 });
 
-test("do two stories tell the same news? A question with a fixed form, after thinking; a cut answer counts as far as it goes", async () => {
+test("which reports tell the same news? A question with a fixed form, after thinking; a cut answer counts as far as it goes", async () => {
   const told = (h, p) => ({ p, pub: { en: "Mint" }, a: { en: { h, p: [["", `${h}.`]], q: QUESTIONS.map(() => "Not mentioned") }, place: { country: "India" } } });
-  const asks = [1, 2].map((n) => ({ story: told(`New ${n}`, n * 3600e3), near: [{ story: told(`Old ${n}`, 0) }] }));
-  const text = JSON.stringify({ answers: [1, 2].map((n) => ({ n, same: ["A"], next: [] })) });
+  const groups = [1, 2].map((n) => [told(`Old ${n}`, 0), told(`New ${n}`, n * 3600e3)]);
+  const reports = (first) => [0, 1].map((i) => ({ n: first + i, news: "Rain stops the match", kind: "event", as: first }));
+  const text = JSON.stringify({ groups: [{ g: 1, reports: reports(1) }, { g: 2, reports: reports(3) }] });
   let sent;
-  globalThis.fetch = async (url, opts) => {
+  const reply = (t, more) => async (url, opts) => {
     sent = JSON.parse(opts.body);
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '{"answers":[]} perhaps' }, { text: text.slice(0, -12) }] }, finishReason: "MAX_TOKENS" }] }), { status: 200 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '{"groups":[]} perhaps' }, { text: t }] }, ...more }] }), { status: 200 });
   };
-  const r = await fresh.sameNews(asks, ["judge"]);
-  assert.deepEqual([r.model, r.answers], ["judge", [["same"], null]]);
-  assert.match(sent.contents[0].parts[0].text, /### 1\nNEW: .* · New 1\n[^#]*\nA: .* · Old 1\n[^#]*### 2\n/);
-  const { thinkingConfig, responseSchema } = sent.generationConfig;
-  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.answers.items.properties)], [{ thinkingLevel: "high" }, ["answers"], ["n", "same", "next"]]);
+  globalThis.fetch = reply(text, { finishReason: "STOP" });
+  const r = await fresh.sortReports(groups, ["judge"]);
+  assert.deepEqual([r.model, r.answers], ["judge", [[0, 0], [0, 0]]]);
+  const asked = sent.contents[0].parts[0].text;
+  assert.match(asked, /=== GROUP 1 \(2 reports\)\n1\. .* · Old 1\n[^=]*\n2\. .* · New 1\n[^=]*=== GROUP 2 \(2 reports\)\n3\. /);
+  // the example has the form of the question and of its answer
+  const example = asked.slice(asked.indexOf("=== EXAMPLE GROUP"), asked.indexOf("Now the groups of the question"));
+  const { groups: [{ reports: shown }] } = JSON.parse(example.slice(example.indexOf("{")));
+  assert.deepEqual(shown.map((x) => x.n), [...example.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])));
+  assert.ok(shown.every((x) => shown[x.as - 1].as === x.as && shown[x.as - 1].kind === x.kind && x.as <= x.n), "every report names the first one with its news");
+  const { thinkingConfig, responseSchema, temperature } = sent.generationConfig;
+  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.groups.items.properties), temperature], [{ thinkingLevel: "high" }, ["groups"], ["g", "reports"], undefined]);
+  assert.deepEqual(Object.keys(shown[0]), Object.keys(responseSchema.properties.groups.items.properties.reports.items.properties));
+  // cut in the second group
+  globalThis.fetch = reply(text.slice(0, text.indexOf('{"n":4')), { finishReason: "MAX_TOKENS" });
+  assert.deepEqual((await fresh.sortReports(groups, ["judge"])).answers, [[0, 0], null]);
+  // nothing that can be read
+  globalThis.fetch = reply('{"groups":[]}', { finishReason: "STOP" });
+  await assert.rejects(fresh.sortReports(groups, ["judge"]), (err) => err.unreadable === true);
 });
