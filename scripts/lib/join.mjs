@@ -57,7 +57,8 @@ function exchange(a, b) {
 
 // The answers (and the photo) that a story's own text leaves open. others: the reports that may fill them, those that are
 // most like it first. before: what was filled in until now. It stays when its report has left the database, but not when
-// the report is still there and isn't like the shown text (odd: the newspapers of such reports)
+// the report is still there and may not fill it any more: it isn't like the shown text (odd: the newspapers of such
+// reports), or its "Where?" is in another country
 function fillGaps(story, others, before = {}, odd = new Set()) {
   const isBad = { hi: badHindi, en: badEnglish }; // (letters of the wrong language: only a story's own answers are written again)
   // ("Where?": the website knows the country anyway, so only a report that names a state, a district or a town says more,
@@ -66,14 +67,14 @@ function fillGaps(story, others, before = {}, odd = new Set()) {
   const country = (s) => s.loc?.c || "in";
   const isElsewhere = (s) => !isNotSaid(story.a.place?.country) && country(s) !== country(story);
   const says = (s, i) => (i !== WHERE || (namesPlace(s) && !isElsewhere(s))) && ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !isBad[l](s.a[l].q[i]));
-  const stays = (x) => x && !odd.has(x.pub?.en);
+  const stays = (x, i) => x && !odd.has(x.pub?.en) && !(i === WHERE && others.some((s) => s.pub?.en === x.pub?.en && isElsewhere(s)));
   const q = {};
   story.a.en.q.forEach((_, i) => {
     if (["hi", "en"].some((l) => !isNotSaid(story.a[l].q[i]))) return;
     // ("When?": rather a date than "today" or "Wednesday", which say nothing a few days later)
     const from = (i === WHEN && others.find((s) => says(s, i) && namesDate(s))) || others.find((s) => says(s, i));
     if (from) q[i] = { hi: from.a.hi.q[i], en: from.a.en.q[i], pub: from.pub };
-    else if (stays(before.q?.[i])) q[i] = before.q[i];
+    else if (stays(before.q?.[i], i)) q[i] = before.q[i];
   });
   const photo = others.find((s) => s.img);
   const img = story.img ? null : photo ? { u: photo.img, pub: photo.pub } : stays(before.img) ? before.img : null;
@@ -127,6 +128,12 @@ function families(db, { like, has }, onSite) {
     if (!story.also.length) for (const k of ["also", "p0"]) delete story[k];
   }
 
+  // The address of the other one, and those that led to it, lead to this story from now on
+  function leadTo(story, other) {
+    const aka = new Set([...(story.aka || []), ...(onSite.has(other.id) ? [other.id] : []), ...(other.aka || [])]);
+    if (aka.size) story.aka = [...aka];
+  }
+
   // Makes one story of two that tell the same news, and returns it
   function join(a, b) {
     const first = Math.min(a.p0 ?? a.p, b.p0 ?? b.p);
@@ -140,8 +147,7 @@ function families(db, { like, has }, onSite) {
     middles.delete(story.id);
     story.also = [...(story.also || []), ...(other.also || [])];
     story.fill = { q: { ...other.fill?.q, ...story.fill?.q }, img: story.fill?.img || other.fill?.img };
-    const aka = new Set([...(story.aka || []), ...(onSite.has(other.id) ? [other.id] : []), ...(other.aka || [])]);
-    if (aka.size) story.aka = [...aka];
+    leadTo(story, other);
     // (what was another news than one of them is another news than this story)
     for (const [id, known] of Object.entries(other.seen || {})) remember(story, id, known);
     for (const s of db.stories)
@@ -195,7 +201,7 @@ function families(db, { like, has }, onSite) {
       return list;
     }, []);
   }
-  return { byId, partsOf, textsOf, middleOf, arrange, join, release };
+  return { byId, partsOf, textsOf, middleOf, arrange, leadTo, join, release };
 }
 
 // ---------- finding and joining the same news ----------
@@ -229,7 +235,7 @@ const ROUNDS = 4;
 //   leave: ids of stories that stay as they are (the editor corrected them)
 //   gone: ids of stories that the editor removed. A new report of the same news is hidden behind them, and they stay as
 //     they are, too. What is on the website already stays there (but late: a new report that got no answer about removed
-//     news in its first run counts as new until it gets one)
+//     news in its first run counts as new until it gets one; its address leads to the removed story then)
 //   since: stories that came out before this time stay as they are, too (they leave the 7 newest days)
 //   ask(groups, isSaved): groups: [[text, …], …]. Gemini's answers: for each group the piece of news (a number) that every
 //     text tells; "words" (it will never answer: the words decide); or null (no answer this time). Or null instead of all
@@ -347,6 +353,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
     if (![a, b].every(isNew)) for (const s of [a, b]) delete s.late; // (one of them stays on the website, so both do)
     if (isGone(a) || isGone(b)) {
       const [story, target] = isGone(a) ? [b, a] : [a, b];
+      news.leadTo(target, story); // (when it had a page already: the editor may take the removal back)
       for (const s of [story, ...news.partsOf(story)]) Object.assign(s, { s: "dup", dup: target.id });
       for (const k of JOINED) delete story[k];
       return target;

@@ -492,7 +492,10 @@ test("which reports tell the same news? A question with a fixed form, after thin
   // no other model is left: the robot need not wait for another try
   await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => err.name === "TimeoutError" && err.late);
   globalThis.fetch = async () => assert.fail("nobody is asked");
-  await assert.rejects(fresh.sortReports(groups, ["slow", "odd"]), (err) => err.late);
+  await assert.rejects(fresh.sortReports(groups, ["slow", "odd"]), (err) => err.late && /\(slow: timeout, odd: timeout\)/.test(err.message));
+  // (one is out, and the other one is only busy: another try may help)
+  globalThis.fetch = async () => err(503, "The model is overloaded.");
+  await assert.rejects(fresh.sortReports(groups, ["slow", "judge"]), (e) => e.status === 503 && !e.late);
   // … nor when Google doesn't have the model any more
   globalThis.fetch = async () => err(404, "models/old is not found");
   await assert.rejects(fresh.sortReports(groups, ["old"]), (e) => e.status === 404 && e.late);

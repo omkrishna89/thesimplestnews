@@ -598,7 +598,7 @@ function complete(text) {
 }
 
 const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "groups:<model>" (same news?) -> request shape that works
-const broken = new Set(); // models that refused every request shape in this run
+const broken = new Map(); // models that are not asked any more in this run -> why (they refused every request shape, or they hang)
 
 // The request shape each model accepts, kept between runs (the database stores it), so no run wastes a request
 // on a shape that model refuses
@@ -647,7 +647,7 @@ async function callModel(model, makeBody, key) {
       variantOf.set(job, variant + 1);
       continue;
     }
-    if (res.status === 400 || res.status === 404) broken.add(model);
+    if (res.status === 400 || res.status === 404) broken.set(model, `HTTP ${res.status}`);
     if (!res.ok) {
       const err = new Error(`${model}: HTTP ${res.status} ${firstLine(text)}`);
       err.status = res.status;
@@ -725,7 +725,7 @@ async function ask(makeBody, key, models = MODELS) {
         // (it hangs: not asked in this run any more, because every question would wait 2 minutes for it)
         if (key === "groups" && err.name === "TimeoutError") {
           hanging.set(model, (hanging.get(model) || 0) + 1);
-          if (hanging.get(model) >= 3) broken.add(model);
+          if (hanging.get(model) >= 3) broken.set(model, "timeout");
         }
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
@@ -741,7 +741,8 @@ async function ask(makeBody, key, models = MODELS) {
   // e.g. the main model busy (503) and a stand-in model at its own small limit: Gemini is busy, not out of its limit
   if (lastErr instanceof QuotaError) throw new Error(`Gemini is busy (${lastErr.message.slice(0, 120)})`);
   // (late: another try in this run would not help)
-  throw Object.assign(lastErr || new Error("no model available"), models.every((m) => broken.has(m)) ? { late: true } : {});
+  const why = models.filter((m) => broken.has(m)).map((m) => `${m}: ${broken.get(m)}`).join(", ");
+  throw Object.assign(lastErr || new Error(`no model available${why && ` (${why})`}`), models.every((m) => broken.has(m)) ? { late: true } : {});
 }
 
 const byNumber = (list, i) => list.find((a) => Number(a?.n) === i + 1);

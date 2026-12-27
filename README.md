@@ -274,15 +274,16 @@ The borders are only good for finding a district's name: never draw them as a ma
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
   others lead to it. It shows the newest report whose headline has, in Hindi and in English, most of the words that nearly all of the
   headlines have (not one that tells the news from the side), and the report that is most like this one answers the questions that it
-  leaves open ("When?" rather one that names a date).
+  leaves open ("When?" rather one that names a date, "Where?" not one from another country).
   The search, the State and District tabs and the Stocks box find it by what any of its reports says. Prices, markets and the weather of
   two different days ("When?") are never one story. When Google doesn't answer at all, only those are joined whose words leave no doubt;
   the others wait for the next run. (One odd story that Google refuses to read, or never gives a readable answer about, is found by asking
   with half of the groups; its words alone decide.)
   A story with a correction note (below) is never joined. A new report of news that the editor has removed is hidden, too, also when
-  Google says only in a later run that it is the same news.
+  Google says only in a later run that it is the same news (its address leads to the removed story, if the editor ever takes the
+  removal back).
   In the log: "[join]"; in `db.runLog`: `joined`, `left` (reports of another day that left their story), `joinReq` (requests to both
-  models, answered or not), `joinWait` (stories that wait for an answer), `joinErr`.
+  models, answered or not), `joinWait` (stories that wait for an answer), `joinErr` (why the last question got none).
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,

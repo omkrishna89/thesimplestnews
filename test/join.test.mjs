@@ -138,7 +138,7 @@ test("'When?' is filled in with a date rather than with a weekday or 'today', wh
     return get(db, "a").fill?.q[q("when")]?.en;
   };
   assert.equal(await filled("Thursday, 10:30 am", "Counting today", "25 December 2026"), "25 December 2026");
-  assert.equal(await filled("Thursday", "**Dec 24** and 25", "25 December 2026"), "**Dec 24** and 25", "of two dates, that of the report that is most like the shown one");
+  assert.equal(await filled("Thursday", "24 **Dec** and 25", "25 December 2026"), "24 **Dec** and 25", "of two dates, that of the report that is most like the shown one");
   assert.equal(await filled("Thursday", "Today", "This week"), "Thursday", "no report has a date");
   // (for the other questions a date in "When?" says nothing)
   const age = (n, when) => ({ s: "dup", dup: "a", answers: { how_old: [`${n} साल`, `${n} years`], when: ["कब", when] } });
@@ -148,16 +148,21 @@ test("'When?' is filled in with a date rather than with a weekday or 'today', wh
 });
 
 test("'Where?' is not filled in from a report about another country than the one that the shown text names", async () => {
-  const filled = async (country, loc) => {
-    const a = report("a", "ndtv", 1, "bank", { loc: { c: "world" } });
+  const [INDIA, USA, NONE] = [["India", "in"], ["United States", "world"], ["", "world"]];
+  const filled = async ([country, c], [other, there], before) => {
+    const a = report("a", "ndtv", 1, "bank", { loc: { c }, ...(before && { fill: { q: before } }) });
     a.a.place = { country };
-    const b = report("b", "mint", 3, "bank", { s: "dup", dup: "a", loc, answers: { where: ["यहां", "Here"] } });
-    b.a.place = { country: loc.c === "in" ? "India" : "United States", local: "Here" };
+    const b = report("b", "mint", 3, "bank", { s: "dup", dup: "a", loc: { c: there }, answers: { where: ["यहां", "Here"] } });
+    b.a.place = { country: other, local: "Here" };
     const db = database(a, b);
     await joinNews(db, { onSite: ids("a"), ask: nobody });
-    return get(db, "a").fill?.q[q("where")]?.en;
+    return Object.values(get(db, "a").fill?.q || {}).map((x) => x.en).join();
   };
-  assert.deepEqual([await filled("United States", { c: "in" }), await filled("United States", { c: "world" }), await filled("", { c: "in" })], [undefined, "Here", "Here"]);
+  assert.deepEqual([await filled(USA, INDIA), await filled(INDIA, USA), await filled(USA, USA), await filled(NONE, INDIA)], ["", "", "Here", "Here"]);
+  // what was filled in before (another text was shown then) goes, too, but not when its report has left the database
+  const before = (paper, question) => ({ [q(question)]: { hi: "पहले", en: "Before", pub: PAPERS[paper] } });
+  assert.deepEqual([await filled(USA, INDIA, before("mint", "where")), await filled(USA, INDIA, before("toi", "where"))], ["", "Before"]);
+  assert.equal(await filled(USA, INDIA, before("mint", "how_old")), "Before", "(only 'Where?')");
 });
 
 test("what a report has filled in goes when this report isn't like the shown one", async () => {
@@ -530,6 +535,14 @@ test("a new report of removed news gets no answer in its first run: it is hidden
   get(both, "late").f = NOW - 30 * HOUR; // (found before the saved one: the story keeps its address)
   assert.deepEqual(await run(both, ["bad", "saved", "late"], allSame), ["own", "late"]);
   assert.deepEqual([await run(both, ["bad", "late"], allSame), get(both, "late").late], [["own", "late"], undefined]);
+  // another new report comes while the first one still waits: both are hidden. The first one had a page: when the editor takes
+  // the removal back, its address leads to the story
+  const two = make();
+  await run(two, ["bad", "saved"], silent);
+  two.stories.push(report("young", "tv9", 0.5, "bank", { share: 0.6 }));
+  assert.deepEqual([await run(two, ["bad", "saved", "late"], theSame), get(two, "young").dup], [["bad", "own"], "bad"]);
+  await joinNews(two, { onSite: ids("bad", "saved"), ask: allNew });
+  assert.deepEqual([get(two, "bad").aka, get(two, "bad").also.map(nameOf).sort()], [["late"], ["bad", "late"]]);
 });
 
 test("the same event a week later, or in another state, is another news story", () => {

@@ -20,7 +20,7 @@ let bad = 0; // how many of the next answers have broken Hindi (or a list: [true
 let asked = []; // the headlines of each request for stories
 let cloud = []; // … and of each request to Cloudflare's AI, which is not there
 let open = Infinity; // so many requests for stories are answered, then Google is too busy
-let judge = () => "other"; // "is it the same news?", for the headlines of a group: "same" (all of them), "other" (all are different); or "busy", "limit", "refused", "empty" (no answer) or "none" (about no group)
+let judge = () => "other"; // "is it the same news?", for the headlines of a group: "same" (all of them), "other" (all are different); or "busy", "gone" (there is no such model), "limit", "refused", "empty" (no answer) or "none" (about no group)
 let judged = []; // the model of each request with that question, and the headlines of its groups
 const texts = new Map(); // what the pretend Gemini writes for a headline, if not the usual (a saved story's "a")
 const headlines = (prompt) => [...prompt.matchAll(/^Title: (.*)$/gm)].map((m) => m[1]);
@@ -45,6 +45,7 @@ const server = http.createServer((q, r) => {
       let n = 0;
       const answers = groups.map((g, i) => ({ g: i + 1, reports: g.map((h, k) => ({ n: ++n, news: h, kind: "event", as: same[i] === "same" ? n - k : n })) }));
       if (same.includes("busy")) return r.writeHead(503).end(OVERLOADED);
+      if (same.includes("gone")) return r.writeHead(404).end(JSON.stringify({ error: { code: 404, message: "models/gemini-3.1-flash-lite is not found" } }));
       if (same.includes("limit")) return r.writeHead(429).end(JSON.stringify({ error: { code: 429, message: "You exceeded your current quota", details: [{ violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaValue: "500" }] }] } }));
       if (same.includes("empty")) return r.end(JSON.stringify({ candidates: [{ finishReason: "OTHER" }], usageMetadata: {} }));
       if (same.includes("none")) return r.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"groups":[]}' }] }, finishReason: "STOP" }], usageMetadata: {} }));
@@ -289,6 +290,15 @@ test("Google's model for the question is busy, and the main one answers: its ans
   assert.match(out, /\(2 requests to gemini-3\.1-flash-lite, 2 requests to gemini-flash-lite-latest\)/);
 });
 
+test("Google doesn't have the model for the question any more: the robot doesn't wait for it", async () => {
+  bad = 0;
+  judge = () => "gone";
+  const begun = Date.now();
+  const { db, out } = await run(papers([report("fair1", "mint", 5, "fair", similar), report("fair2", "ndtv", 3, "fair", similar)]), { GEMINI_BUSY_WAIT_MS: "60000" });
+  assert.deepEqual([judged.length, db.runLog.at(-1).joinWait, Date.now() - begun < 60000], [1, 2, true], out);
+  assert.match(db.runLog.at(-1).joinErr, /404/);
+});
+
 test("less than 5 minutes are left of the run: the saved stories are not asked about", async () => {
   bad = 0;
   judge = () => "same";
@@ -424,7 +434,8 @@ test("nearly the same title in the same newspaper, but from another district, or
   const yesterday = { p: midnight - 3600e3, f: midnight - 3600e3, s: "ok", ck: 2, a: answer(GOOD, midnight - 1800e3) };
   const women = (n) => `${n} women get the first instalment of the scheme in the district`;
   const stocks = (n) => `Stock market outlook today: five stocks to buy on ${n} December`;
-  const [pond, road, rain] = [(end) => `Villagers want to save the old pond from 1921${end}`, (n) => `Road to the airport opens on ${n} May`, (n) => `Heavy rain: ${n} villages are cut off near the old bridge`];
+  const pond = ["2 villages want to save the old pond from 1921", "Old pond from 1921: 2 villages want to save it."];
+  const [road, rain, city] = [(n) => `Road to the airport opens on ${n} May`, (n) => `Heavy rain: ${n} villages are cut off near the old bridge`, "What to do in the city today: concerts, plays and exhibitions"];
   const list = [
     ["women1", women("88,000"), { d: "agra" }],
     ["women2", women("1.05 lakh"), { d: "mau" }],
@@ -432,12 +443,14 @@ test("nearly the same title in the same newspaper, but from another district, or
     ["stocks1", stocks(21), yesterday],
     ["stocks2", stocks(22)],
     ["stocks3", stocks(22)],
-    ["pond1", pond(""), yesterday],
-    ["pond2", pond(".")], // another day, but nothing new
+    ["pond1", pond[0], yesterday],
+    ["pond2", pond[1]], // another day, but nothing new
     ["rain1", rain(12)],
     ["rain2", rain(15)], // the same day
     ["road1", road(21), { ...yesterday, d: "agra" }], // the editor has removed it
     ["road2", road(22), { d: "mau" }],
+    ["city1", city, { s: "skip", d: "agra" }], // no news for this site, in no district
+    ["city2", city, { d: "mau" }],
   ];
   const corrections = path.join(tmp, "corrections.json");
   fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "road1", remove: true }] }));
@@ -445,7 +458,7 @@ test("nearly the same title in the same newspaper, but from another district, or
   const found = list.map(([id, t, more], i) => news(id, { l: "en", t, pub: PAPERS.mint, p: midnight, f: midnight + i, ...more }));
   const { db, out } = await run({ ...start, stories: [...start.stories.filter((s) => s.s === "fail"), ...found] }, { CORRECTIONS_FILE: corrections });
   assert.deepEqual(asked.flat().sort(), [women("1.05 lakh"), women("88,000"), stocks(22), rain(12)].sort(), out);
-  assert.deepEqual(["women3", "stocks3", "pond2", "rain2", "road2"].map((id) => [story(db, id).s, story(db, id).dup]), [["dup", "women1"], ["dup", "stocks2"], ["dup", "pond1"], ["dup", "rain1"], ["dup", "road1"]]);
+  assert.deepEqual(["women3", "stocks3", "pond2", "rain2", "road2", "city2"].map((id) => [story(db, id).s, story(db, id).dup]), [["dup", "women1"], ["dup", "stocks2"], ["dup", "pond1"], ["dup", "rain1"], ["dup", "road1"], ["dup", "city1"]]);
 });
 
 test("the editor has removed a story of several newspapers: a later report with the headline of any of them is not written", async () => {
