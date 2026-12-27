@@ -282,6 +282,7 @@ function apply(story, r, model) {
 // Google bills a paid plan by tokens, so they show exactly what writing every story would cost. Kept 2 weeks.
 const n0 = (v) => Math.round(v).toLocaleString("en-IN");
 const today = () => (db.aiUsage ||= {})[googleDay(Date.now())] ||= {};
+const usageOf = (model, day = today()) => (day[model] ||= { req: 0, stories: 0, sorted: 0, in: 0, out: 0, think: 0 });
 // The free limit is planned for the main model; the stand-in models have their own (small) limits
 // today's use of the free limit: every try, answered or not (Google counts both); days before tries were counted: answers
 const usedToday = () => Math.max(today()[PRIMARY]?.req || 0, today()[PRIMARY]?.tries || 0);
@@ -289,14 +290,13 @@ let usedAtStart = 0; // today's tries before this run, and the Google day they b
 let dayAtStart = "";
 // (into the day this run started: a run that goes on after midnight in California must not carry yesterday's count over)
 function saveTries() {
-  const day = ((db.aiUsage ||= {})[dayAtStart || googleDay(now)] ||= {});
-  const d = (day[PRIMARY] ||= { req: 0, stories: 0, sorted: 0, in: 0, out: 0, think: 0 });
+  const d = usageOf(PRIMARY, ((db.aiUsage ||= {})[dayAtStart || googleDay(now)] ||= {}));
   d.tries = Math.max(d.tries || 0, usedAtStart + triesOf(PRIMARY), d.req || 0);
 }
 const MAX_BUSY = 3; // writing: at most 3 waits for a busy Gemini in one run (each new try counts against the free limit)
 function countTokens(model, u, { stories = 0, sorted = 0 } = {}) {
   const days = (db.aiUsage ||= {});
-  const d = (today()[model] ||= { req: 0, stories: 0, sorted: 0, in: 0, out: 0, think: 0 });
+  const d = usageOf(model);
   d.req++;
   d.stories += stories;
   d.sorted = (d.sorted || 0) + sorted;
@@ -741,11 +741,12 @@ async function fixLetters() {
 // Which of the stories that are alike tell the same news is decided by a model of Gemini that writes nothing
 // (config/site.json > gemini.judges): its free limit is its own. When it can't answer, the writing model is asked about the
 // new stories, if it isn't busy, too, and this run's share has a try left. The stories that are saved already are only asked
-// about when there is time.
-const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 2.5 minutes)
+// about when there is time, and when the free limit is enough for the new ones of all runs that are still to come today.
+const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 1 minute, or 2 with a second try)
+const JOIN_NEW_REQ = 6; // requests about the new stories of one run (December 2026: 5 on average)
 const JOIN_SAVED_MS = 5 * 60e3; // saved stories: at most this long in one run (the new news waits for the end of the run)
 const JOIN_WAITS = 2; // the judge is busy: so many times a pause and another try
-const JOIN_FAILED = 12; // refused or unreadable questions in one run that are asked again in two halves (one group of 40 is found with the 7th)
+const JOIN_FAILED = 12; // refused or unreadable questions in one run that are asked again in two halves (one group of 8 is found with the 4th)
 async function joinReports(geminiOff) {
   const fix = loadCorrections();
   const gone = removedIds(fix);
@@ -754,10 +755,13 @@ async function joinReports(geminiOff) {
   const begun = Date.now();
   let [asked, answered, failed, waits] = [0, 0, 0, 0];
   const lone = new Set(); // groups that got no readable answer, although nothing else was in the question
+  const usedBefore = Math.max(today()[JUDGES[0]]?.tries || 0, today()[JUDGES[0]]?.req || 0); // (every try counts for Google, answered or not)
+  const spare = (site.gemini.judgeRequests || 500) - usedBefore - JOIN_NEW_REQ * Math.ceil(msToReset(now) / (30 * 60e3));
+  const isTimeForSaved = () => Date.now() - begun < JOIN_SAVED_MS && Date.now() - started < RUN_BUDGET_MS - JOIN_SAVED_MS && triesOf(JUDGES[0]) < spare;
   const question = async (groups, isSaved) => {
     if (MOCK) return null;
     for (;;) {
-      if (Date.now() - started > RUN_BUDGET_MS + (isSaved ? -JOIN_SAVED_MS : JOIN_NEW_MS) || (isSaved && Date.now() - begun > JOIN_SAVED_MS)) return null;
+      if (isSaved ? !isTimeForSaved() : Date.now() - started > RUN_BUDGET_MS + JOIN_NEW_MS) return null;
       if (asked++) await sleep(Number(process.env.GEMINI_PAUSE_MS || site.gemini.pauseMs));
       const models = [...JUDGES, ...(isSaved || geminiOff || runStats.why === "busy" || triesOf(PRIMARY) >= runTries ? [] : [PRIMARY])];
       try {
@@ -798,6 +802,7 @@ async function joinReports(geminiOff) {
     return (await question(groups, isSaved))?.map((a, i) => a || (answered > before && lone.has(groups[i]) ? "words" : null));
   };
   const r = await joinNews(db, { onSite, leave, gone, since, ask });
+  if (triesOf(JUDGES[0])) usageOf(JUDGES[0]).tries = usedBefore + triesOf(JUDGES[0]);
   runStats.joined = r.joined;
   runStats.left = r.left;
   runStats.joinWait = r.waiting;

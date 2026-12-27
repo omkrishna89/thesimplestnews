@@ -359,6 +359,21 @@ test("an answer that is empty or says nothing, because of one story: it is found
   assert.deepEqual([all.db.runLog.at(-1).joinWait, all.db.stories.filter((s) => /^y/.test(s.id) && s.ck).length], [60, 0], all.out);
 });
 
+test("the free limit of the model for the question is kept for the new stories: the saved ones wait", async () => {
+  bad = 0;
+  judge = () => "same";
+  const saved = [report("fair1", "mint", 5, "fair", similar), report("fair2", "ndtv", 3, "fair", similar)];
+  const used = (tries) => ({ [googleDay(Date.now())]: { "gemini-3.1-flash-lite": { req: 9, stories: 0, sorted: 0, in: 0, out: 0, think: 0, tries } } });
+  const { db, out } = await run({ ...papers(saved), aiUsage: used(494) });
+  assert.deepEqual([judged.length, db.runLog.at(-1).joinWait], [0, 2], out);
+  const next = await run({ ...db, aiUsage: used(0) });
+  assert.deepEqual([judged.length, story(next.db, "fair2").s], [2, "dup"], next.out);
+  // a new story is asked about, and those that have room in the same question
+  const more = await run({ ...papers([...saved, report("bank1", "mint", 5, "bank", { ...similar, ck: 2 })], [["bank2", "ndtv", "bank"]]), aiUsage: used(494) });
+  assert.deepEqual([judged.map((x) => x.length - 1), story(more.db, "bank2").s, story(more.db, "fair2").s], [[2, 2], "dup", "dup"], more.out);
+  assert.equal(Object.values(more.db.aiUsage)[0]["gemini-3.1-flash-lite"].tries, 496, "every try is counted, for the next runs of the day");
+});
+
 test("the model for the question has used up its own free limit: the main model writes on in the next run", async () => {
   bad = 0;
   judge = () => "limit";

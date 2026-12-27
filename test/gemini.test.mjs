@@ -2,6 +2,7 @@
 // and Google being busy (503) never counts against the stories.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EXAMPLE_GROUP, KINDS, REPLY, RULES } from "../scripts/lib/same.mjs";
 
 process.env.GEMINI_API_KEY = "test-key";
 process.env.GEMINI_MODEL = "lite-model,big-model";
@@ -427,7 +428,7 @@ test("an answer cut off in the middle: the complete stories are used, the rest i
 });
 
 test("which reports tell the same news? A question with a fixed form, after thinking; a cut answer counts as far as it goes", async () => {
-  const told = (h, p) => ({ p, pub: { en: "Mint" }, a: { en: { h, p: [["", `${h}.`]], q: QUESTIONS.map(() => "Not mentioned") }, place: { country: "India" } } });
+  const told = (h, p) => ({ p, pub: { en: "Mint" }, a: { en: { h, p: [["", `${h}. ${"The first lines of a report. ".repeat(20)}`]], q: QUESTIONS.map(() => "Not mentioned") }, place: { country: "India" } } });
   const groups = [1, 2].map((n) => [told(`Old ${n}`, 0), told(`New ${n}`, n * 3600e3)]);
   const reports = (first) => [0, 1].map((i) => ({ n: first + i, news: "Rain stops the match", kind: "event", as: first }));
   const text = JSON.stringify({ groups: [{ g: 1, reports: reports(1) }, { g: 2, reports: reports(3) }] });
@@ -437,17 +438,27 @@ test("which reports tell the same news? A question with a fixed form, after thin
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '{"groups":[]} perhaps' }, { text: t }] }, ...more }] }), { status: 200 });
   };
   globalThis.fetch = reply(text, { finishReason: "STOP" });
+  const { timeout } = AbortSignal;
+  let waits;
+  AbortSignal.timeout = (ms) => timeout.call(AbortSignal, (waits = ms));
   const r = await fresh.sortReports(groups, ["judge"]);
-  assert.deepEqual([r.model, r.answers], ["judge", [[0, 0], [0, 0]]]);
+  AbortSignal.timeout = timeout;
+  assert.deepEqual([r.model, r.answers, waits], ["judge", [[0, 0], [0, 0]], 60e3]);
   const asked = sent.contents[0].parts[0].text;
+  for (const part of [RULES, EXAMPLE_GROUP, REPLY]) assert.ok(asked.includes(part), part.slice(0, 60));
+  assert.ok(asked.includes("The first lines of a report. ".repeat(10).trim()), "enough of every report");
   assert.match(asked, /=== GROUP 1 \(2 reports\)\n1\. .* · Old 1\n[^=]*\n2\. .* · New 1\n[^=]*=== GROUP 2 \(2 reports\)\n3\. /);
   // the example has the form of the question and of its answer
   const example = asked.slice(asked.indexOf("=== EXAMPLE GROUP"), asked.indexOf("Now the groups of the question"));
   const { groups: [{ reports: shown }] } = JSON.parse(example.slice(example.indexOf("{")));
   assert.deepEqual(shown.map((x) => x.n), [...example.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])));
   assert.ok(shown.every((x) => shown[x.as - 1].as === x.as && shown[x.as - 1].kind === x.kind && x.as <= x.n), "every report names the first one with its news");
-  const { thinkingConfig, responseSchema, temperature } = sent.generationConfig;
-  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.groups.items.properties), temperature], [{ thinkingLevel: "high" }, ["groups"], ["g", "reports"], undefined]);
+  const { thinkingConfig, responseSchema, temperature, maxOutputTokens } = sent.generationConfig;
+  assert.deepEqual([thinkingConfig, responseSchema?.required, Object.keys(responseSchema.properties.groups.items.properties), temperature], [{ thinkingLevel: "low" }, ["groups"], ["g", "reports"], undefined]);
+  // first the news in Gemini's own words and its kind, and only then which report has told it before
+  const { propertyOrdering, required, properties } = responseSchema.properties.groups.items.properties.reports.items;
+  assert.deepEqual([propertyOrdering, required, properties.kind.enum], [["n", "news", "kind", "as"], ["n", "news", "kind", "as"], KINDS]);
+  assert.ok(maxOutputTokens >= 20000, "for the answer, and for what Gemini thinks before it");
   assert.deepEqual(Object.keys(shown[0]), Object.keys(responseSchema.properties.groups.items.properties.reports.items.properties));
   // cut in the second group
   globalThis.fetch = reply(text.slice(0, text.indexOf('{"n":4')), { finishReason: "MAX_TOKENS" });

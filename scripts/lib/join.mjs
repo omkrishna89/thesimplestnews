@@ -198,11 +198,14 @@ function families(db, { like, has }, onSite) {
 // Two stories may tell the same news when a report of one is like a report of the other (AGREE). Gemini decides about them:
 // it gets small groups of such stories, each shown by a few of its reports, and sorts the reports into pieces of news
 // (same.mjs). What was measured with the real Gemini on 27 December 2026 (1,700 reports, sorted by hand):
-//   - In a big group (30 reports about one matter) it takes too much for the same news, so the groups are small. What
+//   - Small questions and little thinking are best. In questions of 200 reports Gemini has moods: in one it takes nearly
+//     everything about a matter for the same news, in the next one hardly anything. When it thinks long about a few
+//     reports, it finds a difference everywhere. The same 167 reports in four questions with little thinking: what it
+//     called the same was right in 98 of 100 cases, and it missed 9 of 100 (in one big question: 94, and 13).
+//   - In a big group (30 reports about one matter) it takes too much for the same news, so the groups are small, too. What
 //     doesn't fit in is asked about in the next round, or in the next run.
-//   - One answer alone is often wrong: in one request it takes nearly everything about a matter for the same news, in the
-//     next one hardly anything. Two answers that agree were right in 91 to 100 of 100 cases. So two answers must agree,
-//     and more must not say the opposite. When the words are nearly the same (CLEAR), they count as one of the two.
+//   - It never takes a story apart again (see below), so two answers must agree, and more must not say the opposite. When
+//     the words are nearly the same (CLEAR), they count as one of the two.
 //   - "The same" is right just as often for reports with quite different words (NEAR), so it counts for them, too.
 //   - Every answer counts, also about stories that were compared before and are in a group again because of a new report.
 //     So a wrong decision is put right. Nobody is asked about them for their own sake, unless both together have at least
@@ -214,7 +217,7 @@ const ENOUGH = 2;
 const CLEAR = 0.9;
 const NEAR = 0.15; // "the same" also counts for two stories that nobody asked about (below), when some of their words are the same
 const LINES = 16; // reports in one group
-const MANY = 210; // … and in all groups of one question
+const MANY = 50; // … and in all groups of one question
 const [FEW, SOME] = [3, 5]; // so many reports show a story that has more of them (SOME: when the group has room)
 const ROUNDS = 4;
 

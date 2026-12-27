@@ -626,7 +626,7 @@ async function callModel(model, makeBody, key) {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": KEY },
       body: JSON.stringify(makeBody(variant)),
-      signal: AbortSignal.timeout(Math.min(150000, left)),
+      signal: AbortSignal.timeout(Math.min(key === "groups" ? 60000 : 150000, left)), // ("groups": takes 3 to 10 seconds, or it hangs)
     });
     const text = await res.text();
     if (res.status === 429) {
@@ -818,7 +818,7 @@ export function groupsBody(groups, variant = 0) {
       maxOutputTokens: 65000, // (no "temperature": below 1, Gemini 3 may repeat itself, says Google's guide)
       ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
       ...(variant === 0 ? { responseSchema: GROUPS_SCHEMA } : {}),
-      thinkingConfig: { thinkingLevel: "high" },
+      thinkingConfig: { thinkingLevel: "low" }, // (with "high" it finds a small difference between any two reports: join.mjs)
     },
   };
 }

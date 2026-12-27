@@ -265,9 +265,10 @@ The borders are only good for finding a district's name: never draw them as a ma
 - **The same news from several newspapers:** every report is written like any other story. At the end of a run the robot compares the
   new ones with all reports of the two days before: first their words, Hindi and English (`scripts/lib/same.mjs`, no AI); then Google's
   model `gemini-3.1-flash-lite` gets small groups of stories that are alike and says which of them tell the same news and which are the
-  next step of the matter. One answer is not enough, because this model is sometimes too strict and sometimes too careless: two stories
-  become one when **two answers agree** (nearly the same words count as one answer). That model has a free limit of its own, about 180 of
-  its 500 requests a day are needed, and the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`).
+  next step of the matter. It gets at most 50 reports at a time and shall think only a little: with more reports, or more thinking, its
+  answers are worse. A story is never taken apart again, so one answer is not enough: two stories become one when **two answers agree**
+  (nearly the same words count as one answer). That model has a free limit of its own, about 240 of its 500 requests a day are needed,
+  and the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`, `judgeRequests`).
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
   others lead to it. It shows the newest report whose headline has most of the words that nearly all of the headlines have (not one
   that tells the news from the side), and the report that is most like this one answers the questions that it leaves open.
