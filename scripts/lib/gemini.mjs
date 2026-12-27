@@ -693,6 +693,7 @@ const firstLine = (text) => {
 };
 
 const outOfQuota = new Set();
+const hanging = new Map(); // model -> how many questions "is it the same news?" in a row it has not answered in time
 // Every request sent to each model in this run, answered or not: Google counts failed tries ("busy") against the
 // free daily limit too, so the day is planned by tries, not only by answers
 const tries = new Map();
@@ -708,7 +709,9 @@ async function ask(makeBody, key, models = MODELS) {
     if (outOfQuota.has(model) || broken.has(model)) continue;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        return { model, ...(await callModel(model, makeBody, key)) };
+        const answer = await callModel(model, makeBody, key);
+        hanging.delete(model);
+        return { model, ...answer };
       } catch (err) {
         lastErr = err;
         if (err instanceof QuotaError) {
@@ -719,6 +722,11 @@ async function ask(makeBody, key, models = MODELS) {
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
         // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
         if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "groups"))) throw err;
+        // (it hangs: not asked in this run any more, because every question would wait 2 minutes for it)
+        if (key === "groups" && err.name === "TimeoutError") {
+          hanging.set(model, (hanging.get(model) || 0) + 1);
+          if (hanging.get(model) >= 3) broken.add(model);
+        }
         if (broken.has(model)) break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
@@ -732,7 +740,8 @@ async function ask(makeBody, key, models = MODELS) {
   }
   // e.g. the main model busy (503) and a stand-in model at its own small limit: Gemini is busy, not out of its limit
   if (lastErr instanceof QuotaError) throw new Error(`Gemini is busy (${lastErr.message.slice(0, 120)})`);
-  throw lastErr || new Error("no model available");
+  // (late: another try in this run would not help)
+  throw Object.assign(lastErr || new Error("no model available"), models.every((m) => broken.has(m)) ? { late: true } : {});
 }
 
 const byNumber = (list, i) => list.find((a) => Number(a?.n) === i + 1);

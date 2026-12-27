@@ -11,7 +11,8 @@
 //     and two of its answers must agree (join.mjs).
 // Measured in December 2026 with real reports that readers had sorted by hand: the words alone find 28 of 100 repeats, and
 // 97 of 100 joined pairs are right. With two answers of gemini-3.1-flash-lite, about 522 reports that came in one after the
-// other: 86 of 100 are found, and 93 of 100 are right (with one answer about every pair, until 27 December: 62 and 88). The
+// other: 86 of 100 are found, and 93 of 100 are right (with one answer about every pair, until 27 December: 62 and 88). On a
+// normal day, when most of the stories are on the website already, two runs find 72 and 96 are right (before: 55 and 91). The
 // others are the next step or another side of the same matter.
 import { QUESTIONS, WHEN, isNotSaid } from "./answers.mjs";
 import { TZ } from "./util.mjs";
@@ -19,7 +20,7 @@ import { TZ } from "./util.mjs";
 const HOUR = 3600e3;
 export const WITHIN = 48 * HOUR; // two reports of the same news come out at most this long apart
 export const SURE = 0.95; // from here on the words decide alone, when Gemini gives no answer
-export const AGREE = 0.5; // from here on Gemini is asked (below, its "same" was wrong too often)
+export const AGREE = 0.5; // from here on Gemini is asked (below, nobody is asked for their own sake: NEAR in join.mjs)
 
 // ---------- 1. the words ----------
 const STOP = {
@@ -63,8 +64,10 @@ const WEEK = "sun mon tue wed thu fri sat".split(" ");
 const DATE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (${MONTHS.join("|")})|\\b(${MONTHS.join("|")})[a-z]* (\\d{1,2})\\b`);
 const inIndia = (s) => new Date(s.p + 5.5 * HOUR); // (its UTC numbers are the time in India)
 export const dateOf = (s) => inIndia(s).toISOString().slice(0, 10); // the day on which a report came out
+const whenOf = (s) => plain(s.a.en.q[WHEN]).toLowerCase();
+export const namesDate = (s) => DATE.test(whenOf(s)); // does its answer to "When?" say more than "today" or "Wednesday"?
 function namedDay(s) {
-  const when = plain(s.a.en.q[WHEN]).toLowerCase();
+  const when = whenOf(s);
   const [date, d1, m1, m2, d2] = DATE.exec(when) || [];
   if (date) return [MONTHS.indexOf(m1 || m2) + 1, d1 || d2].map((n) => String(n).padStart(2, "0")).join("-");
   const week = WEEK.findIndex((d) => new RegExp(`\\b${d}[a-z]*day\\b`).test(when));
@@ -167,7 +170,8 @@ export function finder(stories, holderOf) {
 // Those of the reports of one story whose headline tells its news. A newspaper also tells the news from the side: "Noorpur gets
 // national recognition" was the newest of 20 reports about the Prime Minister's rally in Hapur. Nearly all other headlines
 // have the words "Modi" and "Hapur". So a headline must have more than half of the words that 7 of 10 headlines have, in
-// one of the two languages. (Of 2 or 3 reports nobody can say which one is told from the side.)
+// both languages (when there is none like that: in one of them). (Of 2 or 3 reports nobody can say which one is told from
+// the side.)
 export function mainHeadlines(reports) {
   const fits = LANGS.map((l) => {
     const heads = reports.map((s) => new Set(wordsOf(s.a[l].h, l)));
@@ -176,7 +180,8 @@ export function mainHeadlines(reports) {
     const common = [...count].filter(([, n]) => n >= 0.7 * reports.length).map(([w]) => w);
     return heads.map((words) => common.filter((w) => words.has(w)).length > common.length / 2 || !common.length);
   });
-  return reports.filter((_, i) => fits.some((l) => l[i]));
+  const inBoth = reports.filter((_, i) => fits.every((l) => l[i]));
+  return inBoth.length ? inBoth : reports.filter((_, i) => fits.some((l) => l[i]));
 }
 
 // ---------- 2. the question to Gemini ----------

@@ -18,7 +18,7 @@
 import { boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
-import { AGREE, SURE, dateOf, dayOf, finder, isDaily, mainHeadlines } from "./same.mjs";
+import { AGREE, SURE, dateOf, dayOf, finder, isDaily, mainHeadlines, namesDate } from "./same.mjs";
 import { hash } from "./util.mjs";
 
 const JOINED = ["also", "fill", "aka", "p0", "seen"];
@@ -60,14 +60,18 @@ function exchange(a, b) {
 // the report is still there and isn't like the shown text (odd: the newspapers of such reports)
 function fillGaps(story, others, before = {}, odd = new Set()) {
   const isBad = { hi: badHindi, en: badEnglish }; // (letters of the wrong language: only a story's own answers are written again)
-  // ("Where?": the website knows the country anyway, so only a report that names a state, a district or a town says more)
+  // ("Where?": the website knows the country anyway, so only a report that names a state, a district or a town says more,
+  // and not one from another country than the one that the shown text names)
   const namesPlace = ({ a: { place = {} } }) => ["state", "district", "tehsil", "local"].some((k) => !isNotSaid(place[k]));
-  const says = (s, i) => (i !== WHERE || namesPlace(s)) && ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !isBad[l](s.a[l].q[i]));
+  const country = (s) => s.loc?.c || "in";
+  const isElsewhere = (s) => !isNotSaid(story.a.place?.country) && country(s) !== country(story);
+  const says = (s, i) => (i !== WHERE || (namesPlace(s) && !isElsewhere(s))) && ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !isBad[l](s.a[l].q[i]));
   const stays = (x) => x && !odd.has(x.pub?.en);
   const q = {};
   story.a.en.q.forEach((_, i) => {
     if (["hi", "en"].some((l) => !isNotSaid(story.a[l].q[i]))) return;
-    const from = others.find((s) => says(s, i));
+    // ("When?": rather a date than "today" or "Wednesday", which say nothing a few days later)
+    const from = (i === WHEN && others.find((s) => says(s, i) && namesDate(s))) || others.find((s) => says(s, i));
     if (from) q[i] = { hi: from.a.hi.q[i], en: from.a.en.q[i], pub: from.pub };
     else if (stays(before.q?.[i])) q[i] = before.q[i];
   });
@@ -204,12 +208,12 @@ function families(db, { like, has }, onSite) {
 //     called the same was right in 98 of 100 cases, and it missed 9 of 100 (in one big question: 94, and 13).
 //   - In a big group (30 reports about one matter) it takes too much for the same news, so the groups are small, too. What
 //     doesn't fit in is asked about in the next round, or in the next run.
-//   - It never takes a story apart again (see below), so two answers must agree, and more must not say the opposite. When
+//   - It never takes a story apart again (see below), so two answers must agree, and fewer must say the opposite. When
 //     the words are nearly the same (CLEAR), they count as one of the two.
-//   - "The same" is right just as often for reports with quite different words (NEAR), so it counts for them, too.
+//   - "The same" is right nearly as often for reports with quite different words (NEAR), so it counts for them, too.
 //   - Every answer counts, also about stories that were compared before and are in a group again because of a new report.
 //     So a wrong decision is put right. Nobody is asked about them for their own sake, unless both together have at least
-//     doubled: then everything starts anew, because then other reports speak for them.
+//     doubled and have three reports more: then everything starts anew, because then other reports speak for them.
 //   - Gemini only joins stories. When it finds that a report tells something else than its story, it is wrong more often
 //     than right, so the report stays. Only the reports of another day's prices leave their story, without a question: a
 //     story about prices, markets or the weather has the one day that most of its reports name.
@@ -224,7 +228,8 @@ const ROUNDS = 4;
 //   onSite: the ids of the stories that were on the website before this run (the others are new)
 //   leave: ids of stories that stay as they are (the editor corrected them)
 //   gone: ids of stories that the editor removed. A new report of the same news is hidden behind them, and they stay as
-//     they are, too. What is on the website already stays there
+//     they are, too. What is on the website already stays there (but late: a new report that got no answer about removed
+//     news in its first run counts as new until it gets one)
 //   since: stories that came out before this time stay as they are, too (they leave the 7 newest days)
 //   ask(groups, isSaved): groups: [[text, …], …]. Gemini's answers: for each group the piece of news (a number) that every
 //     text tells; "words" (it will never answer: the words decide); or null (no answer this time). Or null instead of all
@@ -246,7 +251,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   const isShown = (s) => s?.s === "ok" && found.has(s) && !leave.has(s.id);
   const isGone = (s) => isShown(s) && gone.has(s.id);
   const isStory = (s) => isShown(s) && !gone.has(s.id);
-  const isNew = (s) => !onSite.has(s.id);
+  const isNew = (s) => !onSite.has(s.id) || !!s.late;
   const storyWith = (u) => {
     const s = holder.get(u);
     return s.s === "dup" ? news.byId.get(s.dup) : s;
@@ -339,6 +344,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   // 4. What the answers mean
   const unite = (a, b) => {
     count.joined++;
+    if (![a, b].every(isNew)) for (const s of [a, b]) delete s.late; // (one of them stays on the website, so both do)
     if (isGone(a) || isGone(b)) {
       const [story, target] = isGone(a) ? [b, a] : [a, b];
       for (const s of [story, ...news.partsOf(story)]) Object.assign(s, { s: "dup", dup: target.id });
@@ -353,8 +359,9 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   const settle = ({ stories, relations: own, texts }, answer) => {
     // The piece of news of a story: that of most of its texts, in doubt that of its middle
     const pieceOf = (story) => {
-      const said = texts.flatMap((x, i) => (storyWith(x.u) !== story ? [] : x === middleOf(story) ? [answer[i], answer[i]] : [answer[i]]));
-      const times = (n) => said.filter((x) => x === n).length;
+      const said = texts.flatMap((x, i) => (storyWith(x.u) === story ? [answer[i]] : []));
+      const middle = answer[texts.indexOf(middleOf(story))];
+      const times = (n) => said.filter((x) => x === n).length + (n === middle ? 0.5 : 0);
       return said.reduce((best, n) => (times(n) > times(best) ? n : best));
     };
     const piece = new Map(answer === "words" ? [] : [...stories].map((s) => [s, pieceOf(s)]));
@@ -417,6 +424,8 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
 
   // 5. The texts that have been compared with all others
   const left = relations();
+  for (const s of all) delete s.late;
+  for (const { a, b } of left) if (isGone(a) || isGone(b)) (isGone(a) ? b : a).late = 1;
   const waits = new Set(left.flatMap((r) => r.pairs.flatMap((p) => [p.u, p.v])));
   for (const s of texts().filter(isOpen)) if (!waits.has(s.u)) [s.ck, count.compared] = [LOOKED, count.compared + 1];
   count.waiting = new Set(left.flatMap((r) => [r.a, r.b]).filter(isStory)).size;

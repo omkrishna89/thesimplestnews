@@ -466,4 +466,40 @@ test("which reports tell the same news? A question with a fixed form, after thin
   // nothing that can be read
   globalThis.fetch = reply('{"groups":[]}', { finishReason: "STOP" });
   await assert.rejects(fresh.sortReports(groups, ["judge"]), (err) => err.unreadable === true);
+  // a model that hangs is asked three times, then never again in this run: the next one answers at once
+  const { setTimeout: later } = globalThis;
+  globalThis.setTimeout = (f, ms, ...more) => later(f, ms > 1000 ? 0 : ms, ...more); // (the robot's pauses take no time here)
+  const list = [];
+  const hangs = (models) => async (url, opts) => {
+    list.push(url.match(/models\/([^:]+)/)[1]);
+    if (models.includes(list.at(-1))) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    return reply(text, { finishReason: "STOP" })(url, opts);
+  };
+  const askBoth = async () => ((list.length = 0), (await fresh.sortReports(groups, ["slow", "judge"])).model, list.join());
+  globalThis.fetch = hangs(["slow"]);
+  assert.deepEqual([await askBoth(), await askBoth(), await askBoth()], ["slow,slow,judge", "slow,judge", "judge"]);
+  // (an answer in between: it doesn't hang always, so it starts from the beginning)
+  globalThis.fetch = hangs(["odd"]);
+  await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => err.name === "TimeoutError" && !err.late);
+  globalThis.fetch = hangs([]);
+  await fresh.sortReports(groups, ["odd"]);
+  globalThis.fetch = hangs(["odd"]);
+  await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => !err.late);
+  // (nor does one hang that is only busy)
+  globalThis.fetch = async () => err(503, "The model is overloaded.");
+  for (let i = 0; i < 4; i++) await assert.rejects(fresh.sortReports(groups, ["judge"]), (e) => e.status === 503 && !e.late);
+  globalThis.fetch = hangs(["odd"]);
+  // no other model is left: the robot need not wait for another try
+  await assert.rejects(fresh.sortReports(groups, ["odd"]), (err) => err.name === "TimeoutError" && err.late);
+  globalThis.fetch = async () => assert.fail("nobody is asked");
+  await assert.rejects(fresh.sortReports(groups, ["slow", "odd"]), (err) => err.late);
+  // … nor when Google doesn't have the model any more
+  globalThis.fetch = async () => err(404, "models/old is not found");
+  await assert.rejects(fresh.sortReports(groups, ["old"]), (e) => e.status === 404 && e.late);
+  // (only at this question: a text that takes too long to write says nothing about the next one)
+  list.length = 0;
+  globalThis.fetch = hangs(["lite-model"]);
+  for (let i = 0; i < 3; i++) await fresh.summarize([story]).catch(() => {});
+  assert.equal(list.filter((m) => m === "lite-model").length, 6);
+  globalThis.setTimeout = later;
 });

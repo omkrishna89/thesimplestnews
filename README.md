@@ -262,23 +262,27 @@ The borders are only good for finding a district's name: never draw them as a ma
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
-- **The same news from several newspapers:** every report is written like any other story. At the end of a run the robot compares the
-  new ones with all reports of the two days before: first their words, Hindi and English (`scripts/lib/same.mjs`, no AI); then Google's
-  model `gemini-3.1-flash-lite` gets small groups of stories that are alike and says which of them tell the same news and which are the
-  next step of the matter. It gets at most 50 reports at a time and shall think only a little: with more reports, or more thinking, its
-  answers are worse. A story is never taken apart again, so one answer is not enough: two stories become one when **two answers agree**
-  (nearly the same words count as one answer). That model has a free limit of its own, about 240 of its 500 requests a day are needed,
-  and the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`, `judgeRequests`).
+- **The same news from several newspapers:** every report is written like any other story (only one with nearly the same title in the
+  same newspaper is not, unless it is about another district, or came out on another day with other numbers in its title). At the end of
+  a run the robot compares the new ones with all reports of the two days before: first their words, Hindi and English
+  (`scripts/lib/same.mjs`, no AI); then Google's model `gemini-3.1-flash-lite` gets small groups of stories that are alike and says which
+  of them tell the same news and which are the next step of the matter. It gets at most 50 reports at a time and shall think only a
+  little: with more reports, or much thinking, its answers are worse. A story is never taken apart again, so one answer is not enough:
+  two stories become one when **two answers agree** (nearly the same words count as one answer). That model has a free limit of its own,
+  about 240 of its 500 requests a day are needed, and the main model's requests stay for writing (`config/site.json` → `gemini` →
+  `judges`, `judgeRequests`). When it can't answer, the main model is asked about the new stories, within its share of the run.
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
-  others lead to it. It shows the newest report whose headline has most of the words that nearly all of the headlines have (not one
-  that tells the news from the side), and the report that is most like this one answers the questions that it leaves open.
+  others lead to it. It shows the newest report whose headline has, in Hindi and in English, most of the words that nearly all of the
+  headlines have (not one that tells the news from the side), and the report that is most like this one answers the questions that it
+  leaves open ("When?" rather one that names a date).
   The search, the State and District tabs and the Stocks box find it by what any of its reports says. Prices, markets and the weather of
-  two different days ("When?") are never one story. When Google doesn't answer, only those are joined whose words leave no doubt; the
-  others wait for the next run. (One odd story that Google refuses to read, or never gives a readable answer about, is found by asking
+  two different days ("When?") are never one story. When Google doesn't answer at all, only those are joined whose words leave no doubt;
+  the others wait for the next run. (One odd story that Google refuses to read, or never gives a readable answer about, is found by asking
   with half of the groups; its words alone decide.)
-  A story with a correction note (below) is never joined. A new report of news that the editor has removed is hidden, too.
-  In the log: "[join]"; in `db.runLog`: `joined`, `left` (reports of another day that left their story), `joinReq` (requests),
-  `joinWait` (stories that wait for an answer), `joinErr`.
+  A story with a correction note (below) is never joined. A new report of news that the editor has removed is hidden, too, also when
+  Google says only in a later run that it is the same news.
+  In the log: "[join]"; in `db.runLog`: `joined`, `left` (reports of another day that left their story), `joinReq` (requests to both
+  models, answered or not), `joinWait` (stories that wait for an answer), `joinErr`.
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,

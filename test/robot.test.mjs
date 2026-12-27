@@ -281,6 +281,24 @@ test("Google's model for the question is busy: the main one is asked, within the
   assert.deepEqual([asked.length, [...new Set(judged.map(([m]) => m))]], [1, ["gemini-3.1-flash-lite"]]);
 });
 
+test("Google's model for the question is busy, and the main one answers: its answer counts, and so does every request", async () => {
+  bad = 0;
+  judge = () => (judged.at(-1)[0] === "gemini-3.1-flash-lite" ? "busy" : "same");
+  const { db, out } = await run(papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 2 })], [["bank2", "ndtv", "bank"]]));
+  assert.deepEqual([story(db, "bank2").s, story(db, "bank2").dup, db.runLog.at(-1).joinReq], ["dup", "bank1", 4], out);
+  assert.match(out, /\(2 requests to gemini-3\.1-flash-lite, 2 requests to gemini-flash-lite-latest\)/);
+});
+
+test("less than 5 minutes are left of the run: the saved stories are not asked about", async () => {
+  bad = 0;
+  judge = () => "same";
+  const saved = () => papers([report("fair1", "mint", 5, "fair", similar), report("fair2", "ndtv", 3, "fair", similar)]);
+  const late = await run(saved(), { RUN_BUDGET_MS: "290000" });
+  assert.deepEqual([judged.length, late.db.runLog.at(-1).joinWait], [0, 2], late.out);
+  const early = await run(saved(), { RUN_BUDGET_MS: "400000" });
+  assert.deepEqual([judged.length, early.db.runLog.at(-1).joined], [2, 1], early.out);
+});
+
 test("Google is too busy to write: its main model is not asked the question after that, too", async () => {
   bad = 0;
   judge = () => "busy";
@@ -396,6 +414,38 @@ test("nearly the same title: a report of the same newspaper is not written, nor 
   assert.deepEqual(asked, [[pond, pond]], out);
   assert.deepEqual(found.map(({ id }) => [story(db, id).s, story(db, id).dup]), [["ok", undefined], ["dup", "pond1"], ["ok", undefined], ["skip", undefined], ["dup", "cup1"], ["ok", undefined], ["dup", "road1"]]);
   assert.equal(story(db, "pond1").d, "agra", "the newspaper's other feed knows the district");
+});
+
+test("nearly the same title in the same newspaper, but from another district, or of another day with other numbers: news of its own", async () => {
+  bad = 0;
+  judge = () => "other";
+  const day = 86400e3;
+  const midnight = Math.floor((now + 5.5 * 3600e3) / day) * day - 5.5 * 3600e3; // (in India: up to a day ago)
+  const yesterday = { p: midnight - 3600e3, f: midnight - 3600e3, s: "ok", ck: 2, a: answer(GOOD, midnight - 1800e3) };
+  const women = (n) => `${n} women get the first instalment of the scheme in the district`;
+  const stocks = (n) => `Stock market outlook today: five stocks to buy on ${n} December`;
+  const [pond, road, rain] = [(end) => `Villagers want to save the old pond from 1921${end}`, (n) => `Road to the airport opens on ${n} May`, (n) => `Heavy rain: ${n} villages are cut off near the old bridge`];
+  const list = [
+    ["women1", women("88,000"), { d: "agra" }],
+    ["women2", women("1.05 lakh"), { d: "mau" }],
+    ["women3", women("88,000"), { d: "agra" }], // the same report again
+    ["stocks1", stocks(21), yesterday],
+    ["stocks2", stocks(22)],
+    ["stocks3", stocks(22)],
+    ["pond1", pond(""), yesterday],
+    ["pond2", pond(".")], // another day, but nothing new
+    ["rain1", rain(12)],
+    ["rain2", rain(15)], // the same day
+    ["road1", road(21), { ...yesterday, d: "agra" }], // the editor has removed it
+    ["road2", road(22), { d: "mau" }],
+  ];
+  const corrections = path.join(tmp, "corrections.json");
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "road1", remove: true }] }));
+  const start = database();
+  const found = list.map(([id, t, more], i) => news(id, { l: "en", t, pub: PAPERS.mint, p: midnight, f: midnight + i, ...more }));
+  const { db, out } = await run({ ...start, stories: [...start.stories.filter((s) => s.s === "fail"), ...found] }, { CORRECTIONS_FILE: corrections });
+  assert.deepEqual(asked.flat().sort(), [women("1.05 lakh"), women("88,000"), stocks(22), rain(12)].sort(), out);
+  assert.deepEqual(["women3", "stocks3", "pond2", "rain2", "road2"].map((id) => [story(db, id).s, story(db, id).dup]), [["dup", "women1"], ["dup", "stocks2"], ["dup", "pond1"], ["dup", "rain1"], ["dup", "road1"]]);
 });
 
 test("the editor has removed a story of several newspapers: a later report with the headline of any of them is not written", async () => {

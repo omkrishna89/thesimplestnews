@@ -27,7 +27,7 @@ import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib
 import { plainWords } from "./lib/plain-words.mjs";
 import { brokenStories, fixWords, HINDI_CHECK, isBrokenAnswer, knownWords, oddWords, settleNames } from "./lib/spelling.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
-import { clip, config, get, hash, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
+import { clip, config, get, hash, istDay, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
 import { groupsFromWords } from "./lib/words.mjs";
 import { AI_HOURS } from "../src/assets/js/ui.js";
 
@@ -150,9 +150,12 @@ const toks = (s, text) => {
 };
 
 // Before Gemini: a new story with nearly the same title, in the same language and within 36 hours, as
-//  - another one of the same newspaper: it is not written (it is the same report in another of the newspaper's feeds);
+//  - another one of the same newspaper: it is not written (it is the same report in another of the newspaper's feeds). But
+//    a report from another district, or of another day with other numbers ("Stocks for 22 December"), is news of its own;
 //  - a story that is not news for this site, or that the editor removed (or one of its reports): it is not written either.
 // Another newspaper's story is written like all others, and then both become one story (joinReports below).
+const numbersIn = (title) => (title.match(/\p{Nd}[\p{Nd}.,]*/gu) || []).map((x) => x.replace(/[.,]+$/, "")).sort().join(" ");
+const isOther = (a, b) => (a.d && b.d && a.d !== b.d) || (istDay(a.p) !== istDay(b.p) && numbersIn(a.t) !== numbersIn(b.t));
 const removedIds = ({ remove }) => new Set(db.stories.filter((s) => isRemoved(s, remove)).map((s) => s.id));
 function dropTwins() {
   const gone = removedIds(loadCorrections());
@@ -161,7 +164,7 @@ function dropTwins() {
   let n = 0;
   for (const s of recent) {
     const w = toks(s, s.t);
-    const twin = s.s === "new" && kept.find((k) => (k.s === "skip" || k.pub?.en === s.pub?.en || gone.has(k.s === "dup" ? k.dup : k.id)) && k.l === s.l && Math.abs(k.p - s.p) < 36 * 3600e3 && similarity(toks(k, k.t), w) >= 0.6);
+    const twin = s.s === "new" && kept.find((k) => (k.s === "skip" || (k.pub?.en === s.pub?.en && !isOther(k, s)) || gone.has(k.s === "dup" ? k.dup : k.id)) && k.l === s.l && Math.abs(k.p - s.p) < 36 * 3600e3 && similarity(toks(k, k.t), w) >= 0.6);
     if (!twin) {
       kept.push(s);
       continue;
@@ -767,7 +770,6 @@ async function joinReports(geminiOff) {
       const models = [...JUDGES, ...(isSaved || geminiOff || runStats.why === "busy" || triesOf(PRIMARY) >= runTries ? [] : [PRIMARY])];
       try {
         const r = await sortReports(groups, models);
-        runStats.joinReq++;
         answered++;
         countTokens(r.model, r.usage);
         return r.answers;
@@ -802,12 +804,16 @@ async function joinReports(geminiOff) {
     const before = answered;
     return (await question(groups, isSaved))?.map((a, i) => a || (answered > before && lone.has(groups[i]) ? "words" : null));
   };
+  const models = [...JUDGES, PRIMARY];
+  const sentBefore = models.map(triesOf);
   const r = await joinNews(db, { onSite, leave, gone, since, ask });
+  const sent = models.map((m, i) => [triesOf(m) - sentBefore[i], m]).filter(([n]) => n); // (every request, answered or not)
+  runStats.joinReq = sent.reduce((sum, [n]) => sum + n, 0);
   if (triesOf(JUDGES[0])) usageOf(JUDGES[0], day).tries = usedBefore + triesOf(JUDGES[0]);
   runStats.joined = r.joined;
   runStats.left = r.left;
   runStats.joinWait = r.waiting;
-  log(`[join] ${r.compared} reports compared with all others; ${r.asked} groups of stories that are alike (${runStats.joinReq} requests to ${JUDGES.join(", ") || PRIMARY}): ${r.joined} tell the same news as another one${r.left ? `, ${r.left} reports of another day left their story` : ""}${r.waiting ? `; ${r.waiting} wait for the next run` : ""}${runStats.joinErr ? ` (${runStats.joinErr})` : ""}`);
+  log(`[join] ${r.compared} reports compared with all others; ${r.asked} groups of stories that are alike (${sent.map(([n, m]) => `${n} requests to ${m}`).join(", ") || "no request"}): ${r.joined} tell the same news as another one${r.left ? `, ${r.left} reports of another day left their story` : ""}${r.waiting ? `; ${r.waiting} wait for the next run` : ""}${runStats.joinErr ? ` (${runStats.joinErr})` : ""}`);
 }
 
 // Sorting first (new news can only be shown once it is sorted), then writing — together never more than this
