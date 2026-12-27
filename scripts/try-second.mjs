@@ -1,7 +1,9 @@
-// TEMPORARY, removed before this branch is merged: asks the real Gemini which reports tell the same news, several times about
-// the same groups. The answers can be compared with the sorting of independent readers. It saves and publishes nothing.
+// TEMPORARY, removed before this branch is merged: real reports come in step by step, as in the robot's runs, and the real
+// Gemini says which of them tell the same news. The result can be compared with the sorting of independent readers.
+// It saves and publishes nothing.
 import fs from "node:fs";
 import { loadDB } from "./lib/db.mjs";
+import { joinNews } from "./lib/join.mjs";
 import { hash, sleep } from "./lib/util.mjs";
 
 const plan = JSON.parse(fs.readFileSync(new URL("./try-second.json", import.meta.url), "utf8"));
@@ -18,24 +20,50 @@ globalThis.fetch = async (url, opt) => {
   return r;
 };
 const { sortReports } = await import("./lib/gemini.mjs");
-const by = new Map(loadDB().stories.filter((s) => s.a?.en?.h).map((s) => [hash(s.u), s]));
 
-for (let turn = 0; turn < plan.turns; turn++)
-  for (const [n, list] of plan.questions.entries()) {
-    const groups = list.map((g) => g.map((h) => by.get(h)).filter(Boolean).sort((a, b) => (turn % 2 ? b.p - a.p : a.p - b.p)));
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const t0 = Date.now();
-      try {
-        const r = await sortReports(groups);
-        console.log(`U:${JSON.stringify({ step: turn, question: n, groups: groups.length, texts: groups.flat().length, ms: Date.now() - t0, usage: r.usage, none: r.answers.filter((a) => !a).length })}`);
-        groups.forEach((g, i) => console.log(`Q:${JSON.stringify({ step: turn, r: g.map((s) => hash(s.u)), of: r.answers[i], raw: (r.list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [x.n, x.news, x.kind, x.as]) })}`));
-        break;
-      } catch (e) {
-        console.log(`turn ${turn}, question ${n}, try ${attempt}: ${String(e.message).slice(0, 300)} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
-        if (/free limit|no tries left/.test(e.message)) break;
-        await sleep((plan.wait ?? 60) * 1000);
-      }
+// Every report is a record of its own again; all other stories only help to weigh the words
+const own = (s) => {
+  const r = structuredClone(s);
+  for (const k of ["also", "fill", "aka", "p0", "seen", "dup", "ck"]) delete r[k];
+  return Object.assign(r, { id: hash(s.u), s: "ok" });
+};
+const all = loadDB().stories.filter((s) => s.a?.en?.h && s.a?.hi?.h && !s.bad).map(own);
+const mine = new Set(plan.groups.flatMap((g) => g.r));
+const texts = all.filter((s) => mine.has(s.id)).sort((a, b) => a.p - b.p);
+const rest = all.filter((s) => !mine.has(s.id));
+const db = { stories: rest };
+const leave = new Set(rest.map((s) => s.id));
+const onSite = new Set(leave);
+console.log(`${texts.length} of ${mine.size} reports`);
+
+let step = 0;
+let asked = 0; // questions in this step
+async function ask(groups) {
+  if (asked >= plan.requests[step]) return null;
+  asked++;
+  for (let attempt = 1; ; attempt++) {
+    const t0 = Date.now();
+    try {
+      const r = await sortReports(groups);
+      console.log(`U:${JSON.stringify({ step, groups: groups.length, texts: groups.flat().length, ms: Date.now() - t0, usage: r.usage, none: r.answers.filter((a) => !a).length })}`);
+      groups.forEach((g, i) => console.log(`Q:${JSON.stringify({ step, r: g.map((s) => hash(s.u)), of: r.answers[i], raw: (r.list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [x.n, x.news, x.kind, x.as]) })}`));
+      await sleep(plan.pause ?? 5000);
+      return r.answers;
+    } catch (e) {
+      console.log(`step ${step}, try ${attempt}: ${String(e.message).slice(0, 300)} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      if (attempt > 1 || /free limit|no tries left/.test(e.message)) return null;
+      await sleep((plan.wait ?? 60) * 1000);
     }
-    await sleep((plan.pause ?? 5) * 1000);
   }
+}
+for (; step < plan.requests.length; step++) {
+  const n = plan.requests.length;
+  const part = texts.slice(Math.round((step * texts.length) / n), Math.round(((step + 1) * texts.length) / n));
+  db.stories.push(...part);
+  asked = 0;
+  const count = await joinNews(db, { onSite, leave, ask });
+  for (const s of part) onSite.add(s.id);
+  console.log(`S:${JSON.stringify({ step, reports: part.length, count })}`);
+  console.log(`E:${JSON.stringify(Object.fromEntries(db.stories.filter((s) => mine.has(hash(s.u))).map((s) => [hash(s.u), s.s === "dup" ? s.dup : s.id])))}`);
+}
 console.log(`tries: ${tries}, answers: ${seen.length}\n${seen.join("\n")}`);

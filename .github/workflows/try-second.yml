@@ -10,7 +10,7 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: mkdir -p .data && git fetch -q --depth=1 origin data && git archive FETCH_HEAD | tar -x -C .data
