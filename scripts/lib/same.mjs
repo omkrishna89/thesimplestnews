@@ -1,18 +1,19 @@
-// The same news from several newspapers is ONE story on the website. It shows the text and the time of the newest newspaper,
-// fills the questions this text leaves open from the others (with their name), and has a link to every newspaper.
-// A later step of a news story (the arrest after the crime, the result after the vote) stays a story of its own.
+// The same news from several newspapers is ONE story on the website. It shows the text and the time of the newest newspaper
+// whose headline tells this news, fills the questions that this text leaves open from the others (with their name), and has
+// a link to every newspaper. A later step of a news story (the arrest after the crime, the result after the vote) stays a
+// story of its own.
 //
-// Which stories tell the same news is found out in two steps:
-//  1. likeness: how sure the words alone are (0 to 1). Every written story has a Hindi and an English text by the same
+// Which reports tell the same news is found out in two steps:
+//  1. likeness: how sure the words alone are (0 to 1). Every written report has a Hindi and an English text by the same
 //     rules, so a Hindi newspaper can be compared with an English one. Words can't tell a repeat from the next step of the
-//     same affair, so they decide alone only when they are very sure (SURE), and only when Gemini gives no answer or both
-//     stories have been on the website before.
-//  2. the robot asks Gemini (RULES), about 40 stories in one request.
-// Measured on 26 December 2026 with 320 real stories and 1,856 pairs that two readers had compared by hand: the words
-// alone find 28 of 100 repeats, and 97 of 100 joined pairs are right. With the answers of gemini-3.1-flash-lite (for 121 of
-// these stories) 77 of 100 are found, and 88 of 100 are right: the others were the next step of the same matter, never two
-// different ones.
-import { QUESTIONS, WHEN, WHERE, isNotSaid } from "./answers.mjs";
+//     same matter, so they decide alone only when they are very sure (SURE) and Gemini gives no answer.
+//  2. the robot asks Gemini (RULES) about those that are alike (AGREE): it sorts small groups of reports into pieces of news,
+//     and two of its answers must agree (join.mjs).
+// Measured in December 2026 with real reports that readers had sorted by hand: the words alone find 28 of 100 repeats, and
+// 97 of 100 joined pairs are right. With two answers of gemini-3.1-flash-lite, about 522 reports that came in one after the
+// other: 86 of 100 are found, and 93 of 100 are right (with one answer about every pair, until 27 December: 62 and 88). The
+// others are the next step or another side of the same matter.
+import { QUESTIONS, WHEN, isNotSaid } from "./answers.mjs";
 import { TZ } from "./util.mjs";
 
 const HOUR = 3600e3;
@@ -52,29 +53,41 @@ export const WEIGHTS = { start: -3.53, en: 6.78, hi: 1.73, head: 1.87, far: -2.3
 // Prices, markets and the weather: every day has its own report, in nearly the same words ("Gold and silver prices drop").
 // Two of them are never the same news when their answers to "When?" name different days
 const DAILY = [
+  /\b(prices?|rates?)\b.*\b(gold|silver|bullion|petrol|diesel|lpg|mandi|vegetables?|onions?|tomato(es)?|wheat|jute|grains?)\b/i,
   /\b(gold|silver|bullion|petrol|diesel|crude|oil|lpg|sensex|nifty|markets?|mandi|shares|stocks|rupee|bitcoin|vegetables?|onions?|tomato(es)?|wheat|jute)\b.*\b(prices?|rates?|falls?|fell|drops?|rises?|rose|surges?|jumps?|gains?|crash(es)?|plunges?|tumbles?|slips?|declines?|climbs?|soars?|rall(y|ies)|slides?|higher|lower|flat|low|high|rebounds?|recovers?|opens?|closes?|costlier|cheaper)\b/i,
   /\b(weather|cold ?waves?|fog|rains?|rainfall|snowfall|temperatures?|heat ?waves?|aqi|air quality|horoscope)\b/i,
 ];
-const isDaily = (s) => DAILY.some((r) => r.test(s.a.en.h));
+export const isDaily = (s) => DAILY.some((r) => r.test(s.a.en.h));
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const WEEK = "sun mon tue wed thu fri sat".split(" ");
 const DATE = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (${MONTHS.join("|")})|\\b(${MONTHS.join("|")})[a-z]* (\\d{1,2})\\b`);
-// The day that "When?" names, e.g. "12-25" (a weekday: the last one before the report), or "" when it names none
-export function dayOf(s) {
+const inIndia = (s) => new Date(s.p + 5.5 * HOUR); // (its UTC numbers are the time in India)
+export const dateOf = (s) => inIndia(s).toISOString().slice(0, 10); // the day on which a report came out
+function namedDay(s) {
   const when = plain(s.a.en.q[WHEN]).toLowerCase();
   const [date, d1, m1, m2, d2] = DATE.exec(when) || [];
   if (date) return [MONTHS.indexOf(m1 || m2) + 1, d1 || d2].map((n) => String(n).padStart(2, "0")).join("-");
   const week = WEEK.findIndex((d) => new RegExp(`\\b${d}[a-z]*day\\b`).test(when));
   if (week < 0) return "";
-  const day = Math.floor((s.p + 5.5 * HOUR) / (24 * HOUR)); // (in India; day 0 was a Thursday)
+  const day = Math.floor(inIndia(s) / (24 * HOUR)); // (day 0 was a Thursday)
   return new Date((day - ((day + 4 - week) % 7)) * 24 * HOUR).toISOString().slice(5, 10);
+}
+// The day that "When?" names, e.g. "12-25" (a weekday: the last one before the report), or "" when it names none. At night
+// nobody trades: a report about shares from before 6 o'clock tells the day before, even when it names the new day
+const SHARES = /\b(shares?|stocks?|markets?|sensex|nifty)\b/i;
+export function dayOf(s) {
+  const day = namedDay(s);
+  return day === dateOf(s).slice(5) && inIndia(s).getUTCHours() < 6 && SHARES.test(s.a.en.h) ? "" : day;
 }
 const isFar = ({ loc: a = {} }, { loc: b = {} }) => (a.c !== "world" && b.c !== "world" && ((a.s && b.s && a.s !== b.s) || (a.d && b.d && a.d !== b.d)) ? 1 : 0);
 
-// stories: written ones. Returns { like(a, b): the likeness, signalsOf(a, b), closest(s, test): the older stories that are
-// most like s and pass the test, best first: [{ story, like }] }
-export function finder(stories) {
+// stories: written ones. holderOf(link): the record that has this text now (records may exchange their texts, see join.mjs).
+// Returns { like(a, b): the likeness, signalsOf(a, b), has(s): can its text be compared?, closest(s, test): the stories
+// from two days before s until two days after it that are most like it and pass the test, best first: [{ story, like }] }
+export function finder(stories, holderOf) {
   const list = stories.filter((s) => s.a?.en?.h && s.a?.hi?.h).sort((a, b) => a.p - b.p);
+  const links = list.map((s) => s.u);
+  const storyAt = (i) => (holderOf ? holderOf(links[i]) : list[i]);
   const texts = list.map((s) => ({ en: wordsOf(allText(s.a.en), "en"), hi: wordsOf(allText(s.a.hi), "hi"), head: wordsOf(s.a.hi.h, "hi") }));
   // in how many stories a word is: a rare word says more than a common one
   const count = { en: new Map(), hi: new Map() };
@@ -93,7 +106,7 @@ export function finder(stories) {
     for (const [w, x] of v) v.set(w, x / length);
     return v;
   };
-  // (named by the link: two records may exchange their texts, see join.mjs)
+  // (named by the link, too)
   const vectors = new Map(list.map((s, i) => [s.u, { en: vector(texts[i].en, "en"), hi: vector(texts[i].hi, "hi"), head: vector(texts[i].head, "hi") }]));
   // word -> the numbers of the stories that have it (in the order of their time) and its weight in each of them
   const places = { en: new Map(), hi: new Map() };
@@ -142,10 +155,10 @@ export function finder(stories) {
         for (let k = from(at, first); k < at.length && at[k] < end; k++) sum.set(at[k], (sum.get(at[k]) || 0) + x * xs[k]);
       }
     return [...sum]
-      .filter(([i, x]) => x > 0.15 && list[i] !== s && test(list[i]))
+      .filter(([i, x]) => x > 0.15 && links[i] !== s.u && test(storyAt(i)))
       .sort((a, b) => b[1] - a[1])
       .slice(0, most)
-      .map(([i]) => ({ story: list[i], like: like(s, list[i]) }))
+      .map(([i]) => ({ story: storyAt(i), like: like(s, storyAt(i)) }))
       .sort((a, b) => b.like - a.like);
   };
   return { like, signalsOf, closest, has: (s) => vectors.has(s.u) };
@@ -226,8 +239,11 @@ export function readGroups(list, groups) {
   return groups.map((reports, i) => {
     const start = first;
     first += reports.length;
-    const said = new Map((list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [Number(x?.n) - start, x]));
-    if (reports.filter((_, k) => !said.has(k)).length > reports.length / 4) return null;
+    // (the last entry about a group counts: an answer may begin with a copy of the example)
+    const entry = list.findLast((x) => Number(x?.g) === i + 1 && Array.isArray(x.reports));
+    const said = new Map((entry?.reports || []).map((x) => [Number(x?.n) - start, x]));
+    // (a number from before its first report: the numbers began again in this group, so they don't name these reports)
+    if (said.has(-1) || reports.filter((_, k) => !said.has(k)).length > reports.length / 4) return null;
     // the first report with this news: the answer may name one that itself names an earlier one
     const of = [];
     reports.forEach((_, k) => {

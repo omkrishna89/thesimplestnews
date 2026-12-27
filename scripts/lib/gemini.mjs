@@ -606,7 +606,7 @@ export const requestShapes = {
   get: () => Object.fromEntries(variantOf),
   set: (shapes = {}) => {
     // (names without the job are from before Gemini could think first: its shapes are tried again)
-    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|answers):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
+    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|groups):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
   },
 };
 

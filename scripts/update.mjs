@@ -792,8 +792,11 @@ async function joinReports(geminiOff) {
       }
     }
   };
-  // (none of its answers can be read: then it is not because of the lone group, which waits like all the others)
-  const ask = async (groups, isSaved) => (await question(groups, isSaved))?.map((a, i) => a || (answered && lone.has(groups[i]) ? "words" : null));
+  // (nothing else in the same question can be read: then it may not be because of the lone group, which waits for another run)
+  const ask = async (groups, isSaved) => {
+    const before = answered;
+    return (await question(groups, isSaved))?.map((a, i) => a || (answered > before && lone.has(groups[i]) ? "words" : null));
+  };
   const r = await joinNews(db, { onSite, leave, gone, since, ask });
   runStats.joined = r.joined;
   runStats.left = r.left;

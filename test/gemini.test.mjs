@@ -99,8 +99,9 @@ test("a per-minute 429 is not the daily free limit", () => {
 
 test("the request shape a model accepts is remembered between runs", () => {
   assert.equal(requestShapes.get()["stories:lite-model"], 1, "lite-model refused shape 0 for writing earlier in this file");
-  requestShapes.set({ "stories:big-model": 2, "stories:bad-model": 9, "big-model": 1 });
+  requestShapes.set({ "stories:big-model": 2, "items:other-model": 1, "groups:other-model": 1, "stories:bad-model": 9, "big-model": 1 });
   assert.equal(requestShapes.get()["stories:big-model"], 2);
+  assert.deepEqual(["items:other-model", "groups:other-model"].map((job) => requestShapes.get()[job]), [1, 1], "for sorting headlines and for the same news, too");
   assert.equal(requestShapes.get()["stories:bad-model"], undefined, "a shape that doesn't exist is ignored");
   assert.equal(requestShapes.get()["big-model"], undefined, "so is one from before writing and sorting had their own");
   requestShapes.set({ "stories:big-model": 0 });

@@ -344,6 +344,13 @@ test("an answer that is empty or says nothing, because of one story: it is found
     assert.deepEqual([db.runLog.at(-1).joined, db.runLog.at(-1).joinWait], [4, undefined]);
     assert.ok(judged.length <= 8, `${judged.length} questions`);
   }
+  // nothing else was in the question: it may be a bad moment, so nothing is decided, and the next run asks again
+  judge = () => (judged.length === 1 ? "same" : "empty");
+  const alone = await run(papers([old[0]], [["bank2", "ndtv", "bank"]]));
+  assert.deepEqual([judged.length, story(alone.db, "bank2").s, alone.db.runLog.at(-1).joinWait], [2, "ok", 2], alone.out);
+  judge = () => "same";
+  const next = await run();
+  assert.deepEqual([judged.length, story(next.db, "bank2").dup], [1, "bank1"], next.out);
   // no answer at all can be read: nothing is decided, all wait for the next run, and the questions have an end
   const many = Array.from({ length: 30 }, (_, i) => [report(`x${i}`, "mint", 5, `topic ${i}`, { ...similar, ck: 2 }), report(`y${i}`, "ndtv", 1, `topic ${i}`, similar)]).flat();
   judge = () => "empty";

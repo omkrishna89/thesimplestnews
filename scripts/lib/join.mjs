@@ -18,12 +18,12 @@
 import { boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
-import { AGREE, SURE, finder, mainHeadlines } from "./same.mjs";
+import { AGREE, SURE, dateOf, finder, isDaily, mainHeadlines } from "./same.mjs";
 import { hash } from "./util.mjs";
 
 const JOINED = ["also", "fill", "aka", "p0", "seen"];
 const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck"];
-const MOST_LINKS = 20;
+const MOST_LINKS = 100; // (the lists of the places and the search need them all; the biggest news of a week had 31 reports)
 const LOOKED = 2; // a text's mark `ck`: it was compared with all texts that are alike (1: before 27 December 2026, with the shown ones)
 
 const isWritten = (s) => !!(s.a?.hi?.h && s.a?.en?.h) && !s.bad; // (bad: nobody can read its Hindi, it is written again first)
@@ -113,9 +113,12 @@ function families(db, { like, has }, onSite) {
     // (too many: a newspaper's second link goes first, because the website shows only one of each)
     const once = otherPapers({ pub: story.pub, also });
     story.also = [...once, ...also.filter((r) => !once.includes(r))].slice(0, MOST_LINKS).sort(newest);
-    // (a report from before the 7 newest days can't be compared any more: what it filled in stays)
+    // (a report from before the 7 newest days can't be compared any more: what it filled in stays. Prices, markets and the
+    // weather: yesterday's report has no answers for today)
     const known = others.filter(has);
-    const near = known.filter((s) => like(s, story) >= AGREE).sort((x, y) => like(y, story) - like(x, story) || newest(x, y));
+    const near = known
+      .filter((s) => like(s, story) >= AGREE && (!isDaily(story) || dateOf(s) === dateOf(story)))
+      .sort((x, y) => like(y, story) - like(x, story) || newest(x, y));
     fillGaps(story, near, story.fill, new Set(known.filter((s) => !near.includes(s)).map((s) => s.pub?.en)));
     if (!story.also.length) for (const k of ["also", "p0"]) delete story[k];
   }
@@ -165,6 +168,8 @@ function families(db, { like, has }, onSite) {
       const s = own(u) || (isNew(old) ? old : partsOf(story).find(isNew) || old);
       if (s !== old) exchange(s, old);
       parts.set(story.id, partsOf(story).filter((x) => x !== s));
+      // (an address that led to this story until now: when it joins another story at once, it must lead there)
+      if (!isNew(s)) onSite.add(s.id);
       story.aka = story.aka?.filter((id) => id !== s.id);
       for (const k of ["dup", "ck"]) delete s[k];
       return Object.assign(s, { s: "ok", seen: { [story.id]: [textsOf(story).length + 1, 0, ENOUGH] } });
@@ -172,11 +177,13 @@ function families(db, { like, has }, onSite) {
     middles.delete(story.id);
     if (!story.aka?.length) delete story.aka;
     story.also = (story.also || []).filter((r) => !out.has(r.u));
-    if (isFirst) story.p0 = Math.min(story.p, ...story.also.map((r) => r.p || story.p));
+    if (isFirst) story.p0 = Math.min(...[...textsOf(story), ...story.also].map((r) => r.p || story.p));
     const fill = story.fill || {};
     for (const [i, x] of Object.entries(fill.q || {})) if (papers.has(x.pub?.en)) delete fill.q[i];
     if (papers.has(fill.img?.pub?.en)) delete fill.img;
     arrange(story);
+    // (only two were left, each at the other's address: now each goes to its own)
+    if (!story.also) for (const s of free) if (hash(s.u) === story.id && hash(story.u) === s.id) exchange(s, story);
     return free.sort((a, b) => a.p - b.p).reduce((list, s) => {
       const near = list.findIndex((x) => like(middleOf(x), s) >= AGREE);
       if (near < 0) list.push(s);
@@ -194,8 +201,9 @@ function families(db, { like, has }, onSite) {
 //   - In a big group (30 reports about one matter) it takes too much for the same news, so the groups are small. What
 //     doesn't fit in is asked about in the next round, or in the next run.
 //   - One answer alone is often wrong: in one request it takes nearly everything about a matter for the same news, in the
-//     next one hardly anything. Two answers that agree were right in 93 to 100 of 100 cases. So two answers must agree,
+//     next one hardly anything. Two answers that agree were right in 91 to 100 of 100 cases. So two answers must agree,
 //     and more must not say the opposite. When the words are nearly the same (CLEAR), they count as one of the two.
+//   - "The same" is right just as often for reports with quite different words (NEAR), so it counts for them, too.
 //   - Every answer counts, also about stories that were compared before and are in a group again because of a new report.
 //     So a wrong decision is put right. Nobody is asked about them for their own sake, unless both together have at least
 //     doubled: then everything starts anew, because then other reports speak for them.
@@ -204,6 +212,7 @@ function families(db, { like, has }, onSite) {
 //     is 0), without a question.
 const ENOUGH = 2;
 const CLEAR = 0.9;
+const NEAR = 0.15; // "the same" also counts for two stories that nobody asked about (below), when some of their words are the same
 const LINES = 16; // reports in one group
 const MANY = 210; // … and in all groups of one question
 const [FEW, SOME] = [3, 5]; // so many reports show a story that has more of them (SOME: when the group has room)
@@ -220,10 +229,14 @@ const ROUNDS = 4;
 // The new stories go first, then the saved ones: those of the first day (it leaves the 7 newest days next, and after that
 // nothing can be joined any more), then the biggest. What isn't decided waits for the next run, but the words join two
 // stories alone when they are very sure (SURE) and no answer says the opposite.
-export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone = new Set(), since = 0, ask }) {
+export async function joinNews(db, { onSite: before = [], leave = new Set(), gone = new Set(), since = 0, ask }) {
   const count = { compared: 0, asked: 0, sure: 0, joined: 0, left: 0, waiting: 0 };
+  const onSite = new Set(before); // (the addresses of reports that leave their story are added)
   const all = db.stories.filter((s) => isWritten(s) && (s.s === "ok" || s.s === "dup") && s.p >= since);
-  const found = finder(all);
+  // Texts are named by their links (records exchange their texts). holder: the record that has a text now
+  const holder = new Map(all.map((s) => [s.u, s]));
+  const texts = () => [...holder.values()];
+  const found = finder(all, (u) => holder.get(u));
   const { like, closest } = found;
   const news = families(db, found, onSite);
   const { textsOf, middleOf } = news;
@@ -231,21 +244,21 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
   const isGone = (s) => isShown(s) && gone.has(s.id);
   const isStory = (s) => isShown(s) && !gone.has(s.id);
   const isNew = (s) => !onSite.has(s.id);
-  // Texts are named by their links (records exchange their texts)
-  const holder = new Map(all.map((s) => [s.u, s]));
   const storyWith = (u) => {
     const s = holder.get(u);
     return s.s === "dup" ? news.byId.get(s.dup) : s;
   };
-  const moved = (...list) => list.forEach((story) => [story, ...news.partsOf(story)].forEach((s) => holder.set(s.u, s)));
+  const moved = (...list) => list.forEach((story) => textsOf(story).forEach((s) => holder.set(s.u, s)));
   const isOpen = (s) => s.ck !== LOOKED && isStory(storyWith(s.u));
 
-  // 1. Without a question: another day's prices leave their story, and every story shows a report whose headline fits
-  for (const story of new Set(all.filter(isOpen).map((s) => storyWith(s.u)))) {
-    if (textsOf(story).length < 2) continue;
-    const far = textsOf(story).filter((s) => like(s, middleOf(story)) === 0);
+  // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its middle),
+  // and a story with texts that have still to be compared shows a report whose headline fits
+  for (const story of new Set(texts().map((s) => storyWith(s.u)).filter(isStory))) {
+    const reports = textsOf(story);
+    if (reports.length < 2) continue;
+    const far = reports.filter((s) => like(s, middleOf(story)) === 0);
     const free = far.length ? news.release(story, far) : [];
-    if (!free.length) news.arrange(story);
+    if (!free.length && reports.some(isOpen)) news.arrange(story);
     count.left += far.length;
     moved(story, ...free);
   }
@@ -267,11 +280,11 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
   };
   const pairs = new Map(); // two links -> { u, v, like }
   const note = (s, e, x) => x >= AGREE && pairs.set([s.u, e.u].sort().join(" "), { u: s.u, v: e.u, like: x });
-  for (const s of all.filter(isOpen)) {
+  for (const s of texts().filter(isOpen)) {
     const story = storyWith(s.u);
     for (const x of closest(s, (e) => storyWith(e.u) !== story && isShown(storyWith(e.u)))) note(s, x.story, x.like);
   }
-  for (const story of all.filter((s) => isStory(s) && s.seen))
+  for (const story of texts().filter((s) => isStory(s) && s.seen))
     for (const id of Object.keys(story.seen)) {
       const other = news.byId.get(id);
       if (!other) delete story.seen[id]; // (it has left the database)
@@ -333,7 +346,11 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
       return said.reduce((best, n) => (times(n) > times(best) ? n : best));
     };
     const piece = new Map(answer === "words" ? [] : [...stories].map((s) => [s, pieceOf(s)]));
-    const isRelated = (a, b) => known(a, b)[0] || own.some((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+    // Two stories may stand in one group only because both are like a third one. When Gemini calls them the same news, that
+    // is an answer like any other
+    const isNear = (a, b) => textsOf(a).some((s) => textsOf(b).some((e) => like(s, e) >= NEAR));
+    const isAnswer = (a, b) => answer !== "words" && piece.get(a) === piece.get(b) && isNear(a, b);
+    const isRelated = (a, b) => known(a, b)[0] || own.some((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a)) || isAnswer(a, b);
     const duos = [...stories].flatMap((a, i, list) => list.slice(i + 1).map((b) => [a, b])).filter(([a, b]) => [a, b].some(isStory) && isRelated(a, b));
     for (const [a, b] of duos) {
       const [story, other] = isGone(a) ? [b, a] : [a, b]; // (a removed story stays as it is)
@@ -354,8 +371,9 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
   };
 
   const silent = new Set(); // groups that got no answer in this run
-  for (let round = 0, isOver = false; round < ROUNDS && !isOver; round++) {
-    const groups = smallGroups(relations()).filter((g) => !silent.has(g.texts.map((s) => s.u).join()));
+  const isTime = { new: true, saved: true }; // (for the saved ones it is over earlier)
+  for (let round = 0; round < ROUNDS && isTime.new; round++) {
+    const groups = smallGroups(relations()).filter((g) => !silent.has(g.texts.map((s) => s.u).join()) && (isTime.saved || hasNew(g)));
     groups.sort((a, b) => hasNew(b) - hasNew(a) || leavesNext(b) - leavesNext(a) || size(b) - size(a));
     const questions = [];
     for (const g of groups) {
@@ -363,10 +381,14 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
       if (last && last.reduce((n, x) => n + x.texts.length, g.texts.length) <= MANY) last.push(g);
       else questions.push([g]);
     }
-    isOver = !questions.length;
+    if (!questions.length) break;
     for (const list of questions) {
-      const answers = await ask(list.map((g) => g.texts), !list.some(hasNew));
-      if ((isOver = !answers)) break;
+      const isSaved = !list.some(hasNew);
+      const answers = await ask(list.map((g) => g.texts), isSaved);
+      if (!answers) {
+        isTime[isSaved ? "saved" : "new"] = false;
+        break;
+      }
       list.forEach((g, i) => {
         if (!answers[i]) return silent.add(g.texts.map((s) => s.u).join());
         count.asked++;
@@ -384,7 +406,7 @@ export async function joinNews(db, { onSite = new Set(), leave = new Set(), gone
   // 5. The texts that have been compared with all others
   const left = relations();
   const waits = new Set(left.flatMap((r) => r.pairs.flatMap((p) => [p.u, p.v])));
-  for (const s of all.filter(isOpen)) if (!waits.has(s.u)) [s.ck, count.compared] = [LOOKED, count.compared + 1];
+  for (const s of texts().filter(isOpen)) if (!waits.has(s.u)) [s.ck, count.compared] = [LOOKED, count.compared + 1];
   count.waiting = new Set(left.flatMap((r) => [r.a, r.b]).filter(isStory)).size;
   return count;
 }
