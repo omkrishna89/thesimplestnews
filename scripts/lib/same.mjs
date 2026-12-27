@@ -182,8 +182,7 @@ function asText(s) {
 // ---------- 3. the second question: whole groups of reports ----------
 export const SORT_RULES = `A news website shows the same news only once, although many newspapers tell it; but every new development is a story of its own. Below are GROUPS of newspaper reports that look alike by their words, each group in the order of time. Find out for every report which piece of news it tells, and whether an earlier report of its group has already told exactly this piece of news.
 
-Two reports tell the same piece of news when they are about the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the other, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is the same news, too. 
-One event has many angles, and they are ONE piece of news. A minister visits a town, prays in its temple, opens a museum there and is cheered by the crowd: all reports about this visit tell the same news, whatever detail their headline picks. The same goes for one meeting, one speech, one accident, one crime, one rumour or one decision of a company: who was there, how it happened, what was said, what it costs and why it matters are details of the same news. Ten newspapers with ten different headlines about it tell ONE piece of news.
+Two reports tell the same piece of news when they are about the same event, decision, announcement, statement, crime, report or scheme news. A reader who knows one of them learns nothing important from the other, although the newspapers stress different details, use other words or give slightly different numbers. A newspaper's second version of its own report is the same news, too. Ten newspapers that tell the same event with ten different angles in their headlines tell ONE piece of news.
 
 The same matter is not enough. These are different pieces of news:
 - the plan or the announcement before an event ("today", "tomorrow", "to visit", "will launch"), and that it has happened;
@@ -195,12 +194,16 @@ The same matter is not enough. These are different pieces of news:
 Ask yourself: if the website showed only one of the two reports, would a reader miss a fact that is news? Yes: two pieces of news. No: one.
 The texts are short summaries by an AI: small differences in names, dates and numbers are normal.
 
-Answer for every group: "g" (its number) and "reports": for EVERY report of the group, in the same order:
+Answer for every group: "g" (its number), "reports" and "join".
+
+"reports": for EVERY report of the group, in the same order:
 - "n": its number;
-- "news": the event, decision or statement that this report is about, in 5 to 12 words: who did what, and where. Name the event itself, not the detail that the headline picks: for the headlines "Crowd cheers minister in Shimla" and "Minister prays at Shimla temple" write both times "Minister visits Shimla and opens museum". But be exact: not "news about the bus scheme";
+- "news": the news that this report tells: who did what, and where, in 5 to 12 words. Be exact: not "news about the bus scheme", but "Chief Minister starts free bus travel for women in Shimla";
 - "kind": "plan" = it is still to come when the report is written; "event" = it has happened, was decided or was found out; "reply" = somebody answers, protests, praises or comments; "view" = an opinion, an explanation, advice or a look back; "numbers" = prices, markets, weather or other numbers of a day;
-- "as": the number of the FIRST report of this group that tells the same piece of news. It is the report's own number when no earlier report has told it. A plan and its event, an event and a reply to it are never the same.`;
-export const SORT_REPLY = '{"groups":[{"g":1,"reports":[{"n":1,"news":"Himachal to start free bus travel for women on Monday","kind":"plan","as":1},{"n":2,"news":"Women in Himachal get free bus rides from Monday","kind":"plan","as":1},{"n":3,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":4,"news":"Opposition calls free bus travel an election trick","kind":"reply","as":4},{"n":5,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":6,"news":"Two bus drivers suspended for refusing free rides","kind":"event","as":6}]},{"g":2,"reports":[{"n":7,"news":"…","kind":"event","as":7}]}]}';
+- "as": the number of the FIRST report of this group that tells the same piece of news. It is the report's own number when no earlier report has told it. A plan and its event, an event and a reply to it are never the same.
+
+"join": when all reports of the group are done, read your notes about them once more. Some of your pieces of news are only other angles or details of one and the same event. A minister visits a town, prays in its temple, opens a museum there and is cheered by the crowd; or a factory burns, twenty fire engines come, and the workers tell how they escaped: that is one visit and one fire, and one story on the website is enough for each. Write the numbers of such pieces of news (the numbers that stand in "as") together in one list, for example [[8,11,15]]. But never join a plan with its event, an event with a later step (another day, new numbers, an arrest, a result) or with a reply to it, or two events of the same kind. When there is nothing to join, write [].`;
+export const SORT_REPLY = '{"groups":[{"g":1,"reports":[{"n":1,"news":"Himachal to start free bus travel for women on Monday","kind":"plan","as":1},{"n":2,"news":"Women in Himachal get free bus rides from Monday","kind":"plan","as":1},{"n":3,"news":"Chief Minister starts free bus travel for women in Shimla","kind":"event","as":3},{"n":4,"news":"Opposition calls free bus travel an election trick","kind":"reply","as":4},{"n":5,"news":"Chief Minister takes first free bus ride with women","kind":"event","as":5},{"n":6,"news":"Free bus travel for women starts in Himachal","kind":"event","as":3}],"join":[[3,5]]},{"g":2,"reports":[{"n":7,"news":"…","kind":"event","as":7}],"join":[]}]}';
 export const KINDS = ["plan", "event", "reply", "view", "numbers"];
 // A report in a group: number, time, newspaper, place, headline; the first lines and the answers about time and numbers
 function asLine(s, n) {
@@ -220,7 +223,8 @@ export function readGroups(list, groups) {
   return groups.map((reports, i) => {
     const start = first;
     first += reports.length;
-    const said = new Map((list.find((x) => Number(x?.g) === i + 1)?.reports || []).map((x) => [Number(x?.n) - start, x]));
+    const answer = list.find((x) => Number(x?.g) === i + 1);
+    const said = new Map((answer?.reports || []).map((x) => [Number(x?.n) - start, x]));
     if (reports.filter((_, k) => !said.has(k)).length > reports.length / 4) return null;
     // the first report with this news: the answer may name one that itself names an earlier one
     const of = [];
@@ -229,6 +233,11 @@ export function readGroups(list, groups) {
       const isSame = as >= 0 && as < k && said.has(as) && said.get(as).kind === said.get(k).kind;
       of.push(isSame ? of[as] : k);
     });
+    // its second thoughts: pieces of news that are only angles of one event
+    for (const numbers of Array.isArray(answer.join) ? answer.join : []) {
+      const [k, ...others] = [...new Set((Array.isArray(numbers) ? numbers : []).map((n) => of[n - start]))].filter((x) => x !== undefined);
+      for (const x of others) if (said.get(x)?.kind === said.get(k)?.kind) of.forEach((y, m) => y === x && (of[m] = k));
+    }
     return of;
   });
 }
