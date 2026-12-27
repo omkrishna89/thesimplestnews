@@ -434,7 +434,7 @@ test("nearly the same title in the same newspaper, but from another district, or
   const yesterday = { p: midnight - 3600e3, f: midnight - 3600e3, s: "ok", ck: 2, a: answer(GOOD, midnight - 1800e3) };
   const women = (n) => `${n} women get the first instalment of the scheme in the district`;
   const stocks = (n) => `Stock market outlook today: five stocks to buy on ${n} December`;
-  const pond = ["2 villages want to save the old pond from 1921", "Old pond from 1921: 2 villages want to save it."];
+  const pond = ["2 villages want to save the old pond from 1921", "The old pond from 1921, 2 villages want to save it"];
   const [road, rain, city] = [(n) => `Road to the airport opens on ${n} May`, (n) => `Heavy rain: ${n} villages are cut off near the old bridge`, "What to do in the city today: concerts, plays and exhibitions"];
   const list = [
     ["women1", women("88,000"), { d: "agra" }],

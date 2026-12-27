@@ -836,7 +836,7 @@ export async function sortReports(groups, models = JUDGES) {
   const r = await ask((v) => groupsBody(groups, v), "groups", models);
   const answers = readGroups(r.list, groups);
   if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the groups`), { unreadable: true });
-  return { model: r.model, usage: r.usage, answers, list: r.list };
+  return { model: r.model, usage: r.usage, answers };
 }
 
 const tidy = (s, max) => {
