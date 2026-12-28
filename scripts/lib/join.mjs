@@ -2,8 +2,8 @@
 //
 // Every newspaper's report is a record of its own in the news database. Of those that tell the same news, one is the story
 // on the website (s: "ok"), and the others point to it (s: "dup", dup: its id). The story
-//   - shows the text, the photo and the time of the newest newspaper (but not one that tells the news only from the side:
-//     mainHeadlines in same.mjs);
+//   - shows the text, the photo and the time of one newspaper: the newest that tells the news well, not one that tells it only
+//     from the side (GOOD, NEWER; howFitting in same.mjs);
 //   - keeps its address: when another text is shown, the two records exchange what belongs to a newspaper's text (TEXT);
 //   - also: the other newspapers' reports, the newest first, with what the website needs of them;
 //   - fill: answers that its own text leaves open, each from the report that is most like it, with its newspaper;
@@ -18,19 +18,30 @@
 import { boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
-import { AGREE, SURE, dateOf, dayOf, finder, isDaily, mainHeadlines, namesDate } from "./same.mjs";
+import { AGREE, SURE, dateOf, dayOf, finder, howFitting, isDaily, namesDate } from "./same.mjs";
 import { hash } from "./util.mjs";
 
 const JOINED = ["also", "fill", "aka", "p0", "seen"];
 const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck", "bad"];
 const MOST_LINKS = 100; // (the lists of the places and the search need them all; the biggest news of a week had 31 reports)
+// Which report a story shows: the one that is worth the most.
+//   GOOD: how well it tells the news (howFitting: the best one 1); from here on, better doesn't matter
+//   NEWER: for every day that it came out later. So the newest of the good ones is shown, and one that tells the news from
+//     the side only when it is much newer
+//   PARAGRAPH: when it has one (stories from before 25 December 2026 have only answers)
+//   STAYS: for the one that is shown already. How alike two texts are depends on the other news, too, and changes a little
+//     with every run: without this, two reports would take turns
+// Of prices, markets and the weather simply the newest is shown: it has the latest numbers.
+// Measured on 28 December 2026 with the 218 biggest stories (two judges had said of every headline whether it tells the main
+// news), while their 1,894 reports came in one after the other: the newest report tells the main news in 88 of 100 steps, the
+// newest one with most of the common words in its headline (the rule until then) in 91, and this one in 95 (stories with 8
+// reports and more: 96 instead of 88). In return, it came out 38 minutes before the newest one on average, instead of 29
+const [GOOD, NEWER, PARAGRAPH, STAYS] = [0.85, 0.6, 0.4, 0.005];
 const LOOKED = 2; // a text's mark `ck`: it was compared with all texts that are alike (1: before 27 December 2026, with the shown ones)
 
 const isWritten = (s) => !!(s.a?.hi?.h && s.a?.en?.h) && !s.bad; // (bad: nobody can read its Hindi, it is written again first)
 const remember = (story, id, known) => ((story.seen ||= {})[id] = known.map((n, i) => Math.max(n, story.seen[id]?.[i] || 0)));
 const isOlder = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
-// Has a story the paragraph? (stories from before 25 December 2026 have only answers)
-const hasParagraph = (s) => !!s.a.en.p?.length;
 
 // ---------- the reports of a story ----------
 // The names in a report's text: the search and the Stocks box find the story by them, although it shows another newspaper's
@@ -103,12 +114,13 @@ function families(db, { like, has }, onSite) {
     }
     return all.find((x) => x.u === middles.get(s.id));
   }
-  // The story shows the newest text whose headline fits (one in the old form, without a paragraph, only when there is no
-  // other), and links to all the others
-  function arrange(story) {
-    const fit = mainHeadlines(textsOf(story));
-    const better = (x, y) => (hasParagraph(y) - hasParagraph(x) || y.p - x.p) > 0;
-    const best = fit.reduce((x, y) => (better(x, y) ? y : x), fit.includes(story) ? story : fit[0]);
+  // The story shows the text that is worth the most (GOOD, NEWER, PARAGRAPH, STAYS), and links to all the others.
+  // textStays: only the links and the filled answers are put in order
+  function arrange(story, textStays = false) {
+    const texts = textStays ? [story] : textsOf(story);
+    const fit = isDaily(middleOf(story)) ? texts.map(() => 1) : howFitting(texts, like);
+    const worth = texts.map((s, i) => Math.min(fit[i], GOOD) + (NEWER * (s.p - story.p)) / (24 * 3600e3) + (s.a.en.p?.length ? PARAGRAPH : 0) + (s === story ? STAYS : 0));
+    const best = texts[worth.indexOf(Math.max(...worth))];
     if (best !== story) exchange(story, best);
 
     const others = partsOf(story).filter(isWritten);
@@ -272,15 +284,16 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
     return days.reduce((best, day) => (times(day) > times(best) ? day : best), "");
   };
 
-  // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its day), and a
-  // story with texts that have still to be compared shows a report whose headline fits
+  // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its day), and
+  // every story shows its best report. (When its first reports are among the older days already, its text stays until a new
+  // report joins it: only those that are left could be compared, and one that tells the news from the side might fit them best)
   for (const story of new Set(texts().map((s) => storyWith(s.u)).filter(isStory))) {
     const reports = textsOf(story);
     if (reports.length < 2) continue;
     const day = dayOfStory(story);
     const far = day ? reports.filter((s) => isDaily(s) && dayOf(s) && dayOf(s) !== day) : [];
     const free = far.length ? news.release(story, far) : [];
-    if (!free.length && reports.some(isOpen)) news.arrange(story);
+    if (!free.length) news.arrange(story, story.p0 < since);
     count.left += far.length;
     moved(story, ...free);
   }

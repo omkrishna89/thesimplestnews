@@ -1,5 +1,5 @@
 // The same news from several newspapers is ONE story on the website. It shows the text and the time of the newest newspaper
-// whose headline tells this news, fills the questions that this text leaves open from the others (with their name), and has
+// that tells this news well, fills the questions that this text leaves open from the others (with their name), and has
 // a link to every newspaper. A later step of a news story (the arrest after the crime, the result after the vote) stays a
 // story of its own.
 //
@@ -167,21 +167,16 @@ export function finder(stories, holderOf) {
   return { like, signalsOf, closest, has: (s) => vectors.has(s.u) };
 }
 
-// Those of the reports of one story whose headline tells its news. A newspaper also tells the news from the side: "Noorpur gets
-// national recognition" was the newest of 20 reports about the Prime Minister's rally in Hapur. Nearly all other headlines
-// have the words "Modi" and "Hapur". So a headline must have more than half of the words that 7 of 10 headlines have, in
-// both languages (when there is none like that: in one of them). (Of 2 or 3 reports nobody can say which one is told from
-// the side.)
-export function mainHeadlines(reports) {
-  const fits = LANGS.map((l) => {
-    const heads = reports.map((s) => new Set(wordsOf(s.a[l].h, l)));
-    const count = new Map();
-    for (const w of heads.flatMap((words) => [...words])) count.set(w, (count.get(w) || 0) + 1);
-    const common = [...count].filter(([, n]) => n >= 0.7 * reports.length).map(([w]) => w);
-    return heads.map((words) => common.filter((w) => words.has(w)).length > common.length / 2 || !common.length);
-  });
-  const inBoth = reports.filter((_, i) => fits.every((l) => l[i]));
-  return inBoth.length ? inBoth : reports.filter((_, i) => fits.some((l) => l[i]));
+// How well each of these reports of one story tells the news that all of them tell (the best one: 1). A newspaper also tells
+// the news from the side: "Noorpur gets national recognition" was the newest of 20 reports about the Prime Minister's rally in
+// Hapur. Such a report is less like the others than they are like each other: its whole text (like: the finder's), and the
+// words of its headline. (Of two reports nobody can say which one is told from the side: both get the same.)
+export function howFitting(reports, like) {
+  const heads = reports.map((s) => LANGS.map((l) => new Set(wordsOf(s.a[l].h, l))));
+  const shared = (x, y) => (2 * [...x].filter((w) => y.has(w)).length) / (x.size + y.size || 1);
+  const sums = reports.map((a, i) => reports.reduce((n, b, k) => n + (i === k ? 0 : like(a, b) + LANGS.reduce((m, _, l) => m + shared(heads[i][l], heads[k][l]), 0) / LANGS.length), 0));
+  const most = Math.max(...sums);
+  return sums.map((n) => (most ? n / most : 1));
 }
 
 // ---------- 2. the question to Gemini ----------
