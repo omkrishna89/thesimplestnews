@@ -82,6 +82,15 @@ test("a text is taken only in the right letters, about as long and with the same
   const mla = { lang: "en", text: "MLA राजेश Singh", twin: "विधायक राजेश सिंह" };
   assert.ok(goodText("MLA Rajesh Singh", mla));
   for (const s of ["MLA Amit Singh", "MLA Rajesh Singh of Rampur"]) assert.ok(!goodText(s, mla), s);
+  // ("थरूर" once became "Thackeray"; a soft letter may differ, and "सिंह" is "Singh")
+  for (const [hindi, right, wrong] of ["थरूर Tharoor Thackeray", "ठाकरे Thackeray Tharoor", "रमेश Ramesh Rajesh", "महेश Mahesh Mukesh", "सिंह Singh Sinha", "दिल्ली Delhi Dilip", "एटा Etah Agra", "लखनऊ Lucknow Lakhimpur", "सिंधिया Scindia Sidhu", "उन्नाव Unnao Unchahar", "तोगड़िया Togadia Tomar", "कानपुर Kanpur Karnataka", "अखिलेश Akhilesh Abhishek", "प्रियंका Priyanka Prakash", "शिवराज Shivraj Shivpuri", "किरोड़ी Kirodi Kiran", "गोवा Goa Gonda", "पुलिस Police Poonam", "वेंस Vance Varun", "स्कूल School Saharanpur", "शुभेंदु Suvendu Surendra", "इजराइल Israel Ireland", "सोनीपत Sonipat Panipat", "वाहिद Wahid Veer", "एसोसिएशन Association Asansol", "स्टेशन Station Sitapur"].map((x) => x.split(" "))) {
+    const said = { lang: "en", text: `Leader ${hindi} speaks`, twin: "" };
+    assert.ok(goodText(`Leader ${right} speaks`, said), right);
+    assert.ok(!goodText(`Leader ${wrong} speaks`, said), wrong);
+  }
+  // (a name in bold letters is a name, too)
+  const bold = { lang: "en", text: "MP **थरूर** praised the government.", twin: "सांसद **थरूर** ने सरकार की तारीफ की।" };
+  assert.deepEqual(["Tharoor", "Thackeray"].map((x) => goodText(`MP **${x}** praised the government.`, bold)), [true, false]);
   assert.ok(goodText("Women's scheme Aatmanirbhar", { lang: "en", text: "Women's scheme Aatmनिर्भर", twin: "" }));
   assert.ok(goodText("Kamal Singh Meena", { lang: "en", text: "Kamal ﺔ", twin: "कमल सिंह मीणा" })); // (the name stands in the Hindi text)
   assert.ok(goodText("5 करोड़ रुपये", { lang: "hi", text: "₹5 crore", twin: "" }));
@@ -118,6 +127,73 @@ test("dates and stray signs need no AI; other ways to say \"not mentioned\"", ()
   const want = { "24 Dec 2026": "24 दिसंबर 2026", "Dec. 24, 2026": "24 दिसंबर, 2026", "Monday, 21 Dec 2026": "सोमवार, 21 दिसंबर 2026", "5 Sept": "5 सितंबर", January: "जनवरी", "March 2027": "मार्च 2027", Thursday: "गुरुवार", "शुक्रवार, 25 December": "शुक्रवार, 25 दिसंबर", "Dec 24-25, 2026": "24-25 दिसंबर, 2026", "24 Dec to 2 Jan": "24 दिसंबर to 2 जनवरी" };
   for (const [a, b] of Object.entries(want)) assert.equal(hindiDates(a), b);
   for (const s of ["15 marks", "20 Decent people", "3 Mayors", "2 Augustin Road", "25 दिसंबर", "This week", "2027 may be tough", "75,000 Jan Dhan accounts", "10,000 Jan Aushadhi Kendras"]) assert.equal(hindiDates(s), s);
+});
+
+test("a name in an English text: the story's own spelling of it", () => {
+  const heads = (hi, en, more = {}) => {
+    const a = story(more.hi, more.en, { hi: { h: hi }, en: { h: en } });
+    fixSmall(a);
+    return a.en.h;
+  };
+  const tharoor = { hi: { 1: "शशि थरूर" }, en: { 1: "Shashi Tharoor" } };
+  assert.equal(heads("शशि थरूर ने सरकार की सराहना की", "Shashi थरूर praises govt", tharoor), "Shashi Tharoor praises govt");
+  // the AI had written another name, and it stands nowhere else in the story
+  assert.equal(heads("शशि थरूर ने सरकार की सराहना की", "Shashi Thackeray praises govt", tharoor), "Shashi Tharoor praises govt");
+  assert.equal(heads("गिरिराज सिंह ने साधा निशाना", "Giridih Singh hits out", { hi: { 1: "गिरिराज सिंह" }, en: { 1: "Giriraj Singh" } }), "Giriraj Singh hits out");
+  // … also two of them, or twice the same one
+  const two = { hi: { 1: "शशि थरूर, गिरिराज सिंह" }, en: { 1: "Shashi Tharoor, Giriraj Singh" } };
+  assert.equal(heads("शशि थरूर और गिरिराज सिंह मिले", "Shashi Thackeray and Giridih Singh meet", two), "Shashi Tharoor and Giriraj Singh meet");
+  assert.equal(heads("शशि थरूर बोले, थरूर के बयान पर विवाद", "Shashi Thackeray speaks, row over Thackeray's remark", tharoor), "Shashi Tharoor speaks, row over Tharoor's remark");
+  assert.equal(heads("शुक्र मेडटेक ने बोनस शेयर की घोषणा की", "Shruk Medtech announces bonus shares", { hi: { 1: "शुक्र मेडटेक" }, en: { 1: "Shukra Medtech" } }), "Shukra Medtech announces bonus shares");
+  // … but not when the story knows that name, too, when no word beside it is the same, or when it is another form of the word
+  const both = { hi: { 1: "शशि थरूर और उद्धव ठाकरे" }, en: { 1: "Shashi Tharoor and Uddhav Thackeray" } };
+  assert.equal(heads("शशि थरूर और ठाकरे मिले", "Shashi Thackeray meet", both), "Shashi Thackeray meet");
+  assert.equal(heads("शशि थरूर और ठाकरे मिले", "Shashi Thackeray meet", tharoor), "Shashi Thackeray meet"); // (only the Hindi headline knows it)
+  assert.equal(heads("भारत के लड़ाकू विमान को बढ़ावा", "Boost for fighter jet", { hi: { 1: "भारत" }, en: { 1: "Bharat" } }), "Boost for fighter jet");
+  assert.equal(heads("जापानी बैंक खरीदेगा हिस्सेदारी", "Japanese bank may buy stake", { hi: { 4: "जापानी शहर टोक्यो" }, en: { 4: "Tokyo, Japan" } }), "Japanese bank may buy stake");
+  // … nor when it sounds quite different, when the word beside it is no name, or when it is no name itself
+  const stays = [
+    ["शशि थरूर ने सरकार की सराहना की", "Shashi Kapoor praises govt", "शशि थरूर", "Shashi Tharoor"],
+    ["पूर्व मंत्री अमरजीत भगत ने कहा, जेल जाने को तैयार हूं", "Former minister Amarjeet Bhagat says ready to go to jail", "पूर्व मंत्री अमरजीत भगत, FIR", "Ex-minister Amarjeet Bhagat, FIR"],
+    ["किसान आंदोलन पर कांग्रेस से जवाब मांगा, केंद्र का प्रस्ताव मंजूर", "Farmers accept Centre's proposal, seek answers from party", "कांग्रेस", "Congress"],
+    ["तेलंगाना कांग्रेस सरकार और केंद्र में धान पर तकरार", "Telangana, Centre spar over paddy", "तेलंगाना की कांग्रेस सरकार", "Congress government of Telangana"],
+    ["ब्रिटेन पीएम स्टार्मर ने दिया इस्तीफा", "British PM Starmer resigns", "ब्रिटेन के पीएम", "PM of Britain"],
+    ["कृषि मंत्री शिवराज सिंह चौहान ने दी राहत", "Agriculture Minister Shivraj Singh Chouhan gives relief", "प्रधान मंत्री फसल बीमा योजना", "Pradhan Mantri Fasal Bima Yojana"],
+    ["शशि थरूर ने सरकार की सराहना की", "Thackeray praises govt", "शशि थरूर", "Shashi Tharoor"],
+    ["थरूर मंत्री ने सरकार की सराहना की", "Thackeray minister praises govt", "शशि थरूर", "Shashi Tharoor"],
+    ["39 सरपंच कॉकरोच जनता पार्टी में शामिल", "39 Sarpanches Join CJP in Udaipur", "कॉकरोच जनता पार्टी", "Cockroach Janata Party"],
+    ["कोस्ट गार्ड के 40 जवानों को मिलेगी ट्रेनिंग", "Garuda Aerospace to train Coast Guards", "गार्ड के 40 जवान", "40 jawans, Garuda Aerospace"],
+    ["गवर्नमेंट पॉलिटेक्निक सीवान और सब्रोस लिमिटेड में समझौता", "Govt Polytechnic Siwan and Sabros Ltd sign agreement", "सब्रोस लिमिटेड", "Sabros Limited"],
+    ["सुनील खैरी बने भाजपा युवा मोर्चा के हिसार जिलाध्यक्ष", "Sunil Khairis felicitation as Hisar BJYM district chief", "सुनील खैरी", "Sunil Khairi"],
+  ];
+  for (const [hi, en, x, y] of stays) assert.equal(heads(hi, en, { hi: { 1: x }, en: { 1: y } }), en);
+  // no spelling, or two of them: the AI has to write it. A small letter stays small. Amounts are no names
+  assert.equal(heads("मेहता ने दिया बयान", "मेहता speaks"), "मेहता speaks");
+  assert.equal(heads("रमा ने दिया बयान", "रमा speaks", { hi: { 2: "राम" }, en: { 2: "Ram" } }), "रमा speaks"); // (another name that sounds like it)
+  assert.equal(heads("जूली का बयान", "जूली speaks", { hi: { 1: "जूली", 2: "जूली" }, en: { 1: "Tikaram Jully", 2: "Tikaram Juli" } }), "जूली speaks");
+  assert.equal(heads("मखाना केंद्र की मांग", "Demand for mखाना centre", { hi: { 7: "मखाना" }, en: { 7: "Makhana" } }), "Demand for makhana centre");
+  assert.equal(heads("लोक सभा में 15 लाख की बात", "Talk of 15 लाख rupees", { hi: { 4: "लोकसभा, 15 लाख" }, en: { 4: "Lok Sabha" } }), "Talk of 15 लाख rupees");
+  assert.equal(heads("दिल्ली में बारिश", "Rain in दिल्ली", { hi: { 4: "दिल्ली" }, en: { 4: "Delhi" } }), "Rain in Delhi");
+  // … nor little words, a word that sounds like another one of that text, a name that is only nearly the same, or no name
+  assert.equal(heads("एयर इंडिया और इंडिगो की उड़ानें रद्द", "Air India और IndiGo cancel flights", { hi: { 1: "एयर इंडिया और इंडिगो" }, en: { 1: "Air India, IndiGo" } }), "Air India और IndiGo cancel flights");
+  assert.equal(heads("नेता पर केस दर्ज", "Case पर leader", { hi: { 0: "नेता पर केस दर्ज हुआ।" }, en: { 0: "FIR was lodged." } }), "Case पर leader");
+  assert.equal(heads("कंपनी को मिला इनाम", "Award को company", { hi: { 1: "कंपनी को" }, en: { 1: "Kia Motors" } }), "Award को company"); // (only one sound: k)
+  assert.equal(heads("राजनाथ सिंह संघ प्रमुख से मिले", "Rajnath Singh meets संघ chief", { hi: { 1: "राजनाथ सिंह, संघ प्रमुख मोहन भागवत" }, en: { 1: "Rajnath Singh, RSS chief Mohan Bhagwat" } }), "Rajnath Singh meets संघ chief");
+  assert.equal(heads("रामपुर में बैठक", "Meeting in रामपुर", { hi: { 4: "रामपुर" }, en: { 4: "Rajpur" } }), "Meeting in रामपुर");
+  assert.equal(heads("आगरा में काम रुका", "काम stops in Agra", { hi: { 0: "काम रुक गया।" }, en: { 0: "Work came to a halt." } }), "काम stops in Agra");
+  // ("ड़" can be one sign or two)
+  for (const name of ["किरोड़ी", "किरो\u095cी"]) assert.equal(heads("किरोड़ी लाल मीणा ने उठाए सवाल", `${name} Lal Meena raises questions`, { hi: { 1: "किरोड़ी लाल मीणा" }, en: { 1: "Kirodi Lal Meena" } }), "Kirodi Lal Meena raises questions");
+  // the paragraph and the answers, too
+  const a = story({ 1: "अतुल प्रधान", 0: "अतुल प्रधान को रोका।" }, { 1: "Atul Pradhan", 0: "MLA Atul प्रधान was stopped." }, { en: { p: [["", "**Atul प्रधान's** supporters protested."]] } });
+  fixSmall(a);
+  assert.deepEqual([a.en.q[0], a.en.p[0][1]], ["MLA Atul Pradhan was stopped.", "**Atul Pradhan's** supporters protested."]);
+  // the spelling stands only in the paragraph: its sentences are compared when both versions have the same number of them
+  const inParagraph = (n) => {
+    const b = story({}, {}, { hi: { h: "अतुल प्रधान को रोका", p: [["", "**अतुल प्रधान** को पुलिस ने रोका।"]] }, en: { h: "Atul प्रधान stopped", p: [["", "Police stopped **Atul Pradhan**."], ["", "He protested."]].slice(0, n) } });
+    fixSmall(b);
+    return b.en.h;
+  };
+  assert.deepEqual([inParagraph(1), inParagraph(2)], ["Atul Pradhan stopped", "Atul प्रधान stopped"]);
 });
 
 test("\"Where?\" in English leaves out a place name with broken letters", () => {

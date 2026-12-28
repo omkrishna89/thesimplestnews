@@ -287,8 +287,10 @@ The borders are only good for finding a district's name: never draw them as a ma
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,
-  numbers and names fit; everything else stays as it was, and no story is asked more than twice. Stories written earlier are
-  repaired in the last hour of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
+  numbers and, in English texts, names fit; everything else stays as it was, and no story is asked more than twice. A name in an
+  English text ("Shashi थरूर praises …") needs no AI when the same story spells it elsewhere: the robot takes that spelling ("Shashi
+  Tharoor"), also when the English headline has another name than the Hindi one. Stories written earlier are repaired in the last hour
+  of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
 - **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
   The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
   (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the
