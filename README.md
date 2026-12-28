@@ -32,7 +32,7 @@ It costs nothing to run:
 | News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its paragraph and 15 answers from the article right then: they appear part by part, the first sentence after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
 | 🔥 Trending | Only on Home, under the search box: what India searches on Google right now (Google Trends' free feed, every 30 minutes; Hindi and English topics, only the ones in our groups). Names are written properly (rajat patidar → **Rajat Patidar**, ben vs mah → **Bengal vs Maharashtra**). One line; **More ▾** shows the rest. Tap a topic to search it |
 | Click a headline | 1st click: the paragraph and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
-| The same news from several newspapers | **One story**, with the text and the time of the newest newspaper whose headline tells this news. The small line under the headline says how many others have it ("Mint · 2h ago · +2 more newspapers"); the open story has a link to each of them. A question that the shown newspaper leaves open is answered from another one, with its name: "79 years old (NDTV)". A new development (the arrest after the theft) is a story of its own |
+| The same news from several newspapers | **One story**, with the text and the time of the newest newspaper that tells this news well (not one that tells only a side of it). The small line under the headline says how many others have it ("Mint · 2h ago · +2 more newspapers"); the open story has a link to each of them. A question that the shown newspaper leaves open is answered from another one, with its name: "79 years old (NDTV)". A new development (the arrest after the theft) is a story of its own |
 | Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the paragraph and all the answers |
 | Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to), up to 90 days back. At the end of a list, **Older news** goes on with the days before the last 7, one day at a time |
 | Page width | The news uses the full width. A right-hand column appears only for the side ad, once AdSense is on |
@@ -272,9 +272,10 @@ The borders are only good for finding a district's name: never draw them as a ma
   about 240 of its 500 requests a day are needed, and the main model's requests stay for writing (`config/site.json` → `gemini` →
   `judges`, `judgeRequests`). When it can't answer, the main model is asked about the new stories, within its share of the run.
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
-  others lead to it. It shows the newest report whose headline has, in Hindi and in English, most of the words that nearly all of the
-  headlines have (not one that tells the news from the side), and the report that is most like this one answers the questions that it
-  leaves open ("When?" rather one that names a date, "Where?" not one from another country).
+  others lead to it. It shows the newest report that tells the news well: one whose text and headline are like those of the others. One
+  that tells the news from the side ("Noorpur gets national recognition", about the Prime Minister's rally) is shown only when it is
+  many hours newer. Of prices, markets and the weather it is simply the newest report. The report that is most like the shown one
+  answers the questions that it leaves open ("When?" rather one that names a date, "Where?" not one from another country).
   The search, the State and District tabs and the Stocks box find it by what any of its reports says. Prices, markets and the weather of
   two different days ("When?") are never one story. When Google doesn't answer at all, only those are joined whose words leave no doubt;
   the others wait for the next run. (One odd story that Google refuses to read, or never gives a readable answer about, is found by asking
@@ -287,8 +288,10 @@ The borders are only good for finding a district's name: never draw them as a ma
 - **Letters of the wrong language:** Gemini sometimes leaves an answer of the Hindi version in English ("Constitution of India")
   or mixes two alphabets in one word ("रामayan"). At the end of a run Cloudflare's free AI writes these few texts again
   (`scripts/lib/letters.mjs`; 40 texts ≈ 35 neurons of the robot's half). A new text is taken only when its letters, length,
-  numbers and names fit; everything else stays as it was, and no story is asked more than twice. Stories written earlier are
-  repaired in the last hour of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
+  numbers and, in English texts, names fit; everything else stays as it was, and no story is asked more than twice. A name in an
+  English text ("Shashi थरूर praises …") needs no AI when the same story spells it elsewhere: the robot takes that spelling ("Shashi
+  Tharoor"), also when the English headline has another name than the Hindi one. Stories written earlier are repaired in the last hour
+  of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
 - **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
   The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
   (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the
