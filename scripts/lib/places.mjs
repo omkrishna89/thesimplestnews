@@ -179,14 +179,15 @@ function homeOf({ local, local_hi, tehsil, district, district_hi }, { s, d, l },
 
 // The AI also gives the Hindi name of another place: मुरैना for Madurai, रायगढ़ for Rayagada, संतकबीरनगर for the town Khalilabad. Then
 // the lists' Hindi name of the English place counts. जयपुर for the village Jayapur, which no list has, is left out.
-function hindiName(s, d, en, hi) {
+// d: the district of the town or tehsil ("" = nobody knows it). isDistrict: the two names are a district's own
+function hindiName(s, d, en, hi, isDistrict) {
   const own = placesNamed(s, en).filter((p) => p.hi && (!d || p.d === d));
   if (!own.length) {
     const capital = CAPITALS.get(fold(hi));
     return capital && capital !== s && capital !== CAPITALS.get(fold(en)) ? "" : hi;
   }
   // (the two names are two places of the same district, or two districts of the state: nobody knows which one is right. सदर = the head tehsil)
-  const near = !isState(s, hi) && placesNamed(s, hi).some((p) => !d || (p.d === d && p.hi !== districtName(s, d, "hi")));
+  const near = !isState(s, hi) && (isDistrict ? districtSlug(s, hi) : placesNamed(s, hi).some((p) => !d || (p.d === d && p.hi !== districtName(s, d, "hi"))));
   if (near || hi.trim() === "सदर") return hi;
   const others = Object.keys(STATES).flatMap((x) => placesNamed(x, hi));
   return stateCode(hi) || (others.length && others.every((p) => fold(p.en) !== fold(en))) ? own[0].hi : hi;
@@ -247,7 +248,7 @@ export function shownPlace(saved = {}, filed = {}, where = "") {
   }
   for (const [k, d] of [["local", loc.d], ["tehsil", loc.d], ["district", ""]]) {
     const hi = place[`${k}_hi`];
-    if (hi) place[`${k}_hi`] = place[k] ? hindiName(loc.s, d, place[k], hi) : isState(loc.s, hi) ? "" : hi; // (no "ज़िला बिहार" in Bihar)
+    if (hi) place[`${k}_hi`] = place[k] ? hindiName(loc.s, d, place[k], hi, k === "district") : isState(loc.s, hi) ? "" : hi; // (no "ज़िला बिहार" in Bihar)
   }
   return { place, loc };
 }

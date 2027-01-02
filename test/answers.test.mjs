@@ -269,6 +269,11 @@ test("the Hindi name of another place: the lists' Hindi name of the English plac
   assert.deepEqual(hindi({ local: "Mumbai/मुंबई", district: "Mumbai City/मुंबई", state: "Maharashtra/महाराष्ट्र" }, IN("mh", "mumbai", "", "mumbai")), ["मुंबई (ज़िला मुंबई), महाराष्ट्र, भारत", "मुंबई"]);
 });
 
+test("a district never gets the name of a town in Hindi, and two districts of the state stay as they are", () => {
+  const fair = (district_hi) => where("District Hapur, Uttar Pradesh", `ज़िला ${district_hi}, उत्तर प्रदेश`, { country: "India", state: "Uttar Pradesh", state_hi: "उत्तर प्रदेश", district: "Hapur", district_hi, local: "" }, IN("up", "hapur"))[1];
+  assert.deepEqual([fair("धौलाना"), fair("मेरठ"), fair("हापुड़")], ["ज़िला हापुड़, उत्तर प्रदेश, भारत", "ज़िला मेरठ, उत्तर प्रदेश, भारत", "ज़िला हापुड़, उत्तर प्रदेश, भारत"]);
+});
+
 test("no district is known, and the two names are two towns of the state: the Hindi one stays (the rally was in Roorkee)", () => {
   const rally = { country: "India", state: "Uttarakhand", state_hi: "उत्तराखंड", district: "", local: "Rudrapur", local_hi: "रुड़की" };
   assert.equal(where("Rudrapur", "रुड़की", rally, IN("uk"))[1], "रुड़की, उत्तराखंड, भारत");

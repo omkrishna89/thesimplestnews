@@ -9,7 +9,7 @@ import zlib from "node:zlib";
 import { mock, test } from "node:test";
 import { districtsForBrowser } from "../scripts/lib/places.mjs";
 import { byPin, districts, findMe, fixLoc, placeAt, places, states, suggest } from "../src/assets/js/place.js";
-import { slug } from "../src/assets/js/ui.js";
+import { districtKey, slug } from "../src/assets/js/ui.js";
 
 const GEO = fileURLToPath(new URL("../src/assets/geo/", import.meta.url));
 const P = districtsForBrowser();
@@ -326,6 +326,22 @@ test("place: a place saved earlier is put right, and stays as it is when nothing
   assert.deepEqual((await fixLoc(saved("hr", "hisar", { t: "hansi" }))).d, "hansi", "a new district");
   assert.deepEqual(await fixLoc(saved("hr", "chandigarh", { names: { d: "Chandigarh", t: "", l: "", hi: { d: "चंडीगढ़", t: "", l: "" } } })), saved("hr", "", { names: { d: "", t: "", l: "", hi: { d: "", t: "", l: "" } } }), "no such district there: only the state");
   for (const ok of [saved("rj", "jaipur"), saved("rj", ""), old("", "Some Village"), (await suggest("sanganer"))[0].loc, { c: "world" }, null, undefined]) assert.equal(await fixLoc(ok), ok);
+});
+
+test("place: a town that the site only guesses is in today's district, too, with its names", async () => {
+  const app = fs.readFileSync("src/assets/js/app.js", "utf8");
+  const code = app.slice(app.indexOf('const clean = (n = "")'), app.indexOf("// place.js: names, PIN codes and maps."));
+  const guess = async (town, district, state, module = { fixLoc }) => {
+    const kept = {};
+    const answer = { countryCode: "IN", principalSubdivision: state, city: town, localityInfo: { administrative: [{ adminLevel: 5, name: `${district} District` }] } };
+    const world = { slug, districtKey, store: { set: (k, v) => (kept[k] = v) }, placesData: async () => P, placeModule: async () => module, fetch: async () => Response.json(answer), DAY: 86400e3 };
+    await new Function(...Object.keys(world), `let own = null, loc = null, guess = null; const guessDays = () => (Date.now() - (guess?.at || 0)) / DAY;\n${code}\nreturn guessFromInternet();`)(...Object.values(world));
+    const { s, d, l, approx, names } = kept.locGuess;
+    return [`${s}/${d}/${l}`, approx, names.d, names.hi?.d, names.hi?.l];
+  };
+  assert.deepEqual(await guess("Makrana", "Nagaur", "Rajasthan"), ["rj/didwana-kuchaman/makrana", true, "Didwana-Kuchaman", "डीडवाना-कुचामन", "मकराना"]);
+  assert.deepEqual(await guess("Merta", "Nagaur", "Rajasthan"), ["rj/nagaur/merta", true, "Nagaur", undefined, undefined]);
+  assert.deepEqual(await guess("Makrana", "Nagaur", "Rajasthan", null), ["rj/nagaur/makrana", true, "Nagaur", undefined, undefined], "(place.js could not be loaded: the next day again)");
 });
 
 // ---------- the build ----------

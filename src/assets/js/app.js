@@ -131,7 +131,9 @@ function guessFromInternet() {
   return (asking ||= (async () => {
     try {
       const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en", { signal: AbortSignal.timeout?.(8000) });
-      const l = await fromBDC(await r.json());
+      let l = await fromBDC(await r.json());
+      // (it puts Makrana in the district Nagaur, where it was before: place.js knows the new district and its names)
+      if (l?.d && (await placesData()).moved[l.s]?.[`${l.d}/${l.t || l.l}`]) l = (await (await placeModule())?.fixLoc(l).catch(() => null)) || l;
       if (l && !own) store.set("locGuess", (guess = l));
     } catch {}
     if (!own) loc = guessDays() < 7 ? guess : null;
