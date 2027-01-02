@@ -208,6 +208,12 @@ test("the instructions' examples are complete, clean answers in the exact shape 
   assert.equal(new Set(labels).size, labels.length, "only the first label repeats: a small AI copies labels it sees twice");
 });
 
+test("a real person who has a name from the examples is no copy of the example", () => {
+  const s = answer.stories[0];
+  const a = { ...s, hi: { ...s.hi, h: "संगीता बिजलानी से 40 लाख की ठगी" }, en: { ...s.en, h: "Cheats take ₹40 lakh from Sangeeta Bijlani" } };
+  assert.equal(fresh.clean(a, { ...story, title: "Actor Sangeeta Bijlani loses Rs 40 lakh to cyber cheats", published: Date.now() })?.en.h, a.en.h);
+});
+
 test("each entry repeats its story's title: an entry with another story's title is not used for this one", async () => {
   const titles = ["Pond auctioned in Ahmadpur", "Bridge opens in Barabanki", "Two held for bank fraud", "Ponds of the state are counted"];
   const stories = titles.map((title) => ({ ...story, title }));
@@ -232,6 +238,7 @@ test("'When?' is answered only when the text itself tells the day, and always wi
   };
   const say = (hi, en) => ({ hi: { ...s.hi, when: hi }, en: { ...s.en, when: en } });
   assert.deepEqual(await when({ ...say("गुरुवार को", "On Thursday"), day_said: "गुरुवार को" }), ["गुरुवार, 24 दिसंबर को", "On Thursday, 24 December"]);
+  assert.deepEqual(await when({ ...say("बुधवार, 24 दिसंबर को", "On Wednesday, 24 December"), day_said: "बुधवार को" }), ["बुधवार, 23 दिसंबर को", "On Wednesday, 23 December"], "the article's weekday is right, not the AI's sum");
   assert.deepEqual(await when({ ...say("24 दिसंबर 2026", "Thursday, 24 December 2026"), day_said: "" }), ["जानकारी नहीं", "Not mentioned"], "the website's own date is not the day of the event");
   assert.deepEqual(await when({ ...say("24 दिसंबर", "24 December"), day_said: "Updated Thu, 24 Dec 2026 10:42 PM IST" }), ["जानकारी नहीं", "Not mentioned"], "nor is its time stamp");
   assert.deepEqual(await when(say("24 दिसंबर", "24 December")), ["24 दिसंबर", "24 December"], "without the field the answer stays");

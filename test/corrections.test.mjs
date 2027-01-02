@@ -83,6 +83,11 @@ test("corrections: a story is written again once for each date; words, note and 
   assert.equal(readCorrections({ list }, { sss1: "2 Jan 2027" }).notes.get("sss1").en, "New text.", "the note stays");
 });
 
+test("corrections: two lines for the same story: the words of both are put in", () => {
+  const { changes } = readCorrections({ list: [{ story: "sss1", change: { Sonapur: "Indore" } }, { story: "sss1", change: { "Sushila Verma": "A woman" } }] });
+  assert.deepEqual(changes.get("sss1"), [["Sonapur", "Indore"], ["Sushila Verma", "A woman"]]);
+});
+
 test("corrections: the site's own file is valid", () => {
   const { list } = JSON.parse(fs.readFileSync(new URL("../config/corrections.json", import.meta.url), "utf8"));
   const { remove, notes, changes, again } = readCorrections({ list });

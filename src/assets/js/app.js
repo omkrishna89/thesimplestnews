@@ -1253,7 +1253,9 @@ async function simplify(news) {
     const data = await r.json().catch(() => null);
     if (!r.ok || !Array.isArray(data?.items)) throw new Error(String(r.status));
     const at = Date.now();
-    todo.forEach((h, i) => simple.got.set(simpleKey(h, l), [typeof data.items[i] === "string" ? data.items[i] : "", at])); // "" = keep the website's own
+    // "" = keep the website's own; false = no AI had time for it: once more in a minute
+    todo.forEach((h, i) => data.items[i] === false || simple.got.set(simpleKey(h, l), [typeof data.items[i] === "string" ? data.items[i] : "", at]));
+    if (data.items.includes(false)) simple.pause = at + 60e3;
     store.set("oxSimple", [...simple.got].slice(-400).map(([k, [v, t]]) => [k, v, t]));
   } catch {
     simple.pause = Date.now() + 60e3; // the Worker is busy or away: the websites' own headlines, and again in a minute

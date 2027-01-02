@@ -88,38 +88,60 @@ function daysOf(date, published) {
   return [days[0], days.at(-1)].map((d) => new Date(Date.UTC(y, month, d)));
 }
 // "Wednesday, 31 December" -> "31 December" when that day was a Thursday. The AI knows last year's calendar best: 55 of 3,006
-// dates in "When?" had the weekday of the year before, and where the newspaper's text names the day, the date was right each
-// time. Of a span one end is enough ("Monday, 21-22 December"). The forms that occur: "Friday (19 December 2026)", "Thursday
-// night, 24 December", "Saturday and Sunday, 26-27 December", "20 December 2026 (Saturday)" and, as a whole answer, "30 दिसंबर,
-// बुधवार को". When only the year is last year's, the year goes: "Thursday, 31 December 2025" in a story of 31 December 2026
+// dates in "When?" had the weekday of the year before. But when the article names only this weekday and no date (own: its words
+// for the day), the date is the AI's own sum, and the day is counted again: the last one of that name or one of the next two,
+// whichever is nearest to the AI's date ("Friday, 2 January" -> "Friday, 1 January"). The weekday of a day far away can be that of
+// another year: "Monday, 2 March" in a story of December. Of a span one end is enough ("Monday, 21-22 December").
+// The forms that occur: "Friday (19 December 2026)", "Thursday night, 24 December", "Saturday and Sunday, 26-27 December",
+// "20 December 2026 (Saturday)" and, as a whole answer, "30 दिसंबर, बुधवार को". When only the year is last year's, the year
+// goes: "Thursday, 31 December 2025" in a story of 31 December 2026
 const SOME_DAYS = `(?:${DAY_RE.source})(?:${TO}(?:${DAY_RE.source}))?`;
 const DAY_PART = "(?: late)? (?:morning|afternoon|evening|night)|(?: की)?(?: देर)? (?:सुबह|दोपहर|शाम|रात)";
 const DAY_AND_DATE = new RegExp(`${SOME_DAYS}(${DAY_PART})?(?:,? ${DATE}| \\(${DATE}\\))|${DATE}(?:, ${SOME_DAYS}(?=(?: को)?[.।]?$)| \\(${SOME_DAYS}\\))`, "gi");
-const onlyRightDays = (s, published) => s.replace(DAY_AND_DATE, (all, part = "") => {
+const FAR_AWAY = 60 * DAY_MS;
+const weekdaysIn = (s) => [...new Set((String(s ?? "").match(new RegExp(DAY_RE, "gi")) || []).map(weekdayNo))];
+const onlyRightDays = (s, published, own = "") => s.replace(DAY_AND_DATE, (all, part = "") => {
   const date = new RegExp(DATE, "i").exec(all)[0];
-  const said = all.match(new RegExp(DAY_RE, "gi")).map(weekdayNo);
+  const names = all.match(new RegExp(DAY_RE, "gi"));
+  const said = names.map(weekdayNo);
   const fits = (d) => {
     const [first, last] = daysOf(d, published).map((day) => day.getUTCDay());
     return said[0] === first || said.at(-1) === last;
   };
   if (fits(date)) return all;
-  return fits(noYear(date)) ? all.replace(date, noYear(date)) : `${date}${part}`;
+  const plain = noYear(date);
+  if (fits(plain)) return all.replace(date, plain);
+  const [sum] = daysOf(plain, published);
+  if (plain === date && Math.abs(sum - published) > FAR_AWAY && [-1, 1].some((n) => fits(`${date} ${sum.getUTCFullYear() + n}`))) return all;
+  if (said.length === 1 && weekdaysIn(own).join() === `${said[0]}` && !new RegExp(DATE, "i").test(own)) {
+    const back = (istDate(published).getUTCDay() - said[0] + 7) % 7;
+    const [day] = [0, 7, 14].map((n) => istDate(published + (n - back) * DAY_MS)).sort((a, b) => Math.abs(a - sum) - Math.abs(b - sum));
+    return dayName(day, /[a-z]/i.test(names[0]) ? "en" : "hi").replace(",", `${part},`);
+  }
+  return `${date}${part}`;
 });
+// Is a date in these words the day that the article calls "on Tuesday"? (29 December, when it came out on Thursday the 31st)
+export function isDayOf(words, own, published) {
+  const [day, another] = weekdaysIn(own);
+  const dates = words.match(new RegExp(DATE, "gi")) || [];
+  return day >= 0 && another === undefined && published > 0 && dates.length > 0 && dates.every((d) => daysOf(d, published).every((x) => x.getUTCDay() === day && Math.abs(x - istDate(published)) < 7 * DAY_MS));
+}
 // "3 January to 4" (made from "January 3 to 4") -> "3 to 4 January"; "29 December and 30, 2026" -> "29 and 30 December 2026".
 // Not "28 December to 30 December"
 const CUT_SPAN = new RegExp(`(\\d{1,2}) (${MONTHS.en.join("|")})(${TO})(\\d{1,2})(?:,(?= 20\\d\\d)|(?=\\.?$| \\())`, "g");
 const wholeSpans = (s) => s.replace(CUT_SPAN, (all, first, month, to, last) => (Number(first) < Number(last) ? `${first}${to}${last} ${month}` : all));
 // ("Today, Saturday" had become "Saturday, 2 January, Saturday")
-const rightDate = (s, published) => (isNotSaid(s) || !(published > 0) ? s : onlyRightDays(wholeSpans(s).replace(/^(\p{L}+), (.+), \1$/u, "$1, $2"), published));
+const rightDate = (s, published, own) => (isNotSaid(s) || !(published > 0) ? s : onlyRightDays(wholeSpans(s).replace(/^(\p{L}+), (.+), \1$/u, "$1, $2"), published, own));
 
-export function withDate(answer, lang, published, what = "") {
+// what: the answer to "What?"; own: the article's own words for the day
+export function withDate(answer, lang, published, what = "", own = "") {
   let s = String(answer ?? "");
   if (isNotSaid(s) || !(published > 0)) return s;
   const out = istDate(published);
   const year = out.getUTCFullYear();
   // "December 24" -> "24 December"
   s = s.replace(new RegExp(`\\b(${MONTHS.en.join("|")}) (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`, "gi"), "$2 $1");
-  s = rightDate(s, published);
+  s = rightDate(s, published, own);
   // "24 December 2026" -> "24 December", but "27 January 2026" in December 2026 keeps its year: without it, it would be the next one
   s = s.replace(new RegExp(`(\\d{1,2} (?:${[...MONTHS.en, ...MONTHS.hi].join("|")})),? ${year}(?!\\d)`, "gi"), (all, date) => (daysOf(date, published)[0].getUTCFullYear() === year ? date : all));
   if (MONTH_RE.test(s) || REPEATS.test(s)) return s;
@@ -148,6 +170,8 @@ export function withDate(answer, lang, published, what = "") {
 const DATES = new RegExp(DATE, "g");
 const NOT_SURE = /rumou?r|claim|postpone/i;
 const DAILY = /\b(?:prices?|rates?|gold|silver|bullion|petrol|diesel|crude|oil|lpg|sensex|nifty|markets?|mandi|shares|stocks|rupee|bitcoin|vegetables?|onions?|tomato(?:es)?|wheat|jute|weather|cold ?waves?|fog|rains?|rainfall|snowfall|temperatures?|heat ?waves?|aqi|air quality|horoscope)\b/i;
+// A day of the past: "2 मार्च को हुई ठगी की FIR 9 महीने बाद", "Bridge closed since April 1 opens". Without a year it would be next year's
+const OVER = { hi: /¤ (?:को|से|तक) (?:[^\s,]+ ){0,2}?(?:हुआ|हुई|हुए|था|थी|थे|गया|गई|गए|लापता)(?=[\s,]|$)/, en: /\bsince ¤/i };
 const KINDS_OF_DAY = { को: "on", से: "from", तक: "until" };
 const AROUND_DAY = { on: ["", ""], from: ["From ", " से"], until: ["Until ", " तक"], by: ["By ", " तक"] };
 export function headlineDay(heads, published) {
@@ -156,6 +180,7 @@ export function headlineDay(heads, published) {
   const days = published > 0 ? dates.flatMap((d) => daysOf(d, published)) : [];
   const [hi, en] = both.map((h) => h.replace(DATES, "¤")); // (the day's place in the headline)
   if (new Set(days.map(Number)).size !== 1 || Number(days[0]) + DAY_MS <= Number(istDate(published)) || /,(?!\d).*¤/.test(`${hi}\n${en}`) || NOT_SURE.test(en) || DAILY.test(en)) return null;
+  if (days[0] > istDate(published) && (OVER.hi.test(hi) || OVER.en.test(en))) return null;
   const word = hi.includes("¤") ? /¤ (को|से|तक)(?=$|[ ,])(?! पहले)/.exec(hi)?.[1] : /\b(on|from|by|until) ¤/i.exec(en)?.[1].toLowerCase();
   if (!word) return null;
   const kind = KINDS_OF_DAY[word] || word;
@@ -265,14 +290,14 @@ export function misfits(i, hi, en) {
 }
 
 // Puts the answers of one text right, those of both languages together, because both must say the same.
-// a: { hi: { h, q }, en: { h, q } }, one of them may be missing; published: when it came out (ms)
+// a: { hi: { h, q }, en: { h, q } }, one of them may be missing; published: when it came out (ms); own: the newspaper's words
 const [HOW_LONG, HOW_OLD] = [QUESTIONS.indexOf("how_long"), QUESTIONS.indexOf("how_old")];
-export function rightAnswers(a, published) {
+export function rightAnswers(a, published, own) {
   const sides = [a.hi, a.en].filter(Boolean);
   const said = (i) => sides.some(({ q }) => !isNotSaid(q[i]));
   const fails = (i) => misfits(i, a.hi?.q[i], a.en?.q[i]);
   const put = (i, answers) => ["hi", "en"].forEach((l) => a[l] && (a[l].q[i] = answers[l]));
-  for (const { q } of sides) q[WHEN] = rightDate(q[WHEN], published);
+  for (const { q } of sides) q[WHEN] = rightDate(q[WHEN], published, own);
   // (an age belongs under "How old?", not "How long?")
   if (fails(HOW_LONG)) for (const { q } of sides) if (onlyAge(bare(q[HOW_LONG])) && isNotSaid(q[HOW_OLD])) q[HOW_OLD] = q[HOW_LONG];
   QUESTIONS.forEach((_, i) => fails(i) && put(i, NOT_SAID));
@@ -286,12 +311,12 @@ export function rightAnswers(a, published) {
 
 // The same for a saved story, and for the answers that other newspapers filled in (fillGaps in join.mjs): one goes when it doesn't
 // fit, or when the story has an answer of its own now. Returns whether something changed. A second time, nothing changes
-export function repairAnswers(story) {
+export function repairAnswers(story, own) {
   const { a, fill, p } = story;
   if (!a) return false;
   const texts = () => JSON.stringify([a.hi.q, a.en.q, story.fill]);
   const before = texts();
-  rightAnswers(a, p);
+  rightAnswers(a, p, own);
   const when = fill?.q?.[WHEN];
   if (when) for (const l of ["hi", "en"]) when[l] = rightDate(when[l], p);
   for (const [i, x] of Object.entries(fill?.q || {})) if (misfits(i, x.hi, x.en) || [a.hi, a.en].some(({ q }) => !isNotSaid(q[i]))) delete fill.q[i];

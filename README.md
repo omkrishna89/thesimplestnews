@@ -164,8 +164,9 @@ The Worker only works for thesimplestnews.com.
 
 The Worker asks **Cloudflare's own free AI** first (a free daily allowance of "neurons"), and Google's free **Gemma** only as a backup:
 - **Headlines and search words:** Google's Gemma 4 26B on Cloudflare (1 to 3 seconds for 10 headlines; about 1 neuron a headline), then
-  Mistral Small 3.1, then SEA-LION. Many headlines go in questions of 10, all at the same time. A model that needs more than 12 seconds,
-  is busy or fails rests for 10 minutes and the next one is asked (at most 3). (Until 2 January 2027 Mistral was the first: it changed the
+  Mistral Small 3.1 (and SEA-LION, while one of the two rests). Many headlines go in questions of 10, all at the same time. After 7
+  seconds without an answer the next model is asked (at most 3 for a question). A model that is busy or fails rests for 10 minutes, a slow
+  one after its second late answer in a row. When nobody answers, the website asks once more after a minute. (Until 2 January 2027 Mistral was the first: it changed the
   meaning of about 18 of 100 headlines, Gemma 4 with the new rules of about 4.)
 - **Paragraph and answers of a story:** the same models (good simple Hindi, about 45 neurons a story). The page shows each part as soon as it is written. If nothing comes within 9 seconds, the next model is asked.
 
@@ -207,7 +208,8 @@ To check that all feeds still work: `node scripts/check-feeds.mjs` (see section 
      stand there, then the right ones; one pair for English and one for Hindi):
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "change": { "Lucknow": "Barabanki", "लखनऊ": "बाराबंकी" }, "date": "17 Nov 2026" }`
    - **Or have it written again** by Gemini, when the whole text is wrong. The story keeps its old text until the new one is
-     there, mostly with the next update. For one more new text later, change the date:
+     there, mostly with the next update (the robot notes in its database, `followed`, what it has done). For one more new text
+     later, change the date:
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "again": true, "date": "17 Nov 2026" }`
    - **Or add a correction note** at the top of the story, in both languages (also together with `"change"` or `"again"`):
      `{ "story": "https://thesimplestnews.com/story/96665c1da439/", "note_en": "The district is Barabanki, not Lucknow.", "note_hi": "ज़िला बाराबंकी है, लखनऊ नहीं।", "date": "17 Nov 2026" }`
@@ -270,6 +272,14 @@ The borders are only good for finding a district's name: never draw them as a ma
   Each run leaves a short note in the database (`db.runLog`: Gemini's tries, stories written, `cfWrote` by Cloudflare, and
   Google's own words when it stops for the day). The log shows the tokens each run used — what a paid plan would charge.
   Settings: `config/site.json` → `gemini` and `rewrite`.
+- **Feeds that don't answer:** the server of Dainik Bhaskar refuses about 3 of 4 requests since 27 December 2026. A feed that answered
+  during the last day is asked again in the next run, and when it has been silent for 70 minutes, a second time in the same run (that
+  makes a run at most a minute longer). After a whole day without an answer, or when a server says "too many requests", the robot asks
+  less and less often, up to once in 6 hours. When 12 feeds of one server give no answer in time, its other feeds wait for the next run.
+  In the log: "[feeds]".
+- **What belongs to Govt Schemes:** only news about what people can get from the government (money, help, a house, a loan, cheaper power)
+  and how to get it. Since 2 January 2027 Gemini has this clearer rule; the stories that were in this group before are sorted again once,
+  a few in every run (`db.resort` in the database; in the log: "[sort]").
 - **The same news from several newspapers:** every report is written like any other story (only one with nearly the same title in the
   same newspaper is not, unless it is about another district, or came out on another day with other numbers in its title). At the end of
   a run the robot compares the new ones with all reports of the two days before: first their words, Hindi and English
@@ -310,7 +320,8 @@ The borders are only good for finding a district's name: never draw them as a ma
   `scripts/lib/spelling.mjs`). Together with the repairs of amounts and of answers that don't fit their question (`scripts/lib/answers.mjs`)
   they are in `scripts/lib/repair.mjs`. Stories that are saved already, and the older days, get these repairs once; after an
   improvement, a higher `TEXT_CHECK` in that file lets the robot look through all of them once more.
-- **The day in "When?"** needs no AI either: "Monday, 30 December" loses its weekday when that day was a Wednesday, and when the headline
+- **The day in "When?"** needs no AI either: "Monday, 30 December" loses its weekday when that day was a Wednesday. When the newspaper
+  itself names only the weekday, the weekday is right, and the robot counts the date again. And when the headline
   names a coming day ("to protest on 19 Jan"), that day is the answer, not the one on which it was announced.
 - **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
   The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
@@ -341,10 +352,11 @@ The borders are only good for finding a district's name: never draw them as a ma
   4. *A second reading:* `gemini-3.1-flash-lite`, the model that also compares the newspapers' reports, reads the new stories once more
      next to their articles, 9 a request, with the numbers and people that the article doesn't have marked (`scripts/lib/proof.mjs`). It
      must copy the article's words as a proof. The robot uses a correction only when that proof is really in the article, and when the new
-     words bring no name or number that the article doesn't have. A text that is about something else is written again. Comparing reports
+     words bring no name or number that the article doesn't have (only an invented detail may go without a proof: nobody can copy what
+     is not there). A text that is about something else is written again. Comparing reports
      comes first: the second reading gets only the requests that are left of this model's 500 a day, which is enough for most stories.
   In a test with 36 stories that had a mistake, the second reading found half of them: it makes mistakes rarer, it doesn't end them.
-  In the log: "[proof]", with every change, and every correction that was not used and why; in `db.runLog`: `proof` (stories read a second
+  In the log: "[proof]", with the changes, and the corrections that were not used and why (long lists are cut); in `db.runLog`: `proof` (stories read a second
   time) and `facts` (details put right).
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one

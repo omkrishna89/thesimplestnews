@@ -6,8 +6,10 @@
 //     English — within this run's share of the free limit
 //     (when Gemini can't — still busy after waiting, or its free limit for today used up — Cloudflare's free AI
 //     writes, within the robot's part of its free daily allowance)
-//  4. finds the stories of several newspapers that tell the same news, and makes one story of them (scripts/lib/join.mjs)
-//  5. forgets the days before the 7 newest (written or not, so the search finds a whole week) when they are saved
+//  4. looks for mistakes: a second reading of the new stories next to their articles by another free Gemini model (proof.mjs),
+//     the offices of politicians (offices.mjs), other repairs without AI (repair.mjs), the editor's corrections (corrections.mjs)
+//  5. finds the stories of several newspapers that tell the same news, and makes one story of them (join.mjs)
+//  6. forgets the days before the 7 newest (written or not, so the search finds a whole week) when they are saved
 //     among the older days (scripts/old.mjs), and saves everything in .data/db.json.gz
 // Options: --no-fetch (skip feeds), --no-ai (skip Gemini), MOCK_AI=1 (fake answers, for testing the site only)
 import { hindiDates, inHindi, isNotSaid } from "./lib/answers.mjs";
@@ -111,6 +113,9 @@ function addStory(feed, item) {
 const DAY = 24 * 3600e3;
 const SILENT = 70 * 60e3; // (an hour and a little more: no run is exactly on time)
 const FEED_PAUSE_MS = Number(process.env.FEED_PAUSE_MS || 3000); // before every second request
+const FEED_WAIT_MS = Number(process.env.FEED_WAIT_MS || 20000); // a server gets 20 seconds for its answer …
+const QUIET = 12; // … and after 12 feeds without one in the same run its other feeds are left out (Amar Ujala has 245: that was 8 minutes)
+const hostOf = (feed) => (URL.canParse(feed.url) ? new URL(feed.url).host : ""); // ("": a slip in config/sources.json. Only this feed fails)
 const AGAIN_MS = 12 * FEED_PAUSE_MS; // the last one begins after so long and takes at most 20 seconds: less than a minute more a run
 
 // The feeds of one server, spread over the whole reading: Dainik Bhaskar's stand one after the other in config/sources.json,
@@ -118,7 +123,7 @@ const AGAIN_MS = 12 * FEED_PAUSE_MS; // the last one begins after so long and ta
 function spread(feeds) {
   const servers = new Map();
   for (const f of feeds) {
-    const { host } = new URL(f.url);
+    const host = hostOf(f);
     (servers.get(host) || servers.set(host, []).get(host)).push(f);
   }
   const place = new Map([...servers.values()].flatMap((fs) => fs.map((f, i) => [f, (i + 0.5) / fs.length])));
@@ -131,22 +136,25 @@ async function readFeeds() {
     const st = db.feeds[f.id];
     if (!st?.last) return true;
     const every = f.every || 30; // minutes
-    // a feed that didn't answer for a day is tried less and less often (up to once in 6 hours)
-    const wait = !st.fail ? every : now - st.ok < DAY ? 30 : Math.min(6 * 60, every * 2 ** Math.min(st.fail, 4));
+    // a feed that didn't answer for a day, or that says "too many requests", is tried less and less often (up to once in 6 hours)
+    const wait = !st.fail || (now - st.ok < DAY && st.err !== "HTTP 429") ? every : Math.min(6 * 60, every * 2 ** Math.min(st.fail, 4));
     return now - st.last >= (wait - 5) * 60e3;
   });
   log(`[feeds] ${due.length} of ${FEEDS.length} feeds are due`);
   let added = 0;
   const failed = (feeds) => feeds.filter((f) => db.feeds[f.id].fail);
+  const late = new Map(); // server -> how many of its feeds got no answer in time
+  const isQuiet = (feed) => late.get(hostOf(feed)) >= QUIET;
   const read = async (feed) => {
     const st = (db.feeds[feed.id] ||= {});
     st.last = now;
     try {
+      if (isQuiet(feed)) throw new Error("its server doesn't answer");
       if (!(await allowedByRobots(feed.url))) throw new Error("robots.txt says no");
       const headers = {};
       if (st.etag) headers["if-none-match"] = st.etag;
       if (st.lm) headers["if-modified-since"] = st.lm;
-      const res = await get(feed.url, { timeout: 20000, headers });
+      const res = await get(feed.url, { timeout: FEED_WAIT_MS, headers });
       if (res.status === 304) {
         st.fail = 0;
         st.ok = now;
@@ -164,6 +172,7 @@ async function readFeeds() {
       st.items = items.length;
       st.newest = Math.max(...items.map((i) => i.published).filter(Number.isFinite), st.newest || 0);
     } catch (err) {
+      if (err.name === "TimeoutError") late.set(hostOf(feed), (late.get(hostOf(feed)) || 0) + 1);
       st.fail = (st.fail || 0) + 1;
       st.err = String(err.message || err).slice(0, 120);
     }
@@ -172,7 +181,7 @@ async function readFeeds() {
 
   // once more, one after the other, the one that has been silent for the longest time first
   const silence = (f) => now - db.feeds[f.id].ok;
-  const silent = failed(due).filter((f) => silence(f) > SILENT && silence(f) < DAY).sort((a, b) => silence(b) - silence(a));
+  const silent = failed(due).filter((f) => silence(f) > SILENT && silence(f) < DAY && !isQuiet(f)).sort((a, b) => silence(b) - silence(a));
   const until = Date.now() + AGAIN_MS;
   const again = [];
   for (const feed of silent) {
@@ -219,6 +228,12 @@ function dropTwins() {
     n++;
   }
   if (n) log(`[dedupe] ${n} stories have nearly the same title as another one of the same newspaper, or as one that is not on this site`);
+}
+
+// Where a story happened, from what is known about it now: in which lists it is
+function putPlace(s) {
+  s.loc = locate(s);
+  s.sc = scopeOf(s, s.loc);
 }
 
 // ---------- 2 + 3. read articles and let Gemini write ----------
@@ -276,8 +291,7 @@ function apply(story, r, model) {
   const all = r.groups?.length ? [...new Set([...r.groups, ...ours(story.gh)])].slice(0, 4) : [];
   const groups = onlyScams(all);
   story.a = { hi: r.hi, en: r.en, g: groups, imp: r.imp, scope: r.scope, place: r.place, m: model, at: Date.now() };
-  story.loc = locate(story);
-  story.sc = scopeOf(story, story.loc);
+  putPlace(story);
   // Having read the whole story, Gemini can find it is not news for this site after all
   if (!groups.length) return leaveOut(story);
   story.s = "ok";
@@ -404,9 +418,10 @@ async function sortNew(maxRequests, geminiOff = false) {
         } else runStats.sortBusy++;
         log(`[sort] Gemini: ${String(err.message).slice(0, 160)}`);
         if (!(err instanceof QuotaError) && part.length > SORT_SMALL && Date.now() - started < RUN_BUDGET_MS / 2) {
-          // a busy Gemini takes small requests more easily: the same headlines again, 50 at a time
+          // a busy Gemini takes small requests more easily: the same new headlines again, 50 at a time
           const small = [];
-          for (let j = 0; j < part.length; j += SORT_SMALL) small.push(part.slice(j, j + SORT_SMALL));
+          const own = part.filter((it) => !it.again);
+          for (let j = 0; j < own.length; j += SORT_SMALL) small.push(own.slice(j, j + SORT_SMALL));
           queue.unshift(...small);
           log(`[sort] trying again with ${small.length} smaller requests of ${SORT_SMALL}`);
           await sleep(15e3);
@@ -760,6 +775,7 @@ async function readAgain(fresh) {
       others.push(`"${s.a.en.h}" (${s.id})`);
       s.s = "new";
       delete s.a;
+      putPlace(s); // (that was the other event's place)
       return;
     }
     const facts = correct(s.a, p.mistakes);
@@ -801,6 +817,14 @@ function repairSaved() {
   log(`[check] saved stories: ${broken.length} with broken Hindi are written again`);
   log(`[check] ${better.length} damaged words put right: ${better.join(", ")}`);
 }
+// (a damaged record is never a reason to lose the stories of a run)
+function guard(check) {
+  try {
+    check();
+  } catch (err) {
+    log(`[check] ${err.stack || err}`);
+  }
+}
 // The same for the other repairs, behind the editor's corrections (which name the wrong words as they stood there). What says an
 // amount in two ways is only in the log: only the editor can tell what is right
 function repairOlder() {
@@ -824,7 +848,10 @@ function followCorrections() {
   let words = 0;
   for (const s of db.stories) {
     if (!s.a) continue;
-    if (changeTexts(s, changes)) words++;
+    if (changeTexts(s, changes)) {
+      words++;
+      putPlace(s); // (the right words can be those of its place)
+    }
     const asked = s.s === "ok" && Object.values(againOf(s, again)).join();
     if (!asked) delete s.redo;
     else if (s.redo !== asked) Object.assign(s, { redo: asked, tr: 0 });
@@ -1009,7 +1036,7 @@ async function ai() {
   const sorted = await sortNew(Math.min(SORT_MAX, budget), geminiOff);
   await writeStories(budget - sorted, geminiOff);
   await fixLetters().catch((err) => log(`[letters] ${err.stack || err}`)); // (never a reason to lose the stories of this run)
-  checkOffices();
+  guard(checkOffices);
   await joinReports(geminiOff).catch((err) => log(`[join] ${err.stack || err}`));
   saveTries();
   db.aiShape.v = requestShapes.get();
@@ -1066,8 +1093,7 @@ function fixPlaces() {
       if (!k.endsWith("_hi")) moved = true;
     }
     if (!moved) continue;
-    s.loc = locate(s);
-    s.sc = scopeOf(s, s.loc);
+    putPlace(s);
     stories++;
   }
   let learned = 0;
@@ -1083,12 +1109,7 @@ function fixPlaces() {
 
 // unsummarized stories still need a place
 function locateAll() {
-  for (const s of db.stories) {
-    if (!s.loc) {
-      s.loc = locate(s);
-      s.sc = scopeOf(s, s.loc);
-    }
-  }
+  for (const s of db.stories) if (!s.loc) putPlace(s);
 }
 
 // Two timers can start this: the outside timer (cron-job.org, every 30 minutes) and GitHub's own timer (backup).
@@ -1104,7 +1125,7 @@ await trends();
 dropTwins();
 repairSaved();
 followCorrections();
-repairOlder();
+guard(repairOlder);
 locateAll();
 await ai();
 fixPlaces(); // (the new stories' places, too)

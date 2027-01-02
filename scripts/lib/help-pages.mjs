@@ -115,7 +115,7 @@ ${credits}
 <li>हर 30 मिनट में हमारा रोबोट नई हेडलाइन इकट्ठा करता है।</li>
 <li>Google Gemini (AI) हर हेडलाइन को हमारे विषयों में बांटता है (Gemini व्यस्त हो तो Cloudflare के मुफ़्त AI); बाकी छोड़ दी जाती हैं।</li>
 <li>Gemini (व्यस्त हो तो ${backup}) मूल खबर पढ़कर सबसे छोटा शीर्षक, एक छोटा पैराग्राफ़ और 15 सवालों के छोटे जवाब (क्या, कौन, किसे, किसका, कब, क्यों, कौन-सा, कहां, कैसे, कितने, कितना, कितने समय तक, कितनी बार, कितनी दूर, कितना पुराना) हिंदी और अंग्रेज़ी में लिखता है — सिर्फ़ मूल खबर की बातों से। जो बात मूल खबर में नहीं है, वहां “जानकारी नहीं” लिखा होता है।</li>
-<li>Google का एक और AI ज़्यादातर नए सार मूल खबर से दोबारा मिलाता है। जो बात मूल खबर से अलग मिले, वह ठीक की जाती है।</li>
+<li>Google का एक और AI ज़्यादातर नए सार मूल खबर से दोबारा मिलाता है। उसे जो गलतियां मिलती हैं, उनमें से ज़्यादातर ठीक कर दी जाती हैं।</li>
 <li>हर खबर के साथ उसका स्रोत और मूल खबर का लिंक होता है।</li>
 </ol>
 <p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Google का Gemma या Mistral) आसान शब्दों में लिखता है, और खबर खोलने पर उसका छोटा पैराग्राफ़ और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
@@ -138,7 +138,7 @@ ${credits}
 <li>Every 30 minutes our robot collects new headlines.</li>
 <li>Google Gemini (AI) sorts each headline into our topics (when Gemini is busy, free AI on Cloudflare does it); the rest is left out.</li>
 <li>Gemini (or ${backup}, when Gemini is busy) reads the original article and writes the shortest headline, one short paragraph and short answers to 15 questions (what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far and how old) in Hindi and English — using only facts from the original. When the original does not say something, the answer is “Not mentioned”.</li>
-<li>Another AI model from Google compares most new summaries with the original article once more. Details that differ from it are corrected.</li>
+<li>Another AI model from Google compares most new summaries with the original article once more. Most of the mistakes that it finds are corrected.</li>
 <li>Every story shows its source and links to the original article.</li>
 </ol>
 <p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Google's Gemma or Mistral) also writes the headlines of other websites' stories in simple words, and a short paragraph and the answers when you open one; the original headline and the full story are on that website.</p>

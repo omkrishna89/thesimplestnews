@@ -4,7 +4,7 @@
 // when everything can be checked without an AI: the wrong words stand in our text, the proof stands in the article, and every
 // number and every name of the new words, too.
 import { amounts } from "./amounts.mjs";
-import { isNotSaid, QUESTIONS, WHERE } from "./answers.mjs";
+import { isDayOf, isNotSaid, QUESTIONS, WHERE } from "./answers.mjs";
 import { putWords } from "./corrections.mjs";
 import { officesIn } from "./offices.mjs";
 import { STATES } from "./places.mjs";
@@ -154,6 +154,8 @@ const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|जन�
 const DATES = new RegExp(`\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})(?:,?\\s+\\d{4})?|(?:${MONTH})\\s+\\d{1,2}(?:,?\\s+\\d{4})?|\\b20\\d\\d\\b|\\d{1,2}:\\d{2}`, "g");
 const PERSON = /(?<![\p{L}\p{M}])\p{Lu}[\p{L}.'’-]+(?: \p{Lu}[\p{L}.'’-]+){1,3}/gu;
 const SAID_IN_WORDS = 12; // ("दो लोग", "three people": a small number often stands there in words)
+const MONTHS = "January जनवरी|February फरवरी|March मार्च|April अप्रैल|May मई|June जून|July जुलाई|August अगस्त|September सितंबर|October अक्टूबर|November नवंबर|December दिसंबर".split("|").map((m) => m.split(" "));
+const monthsIn = (t) => MONTHS.flatMap((names, i) => (names.some((m) => new RegExp(`(?<![\\p{L}\\p{M}])${m}(?![\\p{L}\\p{M}])`, "u").test(t)) ? [i] : []));
 const PLACES = new Set([...Object.values(STATES).map((s) => s.en), ...Object.keys(config("countries.json").hi)]); // ("Uttar Pradesh": our text names the state for a reader far away)
 export function notFound(s) {
   const source = `${s.title} ${s.text}`;
@@ -188,7 +190,9 @@ function officeFits(from, to, source) {
   return is.length > 0 && is.every(isIn) && !was.some(isIn);
 }
 
-// Why a correction is not used, or "" when it may be. story: { title, text, … }, v: our text in its language
+const NOT = /(?:^| )(?:not|no|never|without|नहीं|न|ना|बिना)(?= |$)/;
+const TITLE_HI = /मंत्री|^(?:सीएम|पीएम|डिप्टी|पूर्व|नेता)$/;
+// Why a correction is not used, or "" when it may be. story: { title, text, published, … }, v: our text in its language
 export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   const source = `${story.title} ${story.text}`;
   const [from, to] = [plain(wrong), plain(right)];
@@ -216,22 +220,42 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
     const strange = gone.filter((w) => /\p{L}/u.test(w) && !isThere(w));
     const others = [...said.amounts, ...said.small].filter((n) => ![...now.all, ...there.all].some((x) => near(n, x)));
     const known = [...said.amounts, ...said.small].some((n) => !now.all.includes(n) && there.all.some((x) => near(n, x)));
+    if (NOT.test(letters(from)) && !NOT.test(letters(to))) return "a \"not\" would go";
     if (kind !== "invented" || words(to).some((w) => !words(from).includes(w)) || known || !(strange.length || others.length)) return "the proof is not in the article";
   }
+  // Another number than ours (not ours with a lost zero or another unit) can be the article's number for something else: "25.85
+  // billion transactions in December" is not its "25.47 अरब", which it tells about October. So the proof must say what it counts
+  const isShifted = said.all.some((x) => now.all.some((y) => Math.round(Math.log10(y / x)) && Math.abs(Math.log10(y / x) - Math.round(Math.log10(y / x))) < 0.06));
+  if (kind === "number" && !isShifted) {
+    if (quoted.rest.split(" ").filter((w) => /[\p{L}\p{M}]{2}/u.test(w)).length < 2) return "the proof is only a number";
+    const months = own.filter((t) => t.includes(from)).flatMap(monthsIn);
+    if (months.length && !monthsIn(article).some((m) => months.includes(m))) return "the proof is about another time";
+  }
   if (isDeva(to) !== (lang === "hi") && /\p{L}/u.test(to)) return "the wrong language";
-  if (kind === "office" && FORMER.test(from) && !FORMER.test(to) && FORMER.test(source)) return "the article has a former office, too";
+  if (kind === "office") {
+    if (FORMER.test(from) && !FORMER.test(to) && FORMER.test(source)) return "the article has a former office, too";
+    if (officeFits(to, from, source)) return "the article gives this person our office";
+    // ("Samrat Choudhary" → "CM Samrat Choudhary", and our text says "Bihar minister Samrat Choudhary")
+    const named = (t) => officesIn(t).filter((x) => x.who);
+    if (!officesIn(from).length && named(to).some((x) => own.flatMap(named).some((y) => y.who === x.who))) return "the name has an office already";
+  }
   if (to.length > 2 * from.length + 40) return "too long";
   // one word that stands here for several ("minister" → "chief minister")
   const times = own.join("\n").toLowerCase().split(from.toLowerCase()).length - 1;
-  if (times > 1 && !/[\s\d]/.test(from) && !/^\p{Lu}/u.test(from) && ["office", "who", "name"].includes(kind)) return "it could mean several";
+  if (times > 1 && !/[\s\d]/.test(from) && (kind === "office" || (!/^\p{Lu}/u.test(from) && ["who", "name"].includes(kind)))) return "it could mean several";
   // every new amount is worth as much as one of the article, or as one that we have already; the other numbers stand there
   const values = [...there.all, ...said.amounts];
   if (now.amounts.some((x) => !values.some((y) => near(x, y)))) return "an amount that is not in the article";
   const known = new Set([...numbersIn(source), ...numbersIn(from)]);
-  if (kind !== "day" && now.small.some((n) => !known.has(n))) return "a number that is not in the article";
-  // … and every new name, in the article's spelling or by its sound (an English text about a Hindi article)
-  const strange = namesIn(to).filter((w) => !isThere(letters(w)) && !letters(from).includes(letters(w)));
-  if (strange.length) return `a name that is not in the article: ${strange.join(", ")}`;
+  // (or the date is the day that the article calls "on Tuesday")
+  if (now.small.some((n) => !known.has(n)) && !(kind === "day" && isDayOf(to, article, story.published))) return "a number that is not in the article";
+  // … and every new name, in the article's spelling or by its sound (an English text about a Hindi article). The first word is
+  // one, too, when it is followed by another one: "Nitish Kumar"
+  const isName = ["name", "who", "office", "place"].includes(kind);
+  const strange = namesIn(isName && /^\p{Lu}[\p{L}.'’-]+ \p{Lu}/u.test(to) ? `x ${to}` : to).filter((w) => !isThere(letters(w)) && !letters(from).includes(letters(w)));
+  // (Hindi has no capital letters: of the new words of a name one must stand there)
+  const added = isName && lang === "hi" && isDeva(source) ? letters(to).split(" ").filter((w) => w.length > 2 && !letters(from).split(" ").includes(w) && !TITLE_HI.test(w)) : [];
+  if (strange.length || (added.length && !added.some(isThere))) return `a name that is not in the article: ${(strange.length ? strange : added).join(", ")}`;
   return "";
 }
 
@@ -249,6 +273,10 @@ export const readProof = (list, stories) =>
     const a = list.find((x) => Number(x?.n) === i + 1);
     if (!a) return null;
     const mistakes = (Array.isArray(a.mistakes) ? a.mistakes : []).filter((m) => m && LANGS[m.lang]).map((m) => ready(m, s[m.lang])).map((m) => ({ ...m, why: whyNot(m, s, s[m.lang]) }));
+    // ("12 people" → "5 people" and "5 people" → "12 people", one after the other: both would be 12)
+    const used = mistakes.filter((m) => !m.why);
+    const isIn = (x, t) => plain(t).includes(plain(x.ours));
+    for (const m of used.filter((m) => used.some((x) => x !== m && x.lang === m.lang && isIn(x, m.right) && !isIn(x, m.ours)))) m.why = "another correction changes these words, too";
     return { fits: a.fits !== false, mistakes };
   });
 

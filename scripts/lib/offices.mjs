@@ -61,7 +61,12 @@ const offices = (text, l) =>
   });
 
 // … in any text: [{ office: "deputy cm", who }]
-export const officesIn = (text) => LANGS.flatMap((l) => offices(plain(text), l)).map(({ office, who }) => ({ office, who }));
+export function officesIn(text) {
+  const list = LANGS.flatMap((l) => offices(plain(text), l));
+  // ("CM Samrat Choudhary" is found by the Hindi rules, too, but without the name: that is the same mention)
+  const isPart = (x) => !x.who && list.some((y) => y.who && y.at <= x.at && x.at < y.at + y.length);
+  return list.filter((x) => !isPart(x)).map(({ office, who }) => ({ office, who }));
+}
 
 // What the newspapers wrote: person -> [{ office, at (time), paper }], once for each text
 export function learnOffices(stories) {

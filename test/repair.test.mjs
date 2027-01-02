@@ -32,6 +32,14 @@ test("the article decides about an amount; without one the headline and the summ
   assert.equal(repairTexts({ ...structuredClone(s), x: "" }, "तालाब की खबर . सरकार ने 30 लाख रुपये दिए").length, 2, "(the article)");
 });
 
+test("the newspaper names only the weekday: the day is counted again", () => {
+  const s = pond({ x: "गांव को मंगलवार को 30 लाख रुपये मिले" });
+  s.a.hi.q[WHEN] = "मंगलवार, 30 दिसंबर";
+  s.a.en.q[WHEN] = "Tuesday, 30 December";
+  repairTexts(s);
+  assert.deepEqual([s.a.hi.q[WHEN], s.a.en.q[WHEN]], ["मंगलवार, 29 दिसंबर", "Tuesday, 29 December"]);
+});
+
 test("a story whose Hindi nobody can read: only small slips", () => {
   const s = pond({ bad: 1 });
   assert.deepEqual([repairTexts(s), s.a.en.h, s.a.en.q[WHEN]], [[], "₹30 million for the pond", "Monday, 30 December"]);

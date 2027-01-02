@@ -1,6 +1,11 @@
 // "Trending" (Google Trends India): which topics are kept, how they are written, and how they are ordered.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import { ROOT } from "../scripts/lib/util.mjs";
 import { display, isNoNews, mergeTrends, parseTrends, siteTopics, traffic } from "../scripts/lib/trends.mjs";
 
 const item = (title, n, news) => `<item><title>${title}</title><ht:approx_traffic>${n}</ht:approx_traffic><pubDate>Tue, 3 Nov 2026 23:50:00 -0800</pubDate>${news
@@ -120,4 +125,16 @@ test("Trending on the website: the time of a news link, our own story instead of
   // UPI: 2 stories in Hindi, 1 in English. The story of a link counts, although the words don't find it
   assert.equal(siteTopics([topic("upi", "https://www.aajtak.in/pf-rule")], reports, stories).length, 0, "3 in Hindi, 2 in English");
   assert.equal(siteTopics([topic("upi", "https://www.aajtak.in/pf-rule", "https://paper.example/sim")], reports, stories).length, 1);
+});
+
+test("a news feed without a Hindi name (or with no name) in config/sources.json stops neither the robot nor the website", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-names-"));
+  for (const d of ["scripts", "config", "src"]) fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
+  fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(tmp, "node_modules"));
+  const file = path.join(tmp, "config/sources.json");
+  const { feeds } = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ feeds: [...feeds, { id: "a", url: "https://news.example.com/a", source: { en: "New Paper" } }, { id: "b", url: "https://news.example.com/b" }] }));
+  const out = execFileSync(process.execPath, ["-e", 'import("./scripts/lib/trends.mjs").then((t) => console.log(t.isNoNews("new paper"), t.isNoNews("budget")))'], { cwd: tmp, encoding: "utf8" });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  assert.equal(out.trim(), "true false");
 });

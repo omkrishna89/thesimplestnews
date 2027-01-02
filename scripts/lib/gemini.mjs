@@ -156,8 +156,9 @@ Reply with JSON {"stories":[...]} with exactly one entry for every story, using 
 // scam, the share market and a court: they show the style (above all how hard news is told simply), and the exact shape
 // of the answer. Their names occur nowhere else: in December 2026 they were "Sushila Verma", "Meena Devi" and "Sonapur",
 // and the first one became the victim of a real fraud, the last one took the place of the town of Sonpur. A text with one
-// of these names is not used (clean)
-const EXAMPLE_NAMES = /Ratanvan|रतनवन|Tejvan|तेजवन|Tarulata|तरुलता|Bijlani|बिजलानी|Damyanti|दमयंती|Kolhatkar|कोल्हटकर/i;
+// of these names is not used (clean), unless the newspaper itself has the name, in either language (Sangeeta Bijlani is a
+// real actress)
+const EXAMPLE_NAMES = [/Ratanvan|रतनवन/i, /Tejvan|तेजवन/i, /Tarulata|तरुलता/i, /Bijlani|बिजलानी/i, /Dama?yanti|दमय(?:ं|न्)ती/i, /Kolhatkar|कोल्हटकर/i];
 const EXAMPLE_STORIES = [
   {
     sourceName: "Example Times",
@@ -707,7 +708,7 @@ const firstLine = (text) => {
 };
 
 const outOfQuota = new Set();
-const hanging = new Map(); // model -> how many questions "is it the same news?" in a row it has not answered in time
+const hanging = new Map(); // model -> how many short questions in a row ("is it the same news?", a second reading) it has not answered in time
 // Every request sent to each model in this run, answered or not: Google counts failed tries ("busy") against the
 // free daily limit too, so the day is planned by tries, not only by answers
 const tries = new Map();
@@ -974,13 +975,12 @@ export function clean(a, story = {}) {
     if (hi) hi.q[WHEN] = NOT_SAID.hi;
     if (en) en.q[WHEN] = NOT_SAID.en;
   }
-  if (hi) hi.q[WHEN] = withDate(hi.q[WHEN], "hi", story.published, hi.q[0]);
-  if (en) en.q[WHEN] = withDate(en.q[WHEN], "en", story.published, en.q[0]);
+  if (hi) hi.q[WHEN] = withDate(hi.q[WHEN], "hi", story.published, hi.q[0], a.day_said);
+  if (en) en.q[WHEN] = withDate(en.q[WHEN], "en", story.published, en.q[0], a.day_said);
   rightAnswers({ hi, en }, story.published);
   // nothing but a headline, or nothing at all: not written
   const empty = (x) => !x || (!x.p && x.q.every(isNotSaid));
-  const copied = EXAMPLE_NAMES.exec(JSON.stringify([hi, en]))?.[0];
-  if (copied && !`${story.title} ${story.text}`.toLowerCase().includes(copied.toLowerCase())) return null; // (from the example, not from the story)
+  if (EXAMPLE_NAMES.some((name) => name.test(JSON.stringify([hi, en])) && !name.test(`${story.title} ${story.text}`))) return null; // (from the example, not from the story)
   if (!hi || !en || (empty(hi) && empty(en))) return given.length && given.every((g) => g === OTHER) ? { other: true } : null;
   const imp = Math.max(1, Math.min(10, Math.round(Number(a.importance) || 4)));
   return {

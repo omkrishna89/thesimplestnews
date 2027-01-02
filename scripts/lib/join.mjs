@@ -314,7 +314,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
     return days.reduce((best, day) => (times(day) > times(best) ? day : best), "");
   };
 
-  // 0. A story that was written again because its text told other news (alone: an editor's correction, or the second reading)
+  // 0. A story that was written again because its text told other news (alone: the editor's correction "again")
   // keeps its address and its new text. The reports of the other news leave it, and the answers about the old text are forgotten
   for (const story of all.filter((s) => s.alone)) {
     delete story.alone;

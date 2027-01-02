@@ -24,8 +24,11 @@ const literal = (words) => [...words].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/
 function changer([from, to]) {
   // (NFC: "ज़" is one letter in some texts, and ज with a dot in others)
   const [wrong, right] = [from, to].map((t) => t.replaceAll("**", "").normalize("NFC"));
+  // (never a part of a word, and a number never a part of another one: "12" is not in "₹12,500" or "3.12 km")
   const isLetter = (c) => new RegExp(LETTER, "u").test(c);
-  const whole = (isLetter([...wrong][0]) ? `(?<!${LETTER})` : "") + literal(wrong) + (isLetter([...wrong].at(-1)) ? `(?!${LETTER})` : ""); // (never a part of a word)
+  const isDigit = (c) => /\d/.test(c);
+  const [first, last] = [[...wrong][0], [...wrong].at(-1)];
+  const whole = (isLetter(first) ? `(?<!${LETTER}${isDigit(first) ? "|\\d[.,]" : ""})` : "") + literal(wrong) + (isLetter(last) ? `(?!${LETTER}${isDigit(last) ? "|[.,]\\d" : ""})` : "");
   // (the right words can contain the wrong ones, and the robot comes here with every run: "Yadav" -> "Akhilesh Yadav")
   const re = new RegExp(right.includes(wrong) ? `(?<done>${literal(right)})|${whole}` : whole, "gu");
   const isBold = (part) => part.split("**").length % 2 === 0;
@@ -54,9 +57,14 @@ export function putWords(v, list) {
   }
   return JSON.stringify(v) !== before;
 }
+// … and in the details of its place: a wrong district stands there, too
 export function changeTexts(s, changes) {
   const list = idsOf(s).flatMap((id) => changes.get(id) || []);
-  return list.length && s.a ? [s.a.hi, s.a.en].map((v) => putWords(v, list)).includes(true) : false;
+  if (!list.length || !s.a) return false;
+  const before = JSON.stringify(s.a);
+  for (const v of [s.a.hi, s.a.en]) putWords(v, list);
+  for (const put of list.map(changer)) for (const [k, name] of Object.entries(s.a.place || {})) if (typeof name === "string") s.a.place[k] = put(name);
+  return JSON.stringify(s.a) !== before;
 }
 
 // followed: { id: date } of the stories that have been written again since (the database keeps them: db.followed)

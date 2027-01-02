@@ -12,7 +12,8 @@
 // Optional plain-text variables: AI_MODEL = Cloudflare models to use, in order (e.g. @cf/mistralai/mistral-small-3.1-24b-instruct).
 // GEMMA_MODEL = Google models to use, in order (e.g. gemma-4-26b-a4b-it,gemma-3-27b-it).
 // Empty = the Worker lists Google's Gemma models itself: the fast new ones first.
-// A model that is busy, fails or takes more than 12 seconds rests for 10 minutes, and the next one is asked.
+// A model that is busy, fails or takes more than 12 seconds rests for 10 minutes, and the next one is asked. (For headlines
+// and search words: after 7 seconds, and a late model rests only after its second late answer in a row.)
 //
 // Three jobs (POST, JSON):
 //   {"lang": "en" | "hi", "items": ["headline", ...]}  -> {"items": ["simple headline" | null, ...]}  (at most 40)
@@ -35,16 +36,18 @@ const MAX_LEN = 220; // characters in one headline sent
 const MAX_BODY = 64000;
 const DAY = 86400e3;
 const TRY_MS = 12000; // one model gets 12 seconds; then the next one is asked
+const SHORT_MS = 7000; // … and 7 seconds for ten headlines or some search words: normally that takes 1 to 3, and a reader is waiting
 const TOTAL_MS = 22000; // all of them together about 22 seconds (the website waits 25)
 const REST_MS = 10 * 60e3; // a busy, failing or slow model rests 10 minutes
 const FIRST_MS = 9000; // a story that is shown while it is written: its first word must come in 9 seconds
-const MAX_TRIES = 3; // models asked for one request at most (each try uses the free limit)
+const MAX_TRIES = 3; // models asked for one question at most (each try uses the free limit; 30 headlines are 3 questions)
 const PART = 10; // headlines in one question to the AI: quicker than 30 at once, and it mixes up less
 const WORDS = { en: 8, hi: 10 }; // what Gemma is asked for
 const MOST = { en: 12, hi: 15 }; // longer answers are thrown away
 
 const memo = new Map(); // "lang|headline" -> simple headline (kept while this copy of the Worker runs)
 const resting = new Map(); // model -> until when it is not asked
+const late = new Map(); // model of Cloudflare -> how many short questions in a row it did not answer in time
 let known = { list: [], at: 0 }; // Google's Gemma models, best first (read again every day)
 
 const okOrigin = (o) => SITES.includes(o) || LOCAL.test(o || "");
@@ -262,10 +265,12 @@ function inTime(run, ms) {
 
 // One model after the other: Cloudflare's AI first, then Google's Gemma, the best first. A model that is busy,
 // fails or is slow rests 10 minutes and the next one is asked; a model that doesn't exist doesn't count as a try.
+// opts.short: a question about headlines or search words. Of 25 such questions Gemma 4 answered 23 in 1 to 3 seconds and
+// two in 15 (2 January 2027): it rests only after the second late answer in a row, or all readers would lose the best model
 // read(answer) turns a model's answer into the result, or null when it can't be used (then the next model is asked).
 async function ask(env, text, read, maxTokens = 1024, opts = {}) {
   const start = Date.now();
-  const tryMs = opts.tryMs || Number(env.TRY_MS) || TRY_MS;
+  const tryMs = opts.tryMs || Number(env.TRY_MS) || (opts.short ? SHORT_MS : TRY_MS);
   const totalMs = opts.totalMs || Number(env.TOTAL_MS) || TOTAL_MS;
   const rest = (name, ms = REST_MS) => resting.set(name, Date.now() + ms);
   const helpers = async function* () {
@@ -303,7 +308,8 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
     } catch (e) {
       tried.push({ m: h.name, ms: Date.now() - t0, e: String(e.message || e).slice(0, 100) });
       failed = Object.assign(new Error(e.status === 504 ? `${h.name}: ${e.message}` : String(e.message || e)), { status: e.status || 502 });
-      rest(h.name, e.status === 404 ? DAY : REST_MS);
+      late.set(h.name, opts.short && isCF(h) && e.status === 504 ? (late.get(h.name) || 0) + 1 : 0);
+      if (late.get(h.name) !== 1) rest(h.name, e.status === 404 ? DAY : REST_MS);
       if (e.usedUp) {
         usedUp = true;
         for (const x of all) if (isCF(x)) rest(x.name);
@@ -311,6 +317,7 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
       continue;
     }
     tries++;
+    late.delete(h.name);
     const value = read(out);
     if (value) {
       resting.delete(h.name);
@@ -683,7 +690,7 @@ function inHindi(s) {
     .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAY_NAMES.hi[WEEKDAY_NAMES.en.indexOf(d)])
     .replace(/(\d)\s*(crores?|cr|lakhs?|billion|percent|km|kg)\b\.?/gi, (_, d, u) => `${d} ${UNITS_HI[u.toLowerCase()]}`);
 }
-function withDate(s, lang, published) {
+function withDate(s, lang, published, own = "") {
   const L = lang === "hi" ? "hi" : "en";
   if (!published) return s;
   const ist = (ms) => new Date(ms + 5.5 * 3600e3);
@@ -693,7 +700,18 @@ function withDate(s, lang, published) {
   // of that name which is nearest to the one on which the story came out)
   const near = (d, m) => [-1, 0, 1].map((y) => Date.UTC(out.getUTCFullYear() + y, m, d)).sort((a, b) => Math.abs(a - published) - Math.abs(b - published))[0];
   const DATED = new RegExp(`(${WEEKDAY_NAMES[L].join("|")}),? (\\d{1,2} (${MONTH_NAMES[L].join("|")}))(?!,? \\d{4})`, "g");
-  const rightDays = (t) => t.replace(DATED, (all, w, date, m) => (WEEKDAY_NAMES[L][new Date(near(parseInt(date), MONTH_NAMES[L].indexOf(m))).getUTCDay()] === w ? all : date));
+  // The article names this weekday and no date: then the date is the AI's own sum, and the day is counted again: the last day
+  // of that name or one of the next two, whichever is nearest to the AI's date
+  const named = ["en", "hi"].flatMap((l) => WEEKDAY_NAMES[l].flatMap((d, i) => (own.toLowerCase().includes(d.toLowerCase()) ? [i] : [])));
+  const rightDays = (t) => t.replace(DATED, (all, w, date, m) => {
+    const sum = near(parseInt(date), MONTH_NAMES[L].indexOf(m));
+    const no = WEEKDAY_NAMES[L].indexOf(w);
+    if (new Date(sum).getUTCDay() === no) return all;
+    if (named.join() !== `${no}` || /\d/.test(own)) return date;
+    const last = published - ((out.getUTCDay() - no + 7) % 7) * 86400e3;
+    const d = [0, 7, 14].map((n) => ist(last + n * 86400e3)).sort((a, b) => Math.abs(a - sum) - Math.abs(b - sum))[0];
+    return `${w}, ${d.getUTCDate()} ${MONTH_NAMES[L][d.getUTCMonth()]}`;
+  });
   if (month) return rightDays(s.replace(new RegExp(`(\\d ${month}),? ${out.getUTCFullYear()}(?!\\d)`), "$1"));
   const day = WEEKDAY_NAMES[L].findIndex((d) => s.includes(d) && !s.includes(`${d}s`));
   const back = (out.getUTCDay() - day + 7) % 7;
@@ -770,7 +788,7 @@ function checked(o, lang, published = 0, part = false, most = 4) {
   // the article does not tell the day (or only the website's stamp does): then "When?" is not answered
   const when = QUESTIONS.indexOf("when");
   if (typeof o.day_said === "string" && (!o.day_said.trim() || /\b(?:published|updated|posted|IST)\b|अपडेट|प्रकाशित/i.test(o.day_said))) q[when] = NOT;
-  else if (q[when] !== NOT) q[when] = withDate(q[when], lang, published);
+  else if (q[when] !== NOT) q[when] = withDate(q[when], lang, published, String(o.day_said ?? ""));
   // an age belongs under "How old?", not "How long?"
   const long = QUESTIONS.indexOf("how_long");
   const old = QUESTIONS.indexOf("how_old");
@@ -880,7 +898,7 @@ async function query(env, body) {
   if (memo.has(key)) return { status: 200, data: { q: memo.get(key), model: "memory" } };
   if (!env.AI?.run && !env.GEMINI_API_KEY) return { status: 500, data: { error: "the Worker has neither the AI binding nor the GEMINI_API_KEY secret" } };
   try {
-    const r = await ask(env, queryPrompt(q), readEnglish, 64, { models: storyModels(env) });
+    const r = await ask(env, queryPrompt(q), readEnglish, 64, { models: storyModels(env), short: true });
     if (!r.value) return { status: 502, data: { error: "the answer could not be read", tried: r.tried } };
     memo.set(key, r.value);
     return { status: 200, data: { q: r.value, model: r.model, tried: r.tried } };
@@ -954,7 +972,7 @@ async function rewrite(request, env, origin = "") {
       ask(env, prompt(lang, part), (text) => {
         const list = readList(text, part.length, lang);
         return list.some(Boolean) ? list : null;
-      }, 1024, { models: storyModels(env) });
+      }, 1024, { models: storyModels(env), short: true });
     const answers = await Promise.all(parts.map((part) => write(part).catch((error) => ({ error }))));
     const tried = answers.flatMap((a) => a.tried || a.error?.tried || []);
     if (answers.every((a) => a.error)) {
@@ -968,7 +986,9 @@ async function rewrite(request, env, origin = "") {
         memo.set(key(parts[n][i]), simple);
       }),
     );
-    heads.forEach((h, i) => (out[i] = memo.get(key(h)) ?? null));
+    // null: no AI can write this one. false: nobody answered, and the page asks for it once more in a minute
+    const again = new Set(answers.flatMap((a, n) => (a.error ? parts[n] : [])));
+    heads.forEach((h, i) => (out[i] = memo.get(key(h)) ?? (again.has(h) ? false : null)));
     return { status: 200, data: { items: out, model: answers.find((a) => a.model)?.model, tried } };
   }
   return { status: 200, data: { items: out, model: "memory" } };

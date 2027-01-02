@@ -1,5 +1,5 @@
-// Did the AI write a text about another story of the same request? It writes up to 12 stories with one answer, and twice in
-// December 2026 it put its texts to the wrong ones: four pages showed each other's news for two days.
+// Did the AI write a text about another story of the same request? It writes up to 12 stories with one answer, and around the
+// New Year of 2027 two answers had texts at the wrong places: on 31 December four pages showed each other's news, on 2 January one.
 //
 // The newspaper's headline tells it: when our text has hardly any of its own headline's words (in the headline's language),
 // but many of another story's headline, it belongs to the other one. Measured on 2 January 2027 with 35,420 saved texts:

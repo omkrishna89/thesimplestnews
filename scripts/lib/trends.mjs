@@ -94,7 +94,7 @@ const NEWS_WORDS =
   "हिंदी हिन्दी अंग्रेजी अंग्रेज़ी उर्दू तमिल तेलुगु तेलुगू मलयालम कन्नड़ मराठी गुजराती बंगाली बांग्ला पंजाबी ओडिया उड़िया असमिया भोजपुरी नेपाली";
 const nfc = (s) => s.normalize("NFC"); // (ज़ can be one letter or two)
 const EMPTY = new Set([...STOP, ...NEWS_WORDS.split(" ")].map(nfc));
-const PAPERS = [...new Set(config("sources.json").feeds.flatMap((f) => [f.source.en, f.source.hi]))].sort((a, b) => b.length - a.length); // ("NDTV India" before "NDTV")
+const PAPERS = [...new Set(config("sources.json").feeds.flatMap((f) => [f.source?.en, f.source?.hi]).filter(Boolean))].sort((a, b) => b.length - a.length); // ("NDTV India" before "NDTV")
 const PAPER = new RegExp(`(?<!${LETTER})(?:${PAPERS.map((name) => nfc(name).split(" ").map(esc).join("\\s*")).join("|")})(?!${LETTER})`, "giu"); // ("aajtak", too)
 const ADDRESS = new RegExp(`(?<!${LETTER})(?:www|gov|nic in|com|login|portal)(?!${LETTER})|[a-z]{3}\\.[a-z]{2}`, "iu"); // ("telecom" and "dr.reddy" are none)
 export const isNoNews = (q) =>

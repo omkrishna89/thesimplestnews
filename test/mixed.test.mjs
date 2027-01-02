@@ -41,6 +41,10 @@ test("a text that fits no headline is no alarm, nor are missing texts, short hea
   assert.deepEqual(mixedUp(TITLES, [odd, null, { other: true }, TEXTS[3], TEXTS[0]]), [], "(the last headline has only two words)");
   assert.deepEqual(mixedUp([], []), []);
   assert.deepEqual(mixedUp(TITLES.slice(2, 4), [text("गांव में पुल बना", "A village gets its bridge after the battle of 2027"), TEXTS[3]]), [], "two words of another headline are not enough");
+  const three = ["Solar plant opens", "River bridge collapses"];
+  assert.deepEqual(mixedUp(three, [text("खबर", "A river bridge collapses"), text("खबर", "The solar plant opens")]), [0, 1], "three words are enough");
+  const part = ["Farmers block highway near Karnal toll plaza over sugarcane price dues", "Karnal toll plaza staff strike over wages"];
+  assert.deepEqual(mixedUp(part, [text("खबर", "Farmers protest about cane money at a Karnal plaza, where the staff is on strike"), text("खबर", "Karnal toll staff strike for more wages")]), [], "a text with a part of its own headline's words");
   const twice = ["सतना नगर निगम संपत्तिकर नहीं चुकाने पर मकानों की कुर्की करेगा", TITLES[1]];
   assert.deepEqual(mixedUp(twice, [TEXTS[1], TEXTS[1]]), []);
 });

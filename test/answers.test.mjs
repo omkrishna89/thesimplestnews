@@ -459,10 +459,31 @@ test("'When?': a weekday that doesn't belong to its date is left out, in every f
   }
 });
 
+test("'When?': the article names only the weekday: then that one is right, and the day is counted again", () => {
+  for (const [day, answer, said, right] of [
+    ["2026-12-24", "Wednesday, 24 December 2026", "बुधवार को", "Wednesday, 23 December"],
+    ["2026-12-26", "Cheque handed over on Friday, 26 December", "on Friday", "Cheque handed over on Friday, 25 December"],
+    ["2026-12-26", "Saturday, 20 December", "शनिवार को", "Saturday, 26 December"],
+    ["2026-12-30", "Friday, 2 January", "on Friday", "Friday, 1 January"],
+    ["2026-12-30", "Wednesday, 31 December", "on Wednesday", "Wednesday, 30 December"],
+    ["2026-12-31", "Late Wednesday night, 31 December", "देर रात बुधवार को", "Late Wednesday night, 30 December"],
+    // the article names the date, too, another day or none: the date stays
+    ["2026-12-31", "Wednesday, 31 December", "on 31 December", "31 December"],
+    ["2026-12-31", "Wednesday, 31 December", "on Wednesday, 31 December", "31 December"],
+    ["2026-12-31", "Wednesday, 31 December", "on Tuesday and Wednesday", "31 December"],
+    ["2026-12-31", "Wednesday, 31 December", "today", "31 December"],
+  ]) {
+    assert.equal(withDate(answer, "en", noon(day), "", said), right, `${answer} (${said})`);
+    assert.equal(withDate(right, "en", noon(day), "", said), right, "once more");
+  }
+  assert.equal(withDate("बुधवार, 24 दिसंबर", "hi", noon("2026-12-24"), "", "on Wednesday"), "बुधवार, 23 दिसंबर");
+});
+
 test("'When?': a weekday that fits stays, also in the next year, in an old year and next to another day", () => {
   for (const [day, en, hi] of [
     ["2026-12-27", "Friday, 1 January", "शुक्रवार, 1 जनवरी"],
     ["2026-12-27", "Tuesday, 2 February", "मंगलवार, 2 फ़रवरी"],
+    ["2026-12-27", "Monday, 2 March", "सोमवार, 2 मार्च"], // (of 2026: the police wrote the report 9 months later)
     ["2026-12-29", "Sunday, 29 November", "रविवार, 29 नवम्बर"],
     ["2026-12-31", "Saturday, 13 June 2020", "शनिवार, 13 जून 2020"],
     ["2026-12-28", "Saturday and Sunday, 26-27 December", "शनिवार और रविवार, 26-27 दिसंबर"],
@@ -549,6 +570,10 @@ test("'When?' is empty: the day that the headlines name, with what they say abou
     // a day that is over, and one of long ago
     ["2027-01-01", "आधार में ईमेल फ्री अपडेट करने की तारीख 31 दिसंबर तक बढ़ी", "Aadhaar free email update deadline extended to Dec 31"],
     ["2026-12-28", "संविधान की याद में कार्यक्रम", "Event about the Constitution that started on 26 January 1950"],
+    // … and one that would be next year's without its year
+    ["2026-12-27", "हरदोई में 2 मार्च को हुई ठगी की FIR 9 महीने बाद", "FIR 9 months after Hardoi fraud on March 2"],
+    ["2026-12-30", "5 जनवरी को लापता हुई लड़की मिली", "Girl who went missing on January 5 found"],
+    ["2026-12-30", "1 अप्रैल से बंद पुल खुला", "Bridge closed since April 1 opens"],
     // behind a comma: of another matter
     ["2027-01-01", "आरा में राजद जिलाध्यक्ष का स्वागत, 10 जनवरी को सम्मेलन", "RJD holds welcome meet for Arrah district chief, plans meet on Jan 10"],
     ["2026-12-30", "यूपी में जुड़े 1.14 करोड़ नए वोटर, 4 जनवरी को सूची", "UP adds 1.14 crore voters ahead of Jan 4 roll"],

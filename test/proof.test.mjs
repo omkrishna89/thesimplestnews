@@ -57,6 +57,10 @@ test("amounts are compared by what they are worth, and Hindi texts get Hindi uni
   assert.equal(use(apes(), { ...m, right: "6 से 7 मिलियन साल" }), "60 से 70 लाख साल");
   assert.match(use(apes(), { ...m, right: "8 से 9 मिलियन साल" }), /an amount that is not in the article/);
   assert.match(use(apes(), { ...m, ours: "90 करोड़ डॉलर", article: "The dig cost $900 million", right: "900 मिलियन डॉलर" }), /nothing to change/, "the same amount");
+  const budget = other("Budget", "The budget is 50 trillion rupees, and 15 billion go to roads. It was 48 trillion.", "बजट 5 लाख करोड़, सड़कों को 15 करोड़");
+  assert.equal(use(structuredClone(budget), { lang: "hi", ours: "5 लाख करोड़", article: "The budget is 50 trillion rupees", right: "50 ट्रिलियन", kind: "number" }), "50 लाख करोड़");
+  assert.equal(use(structuredClone(budget), { lang: "hi", ours: "15 करोड़", article: "15 billion go to roads", right: "15 बिलियन", kind: "number" }), "15 अरब");
+  assert.match(use(structuredClone(budget), { lang: "hi", ours: "5 लाख करोड़", article: "The budget is 50 trillion rupees", right: "49 लाख करोड़", kind: "number" }), /an amount that is not in the article/, "nearly the same is not enough");
   const poll = other("Voter list", "The final list has 74,49,957 voters.", "सूची", "74.4 million voters in the final list");
   assert.equal(use(poll, { lang: "en", ours: "74.4 million voters", article: "The final list has 74,49,957 voters", right: "7.45 million voters", kind: "number" }), "7.45 million voters");
 });
@@ -96,7 +100,13 @@ test("the proof may be given in the other language: an amount by its value, an o
   assert.match(use(farmers(), { ...m, article: "26.8 lakh farmers", right: "2.68 million" }), /proof is not in the article/);
   const office = { lang: "en", ours: "Deputy Chief Minister Vishnu Deo Sai", article: "Chief Minister Vishnu Deo Sai congratulated", right: "Chief Minister Vishnu Deo Sai", kind: "office" };
   assert.equal(use(farmers(), office), "Chief Minister Vishnu Deo Sai");
+  const cm = other("सम्राट चौधरी का दौरा", "मुख्यमंत्री सम्राट चौधरी बक्सर पहुंचे।", "खबर", "Deputy CM Samrat Choudhary visits Buxar");
+  assert.equal(use(cm, { ...office, ours: "Deputy CM Samrat Choudhary", article: "CM Samrat Choudhary", right: "CM Samrat Choudhary" }), "CM Samrat Choudhary");
   assert.match(use(farmers(), { ...office, article: "Governor Vishnu Deo Sai", right: "Prime Minister Vishnu Deo Sai" }), /proof is not in the article/);
+  const arun = other("धान खरीदी का रिकॉर्ड", "मुख्यमंत्री विष्णु देव साय ने बधाई दी।", "खबर", "Deputy Chief Minister Arun Deo Sao speaks");
+  assert.match(use(arun, { ...office, ours: "Deputy Chief Minister Arun Deo Sao", article: "Chief Minister Arun Deo Sao", right: "Chief Minister Arun Deo Sao" }), /proof is not in the article/, "another person");
+  const both = other("सम्राट चौधरी ने शपथ ली", "उपमुख्यमंत्री सम्राट चौधरी अब मुख्यमंत्री सम्राट चौधरी हैं।", "खबर", "Deputy CM Samrat Choudhary takes oath");
+  assert.match(use(both, { ...office, ours: "Deputy CM Samrat Choudhary", article: "CM Samrat Choudhary", right: "CM Samrat Choudhary" }), /proof is not in the article/, "the article gives him both offices");
 });
 
 test("a program names the numbers and the people of our text that the article doesn't have", () => {
@@ -105,6 +115,52 @@ test("a program names the numbers and the people of our text that the article do
   assert.match(proofText([s]).split("Now the real stories")[1], /^CHECK: Sushila Verma; 25 लाख; 68$/m);
   assert.match(proofText([visit()]).split("Now the real stories")[1], /^CHECK: 15$/m);
   assert.deepEqual(notFound(other("ठगी", "तीन लोग पकड़े गए।", "3 लोग पकड़े गए", "3 men caught")), [], "a small number may stand there in words");
+});
+
+// (the real UPI story of 1 January 2027: the second reading had put October's number in the place of December's)
+test("another number needs a proof that says what it counts, and when", () => {
+  const upi = () => other("UPI sets a new record", "UPI handled 25.85 billion transactions in December. The old record was 25.47 billion transactions in October.", "यूपीआई का रिकॉर्ड", "UPI had 25.85 billion transactions in December");
+  const m = { lang: "en", kind: "number", ours: "25.85 billion", right: "25.47 billion" };
+  assert.match(use(upi(), { ...m, article: "25.47 billion" }), /the proof is only a number/);
+  assert.match(use(upi(), { ...m, article: "The old record was 25.47 billion transactions in October" }), /about another time/);
+  const wrong = () => other("UPI sets a new record", "UPI handled 25.85 billion transactions in December.", "यूपीआई का रिकॉर्ड", "UPI had 25.47 billion transactions in December");
+  assert.equal(use(wrong(), { ...m, ours: "25.47 billion", right: "25.85 billion", article: "UPI handled 25.85 billion transactions in December" }), "25.85 billion");
+  // (a lost zero is another thing: there the number alone is a proof)
+  const zero = other("Road", "The road costs Rs 300 crore.", "सड़क", "Road for ₹30 crore");
+  assert.equal(use(zero, { lang: "en", kind: "number", ours: "₹30 crore", right: "₹300 crore", article: "Rs 300 crore" }), "₹300 crore");
+});
+
+test("two numbers that change places are both left alone", () => {
+  const crash = other("Bus accident", "5 people died in the accident and 12 people were hurt.", "हादसा", "12 people died, 5 people hurt");
+  const list = [["12 people", "5 people", "5 people died in the accident"], ["5 people", "12 people", "12 people were hurt"]].map(([ours, right, article]) => ({ lang: "en", kind: "number", ours, right, article }));
+  const [{ mistakes }] = readProof([{ n: 1, fits: true, mistakes: list }], [crash]);
+  assert.deepEqual(mistakes.map((m) => m.why), Array(2).fill("another correction changes these words, too"));
+  assert.deepEqual(correct(crash, mistakes), []);
+});
+
+test("a name that the article doesn't have is found in Hindi, too, and when it is the first word", () => {
+  const road = (en, hi) => other("बिहार में नई सड़क", "मुख्यमंत्री ने पटना में कहा कि सड़क बनेगी। विधायक रमेश कुमार भी आए।", hi, en);
+  const m = { kind: "name", article: "मुख्यमंत्री ने पटना में कहा" };
+  assert.match(use(road("Samrat Kumar opens road", "सड़क"), { ...m, lang: "en", ours: "Samrat Kumar", right: "Nitish Kumar" }), /a name that is not in the article: Nitish/);
+  assert.match(use(road("Road", "सम्राट चौधरी ने सड़क खोली"), { ...m, lang: "hi", ours: "सम्राट चौधरी", right: "नीतीश चौधरी" }), /a name that is not in the article: नीतीश/);
+  assert.equal(use(road("Road", "राजेश कुमार भी आए"), { ...m, lang: "hi", article: "विधायक रमेश कुमार भी आए", ours: "राजेश कुमार", right: "रमेश कुमार" }), "रमेश कुमार");
+  assert.equal(use(road("Rajesh Kumar came, too", "सड़क"), { ...m, lang: "en", article: "विधायक रमेश कुमार भी आए", ours: "Rajesh Kumar", right: "Ramesh Kumar" }), "Ramesh Kumar");
+});
+
+test("an invented detail never takes a 'not' away", () => {
+  const bank = (en, hi) => other("Bank says money is safe", "The bank said that the money is safe.", hi, en);
+  assert.match(use(bank("Accounts of Sonapur will not be closed", "खबर"), { lang: "en", kind: "invented", ours: "Accounts of Sonapur will not be closed", right: "Accounts will be closed", article: "" }), /a "not" would go/);
+  assert.match(use(bank("News", "सोनापुर के खाते बंद नहीं होंगे"), { lang: "hi", kind: "invented", ours: "सोनापुर के खाते बंद नहीं होंगे", right: "खाते बंद होंगे", article: "" }), /a "not" would go/);
+});
+
+test("a date that the article doesn't name must be the weekday that it names", () => {
+  // (published on Thursday, 31 December 2026)
+  const fire = () => other("Fire in a shop", "A shop burnt down on Tuesday night. Nobody was hurt.", "दुकान में आग", "Shop burnt on 30 December");
+  const m = { lang: "en", kind: "day", ours: "30 December", article: "A shop burnt down on Tuesday night" };
+  assert.equal(use(fire(), { ...m, right: "29 December" }), "29 December");
+  assert.match(use(fire(), { ...m, right: "28 December" }), /a number that is not in the article/, "(a Monday)");
+  assert.match(use(fire(), { ...m, right: "22 December" }), /a number that is not in the article/, "(a Tuesday, but of the week before)");
+  assert.match(use(fire(), { ...m, article: "Nobody was hurt", right: "29 December" }), /a number that is not in the article/, "(the proof names no day)");
 });
 
 test("places: our text may say more about them than the article, and the answer to 'Where?' is not shown", () => {

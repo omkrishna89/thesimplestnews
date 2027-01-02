@@ -15,7 +15,7 @@ export const ownText = (s) => [s.t, s.x].filter(Boolean).join(" . ");
 export function repairTexts(s, own = ownText(s)) {
   // (when nobody can read its Hindi, there is nothing to compare)
   const sums = s.bad ? [] : fixAmounts(s.a, own);
-  if (!s.bad) repairAnswers(s);
+  if (!s.bad) repairAnswers(s, own);
   fixSmall(s.a); // (at the end: "Monday, December 22, 2026." has lost its wrong weekday, and then its full stop)
   return sums;
 }

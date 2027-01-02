@@ -179,12 +179,36 @@ test("Worker: many headlines go in questions of 10, all at the same time; when o
   };
   const first = cloudflare(answer((list) => list.includes("Short 11")));
   const r = await run(post({ lang: "en", items: heads }), { AI: first });
-  assert.deepEqual([r.status, r.data.items], [200, heads.map((_, i) => (i >= 10 && i < 20 ? null : `Short ${i + 1}`))]);
+  assert.deepEqual([r.status, r.data.items], [200, heads.map((_, i) => (i >= 10 && i < 20 ? false : `Short ${i + 1}`))], "false: nobody answered, the page asks again");
   assert.equal(most, 3);
   // the next reader: only those without an answer are asked about once more
   const next = cloudflare(answer(() => false));
   const again = await run(post({ lang: "en", items: heads }), { AI: next });
   assert.deepEqual([next.asked.length, again.data.items], [1, heads.map((_, i) => `Short ${i + 1}`)]);
+});
+
+test("Worker: one late answer about headlines takes the best model away from nobody, the second in a row lets it rest", async () => {
+  noGoogle();
+  const fresh = (await import("../worker/rewrite.js?late")).default; // (with no resting models)
+  let slow = true;
+  const ai = cloudflare(async (model, { messages: [{ content }] }) => {
+    if (slow && /gemma-4/.test(model)) await new Promise((done) => setTimeout(done, 200));
+    return { response: JSON.stringify([...content.matchAll(/^\d+\. The long title number (\d+) of many$/gm)].map((m) => `Short ${m[1]}`)) };
+  });
+  let n = 0;
+  const who = async () => (await (await fresh.fetch(post({ lang: "en", items: [`The long title number ${++n} of many`] }), { AI: ai, TRY_MS: 50 })).json()).model;
+  assert.match(await who(), /mistral/, "the next model writes this one");
+  slow = false;
+  assert.match(await who(), /gemma-4/);
+  slow = true;
+  assert.match(await who(), /mistral/, "late once, in time, late: that is not twice in a row");
+  slow = false;
+  assert.match(await who(), /gemma-4/);
+  slow = true;
+  await who();
+  await who();
+  slow = false;
+  assert.match(await who(), /mistral/, "now it rests");
 });
 
 test("Worker: a Cloudflare model that is gone is skipped; an answer already read as a list is fine", async () => {
@@ -333,6 +357,10 @@ test("Worker: 'When?' is answered only when the article itself tells the day, an
   assert.equal(await when("f", { when: `From ${wrong}, ${its}`, day_said: `from ${its}` }), `From ${its}`);
   assert.equal(await when("g", { when: `From ${name}, ${its} to ${wrong}, ${day(5)[1]}`, day_said: `from ${its}` }), `From ${name}, ${its} to ${wrong}, ${day(5)[1]}`);
   assert.equal(await when("h", { when: `${wrong}, ${its} 1992`, day_said: `${its} 1992` }), `${wrong}, ${its} 1992`, "(a day of long ago is not checked)");
+  // the article names only the weekday: that one is right, and the day is counted again
+  const [yesterday, its2] = day(-1);
+  assert.equal(await when("i", { when: `${yesterday}, ${day(0)[1]}`, day_said: `on ${yesterday}` }), `${yesterday}, ${its2}`);
+  assert.equal(await when("j", { when: `${yesterday}, ${day(0)[1]}`, day_said: `on ${day(0)[1]}` }), day(0)[1]);
 });
 
 test("Worker: the date comes from the article's own page first", async () => {
