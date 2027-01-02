@@ -61,6 +61,14 @@ test("amounts are compared by what they are worth, and Hindi texts get Hindi uni
   assert.equal(use(poll, { lang: "en", ours: "74.4 million voters", article: "The final list has 74,49,957 voters", right: "7.45 million voters", kind: "number" }), "7.45 million voters");
 });
 
+test("an amount that the article gives with a short form (44.07 MT) is known from our text in the other language", () => {
+  const ore = () => other("NMDC iron ore output rises", "The company produced 44.07 MT of iron ore, up from 36.9 MT a year earlier.", "NMDC ने 44 लाख टन लौह अयस्क निकाला", "NMDC digs 44.07 million tonnes of iron ore, sells 50 million");
+  const m = { lang: "hi", ours: "44 लाख टन", article: "44.07 MT of iron ore", kind: "number" };
+  assert.equal(use(ore(), { ...m, right: "440 लाख टन" }), "440 लाख टन");
+  assert.match(use(ore(), { ...m, right: "4,400 लाख टन" }), /an amount that is not in the article/);
+  assert.match(use(ore(), { ...m, right: "500 लाख टन" }), /an amount that is not in the article/, "(the article has no 50)");
+});
+
 test("an invented detail may go without a proof, but only when the article really doesn't have it, and nothing new comes in its place", () => {
   const fraud = () => other("इंदौर में ठगी", "इंदौर में ठगों ने एक महिला से 2 लाख रुपये के गहने ठग लिए।", "खबर", "Gang cheats Sushila Verma, a 68-year-old woman, in Indore");
   const m = { lang: "en", ours: "Sushila Verma, a 68-year-old woman,", article: "", right: "a woman", kind: "invented" };

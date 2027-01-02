@@ -222,8 +222,11 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   // one word that stands here for several ("minister" → "chief minister")
   const times = own.join("\n").toLowerCase().split(from.toLowerCase()).length - 1;
   if (times > 1 && !/[\s\d]/.test(from) && !/^\p{Lu}/u.test(from) && ["office", "who", "name"].includes(kind)) return "it could mean several";
-  // every new amount is worth as much as one of the article, or as one that we have already; the other numbers stand there
-  const values = [...there.amounts, ...there.small, ...said.amounts];
+  // every new amount is worth as much as one of the article, or as one that we have already; the other numbers stand there.
+  // (What "44.07 MT" is worth, only our other text says: "44.07 million". So "44 लाख टन" may become "440 लाख टन")
+  const twin = story[lang === "hi" ? "en" : "hi"];
+  const told = amounts(digits([twin.h, ...(twin.p || []).map(([, t]) => t), ...twin.q].map(plain).join(" . "))).filter((x) => there.small.includes(numbersIn(x.as)[0]));
+  const values = [...there.amounts, ...there.small, ...said.amounts, ...told.map((x) => x.v)];
   if (now.amounts.some((x) => !values.some((y) => near(x, y)))) return "an amount that is not in the article";
   const known = new Set([...numbersIn(source), ...numbersIn(from)]);
   if (kind !== "day" && now.small.some((n) => !known.has(n))) return "a number that is not in the article";
