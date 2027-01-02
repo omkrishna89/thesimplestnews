@@ -304,7 +304,10 @@ The borders are only good for finding a district's name: never draw them as a ma
   in `db.runLog`: `broken`, `words`.
 - **Wrong amounts:** in about 1 of 100 stories with big amounts Gemini makes one of them 10 or 100 times too big or too small in one of
   the two languages ("30 लाख" became "30 million"). The robot compares both versions, sentence by sentence, with the article
-  (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right. In `db.runLog`: `amounts`.
+  (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right (or when two others agree:
+  the same amount in brackets, another sentence, the price of the currency). A currency that got lost in Hindi comes back ("4 करोड़ का
+  फंड" for a "$40M fund"), and rupees that Gemini worked out itself with an old dollar price are taken away ("100 अरब डॉलर (करीब 8.3 लाख
+  करोड़ रुपये)": 83 rupees for a dollar that costs more than 90). In `db.runLog`: `amounts`.
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
   more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.
