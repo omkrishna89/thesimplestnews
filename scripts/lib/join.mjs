@@ -3,7 +3,7 @@
 // Every newspaper's report is a record of its own in the news database. Of those that tell the same news, one is the story
 // on the website (s: "ok"), and the others point to it (s: "dup", dup: its id). The story
 //   - shows the text, the photo and the time of one newspaper: the newest that tells the news well, not one that tells it only
-//     from the side (GOOD, NEWER; howFitting in same.mjs);
+//     from the side or in one sentence (GOOD, NEWER, PARAGRAPH; howFitting in same.mjs);
 //   - keeps its address: when another text is shown, the two records exchange what belongs to a newspaper's text (TEXT);
 //   - also: the other newspapers' reports, the newest first, with what the website needs of them;
 //   - fill: answers that its own text leaves open, each from the report that is most like it, with its newspaper;
@@ -18,30 +18,42 @@
 import { boldWords } from "../../src/assets/js/ui.js";
 import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
-import { AGREE, SURE, dateOf, dayOf, finder, howFitting, isDaily, namesDate } from "./same.mjs";
+import { AGREE, ANYWHERE, SURE, dateOf, dayOf, finder, howFitting, isDaily, namesDate } from "./same.mjs";
 import { hash } from "./util.mjs";
 
 const JOINED = ["also", "fill", "aka", "p0", "seen"];
 const TEXT = ["u", "src", "pub", "l", "t", "x", "img", "p", "lv", "st", "d", "th", "gh", "pr", "sg", "a", "loc", "sc", "rd", "tr", "cfx", "ck", "bad"];
-const MOST_LINKS = 100; // (the lists of the places and the search need them all; the biggest news of a week had 31 reports)
+const MOST_LINKS = 100; // (the lists of the places and the search need them all; the biggest news of a week had 69 reports)
 // Which report a story shows: the one that is worth the most.
 //   GOOD: how well it tells the news (howFitting: the best one 1); from here on, better doesn't matter
 //   NEWER: for every day that it came out later. So the newest of the good ones is shown, and one that tells the news from
 //     the side only when it is much newer
-//   PARAGRAPH: when it has one (stories from before 25 December 2026 have only answers)
+//   PARAGRAPH: when it has one of 3 sentences or more (LONG), and less for a shorter one: some feeds tell hardly more than the
+//     headline. (The newest report about "Japan's SMBC to take control of Yes Bank" has one sentence, The Hindu's from six
+//     hours before has four. Stories from before 25 December 2026 have only answers)
 //   STAYS: for the one that is shown already. How alike two texts are depends on the other news, too, and changes a little
 //     with every run: without this, two reports would take turns
-// Of prices, markets and the weather simply the newest is shown: it has the latest numbers.
+// Of prices, markets and the weather simply the newest with a paragraph is shown, however short: it has the latest numbers.
 // Measured on 28 December 2026 with the 218 biggest stories (two judges had said of every headline whether it tells the main
 // news), while their 1,894 reports came in one after the other: the newest report tells the main news in 88 of 100 steps, the
 // newest one with most of the common words in its headline (the rule until then) in 91, and this one in 95 (stories with 8
-// reports and more: 96 instead of 88). In return, it came out 38 minutes before the newest one on average, instead of 29
-const [GOOD, NEWER, PARAGRAPH, STAYS] = [0.85, 0.6, 0.4, 0.005];
+// reports and more: 96 instead of 88). In return, it came out 38 minutes before the newest one on average, instead of 29.
+// (The length of the paragraph counts since 2 January 2027: 95 of 100 as before, and of 1,329 stories from several newspapers
+// 23 show another report because of it: 21 times a better one, and never a worse one)
+const [GOOD, NEWER, PARAGRAPH, LONG, STAYS] = [0.85, 0.6, 0.4, 3, 0.005];
 const LOOKED = 2; // a text's mark `ck`: it was compared with all texts that are alike (1: before 27 December 2026, with the shown ones)
 
-const isWritten = (s) => !!(s.a?.hi?.h && s.a?.en?.h) && !s.bad; // (bad: nobody can read its Hindi, it is written again first)
+const hasText = (s) => !!(s.a?.hi?.h && s.a?.en?.h);
+const isWritten = (s) => hasText(s) && !s.bad; // (bad: nobody can read its Hindi)
 const remember = (story, id, known) => ((story.seen ||= {})[id] = known.map((n, i) => Math.max(n, story.seen[id]?.[i] || 0)));
 const isOlder = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
+// The reports of two stories: 1 when all those of one came out before those of the other, 0 when they came out side by side
+// (0.5: of all pairs of a report here and one there, three of four have the same order)
+function apart(a, b) {
+  const [x, y] = [a, b].map((s) => [s, ...(s.also || [])].map((r) => r.p));
+  const order = x.flatMap((p) => y.map((q) => Math.sign(q - p)));
+  return Math.abs(order.reduce((n, k) => n + k, 0)) / order.length;
+}
 
 // ---------- the reports of a story ----------
 // The names in a report's text: the search and the Stocks box find the story by them, although it shows another newspaper's
@@ -54,7 +66,11 @@ function namesIn({ hi, en }) {
   const others = en.q.filter((x, i) => ![WHO, WHERE, WHEN].includes(i) && !isNotSaid(x)).flatMap((x) => x.match(NAMES) || []);
   return [...new Set([...main.filter((x) => !isNotSaid(x)), ...others])].join(" · ");
 }
-const report = (s) => ({ u: s.u, pub: s.pub, p: s.p, h: { hi: s.a.hi.h, en: s.a.en.h }, g: s.a.g, m: s.a.imp, sc: s.sc, loc: s.loc, w: namesIn(s.a) });
+// (nobody can read the Hindi of a "bad" text: its English stands for it)
+function report(s) {
+  const [hi, en] = [s.bad ? s.a.en : s.a.hi, s.a.en];
+  return { u: s.u, pub: s.pub, p: s.p, h: { hi: hi.h, en: en.h }, g: s.a.g, m: s.a.imp, sc: s.sc, loc: s.loc, w: namesIn({ hi, en }) };
+}
 
 function exchange(a, b) {
   for (const k of TEXT) {
@@ -118,12 +134,14 @@ function families(db, { like, has }, onSite) {
   // textStays: only the links and the filled answers are put in order
   function arrange(story, textStays = false) {
     const texts = textStays ? [story] : textsOf(story);
-    const fit = isDaily(middleOf(story)) ? texts.map(() => 1) : howFitting(texts, like);
-    const worth = texts.map((s, i) => Math.min(fit[i], GOOD) + (NEWER * (s.p - story.p)) / (24 * 3600e3) + (s.a.en.p?.length ? PARAGRAPH : 0) + (s === story ? STAYS : 0));
+    const isDay = isDaily(middleOf(story));
+    const fit = isDay ? texts.map(() => 1) : howFitting(texts, like);
+    const length = (s) => Math.min(1, (s.a.en.p?.length || 0) / (isDay ? 1 : LONG));
+    const worth = texts.map((s, i) => Math.min(fit[i], GOOD) + (NEWER * (s.p - story.p)) / (24 * 3600e3) + PARAGRAPH * length(s) + (s === story ? STAYS : 0));
     const best = texts[worth.indexOf(Math.max(...worth))];
     if (best !== story) exchange(story, best);
 
-    const others = partsOf(story).filter(isWritten);
+    const others = partsOf(story).filter(hasText);
     const urls = new Set([story.u]);
     const newest = (x, y) => (y.p || 0) - (x.p || 0);
     const also = [...others.map(report), ...(story.also || [])].filter((r) => !urls.has(r.u) && urls.add(r.u)).sort(newest);
@@ -217,8 +235,8 @@ function families(db, { like, has }, onSite) {
 }
 
 // ---------- finding and joining the same news ----------
-// Two stories may tell the same news when a report of one is like a report of the other (AGREE). Gemini decides about them:
-// it gets small groups of such stories, each shown by a few of its reports, and sorts the reports into pieces of news
+// Two stories may tell the same news when a report of one is like a report of the other (AGREE, ANYWHERE). Gemini decides about
+// them: it gets small groups of such stories, each shown by a few of its reports, and sorts the reports into pieces of news
 // (same.mjs). What was measured with the real Gemini on 27 December 2026 (1,700 reports, sorted by hand):
 //   - Small questions and little thinking are best. In questions of 200 reports Gemini has moods: in one it takes nearly
 //     everything about a matter for the same news, in the next one hardly anything. When it thinks long about a few
@@ -228,6 +246,14 @@ function families(db, { like, has }, onSite) {
 //     doesn't fit in is asked about in the next round, or in the next run.
 //   - It never takes a story apart again (see below), so two answers must agree, and fewer must say the opposite. When
 //     the words are nearly the same (CLEAR), they count as one of the two.
+//   - Big news is asked about again and again, and when two stories tell it, most answers find a difference. Three that say
+//     "the same" (OFTEN) are enough, even against more others, but only when the reports of both came out side by side
+//     (MIXED). On 2 January 2027 40 pairs of stories had three such answers. 27 were the same news, and 13 another step of it,
+//     whose reports come out later: "Ex-judge Satish Chandra Sharma heads Delimitation Commission", then "Satish Sharma takes
+//     charge of Delimitation Commission" (6 and 18). Of the 17 that came out side by side 16 were the same news: "Opposition
+//     questions new Delimitation Commission head", "Delimitation panel sparks political storm over picks" (8 and 18).
+//     There may be at most 6 others for each of them (AGAINST): after many answers a few are wrong by chance. (The opposition's
+//     questions came out side by side with the news about the ex-judge, too: 1 and 35.)
 //   - "The same" is right nearly as often for reports with quite different words (NEAR), so it counts for them, too.
 //   - Every answer counts, also about stories that were compared before and are in a group again because of a new report.
 //     So a wrong decision is put right. Nobody is asked about them for their own sake, unless both together have at least
@@ -236,6 +262,9 @@ function families(db, { like, has }, onSite) {
 //     than right, so the report stays. Only the reports of another day's prices leave their story, without a question: a
 //     story about prices, markets or the weather has the one day that most of its reports name.
 const ENOUGH = 2;
+const OFTEN = 3;
+const AGAINST = 6;
+const MIXED = 0.5;
 const CLEAR = 0.9;
 const NEAR = 0.15; // "the same" also counts for two stories that nobody asked about (below), when some of their words are the same
 const LINES = 16; // reports in one group
@@ -287,6 +316,12 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its day), and
   // every story shows its best report. (When its first reports are among the older days already, its text stays until a new
   // report joins it: only those that are left could be compared, and one that tells the news from the side might fit them best)
+  // (First of all: a text whose Hindi nobody can read goes behind another newspaper's. Then it needn't be written again)
+  const isBroken = (s) => s.s === "ok" && s.bad && s.p >= since && !leave.has(s.id) && !gone.has(s.id);
+  for (const story of db.stories.filter((s) => isBroken(s) && textsOf(s).length)) {
+    news.arrange(story);
+    moved(story);
+  }
   for (const story of new Set(texts().map((s) => storyWith(s.u)).filter(isStory))) {
     const reports = textsOf(story);
     if (reports.length < 2) continue;
@@ -305,7 +340,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
   const verdict = (a, b) => {
     const [size, answers, other] = known(a, b);
     const same = answers + (alike(a, b) >= CLEAR ? 1 : 0);
-    if (same >= ENOUGH && same > other) return "same";
+    if ((same >= ENOUGH && same > other) || (same >= OFTEN && other <= AGAINST * same && apart(a, b) <= MIXED)) return "same";
     const hasGrown = sizeOf(a, b) >= Math.max(2 * size, size + 3);
     return other >= ENOUGH && other >= same ? (hasGrown ? "anew" : "other") : "open";
   };
@@ -315,7 +350,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
     return (!day || !other || day === other) && verdict(a, b) !== "other";
   };
   const pairs = new Map(); // two links -> { u, v, like }
-  const note = (s, e, x) => x >= AGREE && pairs.set([s.u, e.u].sort().join(" "), { u: s.u, v: e.u, like: x });
+  const note = (s, e, x) => (x >= AGREE || like(s, e, true) >= ANYWHERE) && pairs.set([s.u, e.u].sort().join(" "), { u: s.u, v: e.u, like: x });
   for (const s of texts().filter(isOpen)) {
     const story = storyWith(s.u);
     for (const x of closest(s, (e) => storyWith(e.u) !== story && isShown(storyWith(e.u)))) note(s, x.story, x.like);
@@ -409,6 +444,17 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
     }
   };
 
+  // Without a question: all stories of which isIt says that they are the same. Returns how many
+  const uniteAll = (isIt) => {
+    const before = count.joined;
+    for (const r of relations()) {
+      const [a, b] = now(r);
+      if (mayJoin(a, b) && isIt(a, b)) unite(a, b);
+    }
+    return count.joined - before;
+  };
+  uniteAll((a, b) => verdict(a, b) === "same"); // (the answers of earlier runs: since then more reports came out side by side)
+
   const silent = new Set(); // groups that got no answer in this run
   const isTime = { new: true, saved: true }; // (for the saved ones it is over earlier)
   for (let round = 0; round < ROUNDS && isTime.new; round++) {
@@ -435,12 +481,7 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
       });
     }
   }
-  for (const r of relations()) {
-    const [a, b] = now(r);
-    if (!mayJoin(a, b) || alike(a, b) < SURE || known(a, b)[2] > 0) continue;
-    unite(a, b);
-    count.sure++;
-  }
+  count.sure = uniteAll((a, b) => alike(a, b) >= SURE && !known(a, b)[2]);
 
   // 5. The texts that have been compared with all others
   const left = relations();
