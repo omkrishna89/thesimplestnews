@@ -16,7 +16,7 @@
 // (When the shown text did, until 27 December 2026, a report that told the news from the side led the story away, and the
 // next report of the same news became a second story.)
 import { boldWords } from "../../src/assets/js/ui.js";
-import { WHEN, WHERE, isNotSaid } from "./answers.mjs";
+import { WHEN, WHERE, isNotSaid, misfits } from "./answers.mjs";
 import { badEnglish, badHindi } from "./letters.mjs";
 import { AGREE, SURE, dateOf, dayOf, finder, howFitting, isDaily, namesDate } from "./same.mjs";
 import { hash } from "./util.mjs";
@@ -69,7 +69,8 @@ function exchange(a, b) {
 // The answers (and the photo) that a story's own text leaves open. others: the reports that may fill them, those that are
 // most like it first. before: what was filled in until now. It stays when its report has left the database, but not when
 // the report is still there and may not fill it any more: it isn't like the shown text (odd: the newspapers of such
-// reports), or its "Where?" is in another country
+// reports), or its "Where?" is in another country. An answer that doesn't answer its question (misfits in answers.mjs)
+// fills nothing: the next report's is taken
 function fillGaps(story, others, before = {}, odd = new Set()) {
   const isBad = { hi: badHindi, en: badEnglish }; // (letters of the wrong language: only a story's own answers are written again)
   // ("Where?": the website knows the country anyway, so only a report that names a state, a district or a town says more,
@@ -77,7 +78,7 @@ function fillGaps(story, others, before = {}, odd = new Set()) {
   const namesPlace = ({ a: { place = {} } }) => ["state", "district", "tehsil", "local"].some((k) => !isNotSaid(place[k]));
   const country = (s) => s.loc?.c || "in";
   const isElsewhere = (s) => !isNotSaid(story.a.place?.country) && country(s) !== country(story);
-  const says = (s, i) => (i !== WHERE || (namesPlace(s) && !isElsewhere(s))) && ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !isBad[l](s.a[l].q[i]));
+  const says = (s, i) => (i !== WHERE || (namesPlace(s) && !isElsewhere(s))) && ["hi", "en"].every((l) => !isNotSaid(s.a[l].q[i]) && !isBad[l](s.a[l].q[i])) && !misfits(i, s.a.hi.q[i], s.a.en.q[i]);
   const stays = (x, i) => x && !odd.has(x.pub?.en) && !(i === WHERE && others.some((s) => s.pub?.en === x.pub?.en && isElsewhere(s)));
   const q = {};
   story.a.en.q.forEach((_, i) => {
@@ -85,7 +86,7 @@ function fillGaps(story, others, before = {}, odd = new Set()) {
     // ("When?": rather a date than "today" or "Wednesday", which say nothing a few days later)
     const from = (i === WHEN && others.find((s) => says(s, i) && namesDate(s))) || others.find((s) => says(s, i));
     if (from) q[i] = { hi: from.a.hi.q[i], en: from.a.en.q[i], pub: from.pub };
-    else if (stays(before.q?.[i], i)) q[i] = before.q[i];
+    else if (stays(before.q?.[i], i) && !misfits(i, before.q[i].hi, before.q[i].en)) q[i] = before.q[i];
   });
   const photo = others.find((s) => s.img);
   const img = story.img ? null : photo ? { u: photo.img, pub: photo.pub } : stays(before.img) ? before.img : null;

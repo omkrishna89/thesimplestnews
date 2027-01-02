@@ -3,7 +3,7 @@
 //  - writes, for a batch of stories, in Hindi AND English: the story in 3-4 sentences that the site prints as one
 //    paragraph, the shortest simple headline and short answers to 15 questions, plus groups, place and importance.
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
-import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
+import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, rightAnswers, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
 import { EXAMPLE_GROUP, KINDS, REPLY, RULES, groupsText, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
@@ -905,22 +905,6 @@ function pointsOf(list, lang, most = MOST_POINTS) {
 }
 
 const STAMP = /\b(?:published|updated|posted|IST)\b|अपडेट|प्रकाशित/i;
-const HOW_LONG = QUESTIONS.indexOf("how_long");
-const HOW_OLD = QUESTIONS.indexOf("how_old");
-// "a 100-year-old bridge" is an age and no length of time; "3 years in jail in a 10-year-old case" is both
-const AGE = /\b(?:an? )?(?:[\d,.]+|[a-z]+)[- ]years?[- ]old\b|(?:[\d०-९,.]+\s*)?(?:साल|वर्ष|बरस)\s+(?:पुरान[^\s]*|की उम्र)/i;
-const TIME = /[\d०-९]\s*-?\s*(?:minutes?|hours?|days?|weeks?|months?|years?|मिनट|घंट|दिन|हफ्त|सप्ताह|महीन|साल|वर्ष|बरस)/i;
-const onlyAge = (s) => AGE.test(s) && !TIME.test(s.replace(AGE, " "));
-
-// "How many?" counts people or things: "5 days" is a length of time, "216th meeting" no count
-const HOW_MANY = QUESTIONS.indexOf("how_many");
-const NUMBER = /(?:\d[\d,.]*|[०-९][०-९,.]*)/g;
-const ORDINAL = /^(?:st|nd|rd|th)\b|^\s?(?:वां|वीं|वें|वाँ)/i;
-const UNIT = /^\s*-?\s*(?:minutes?|hours?|days?|weeks?|months?|years?|मिनट|घंट|दिन|हफ्त|सप्ताह|महीन|साल|वर्ष|बरस)/i;
-const noCount = (s) => {
-  const found = [...s.matchAll(NUMBER)].map((m) => s.slice(m.index + m[0].length));
-  return found.length > 0 && found.every((after) => ORDINAL.test(after) || UNIT.test(after));
-};
 
 function side(a, lang, most) {
   if (!a || typeof a !== "object") return null;
@@ -933,13 +917,6 @@ function side(a, lang, most) {
   const wrong = q.filter((v) => wrongLang(v, lang)).length;
   if (wrong > 2) return null;
   if (wrong) q.forEach((v, i) => wrongLang(v, lang) && (q[i] = NOT_SAID[lang]));
-  // an age belongs under "How old?", not "How long?"
-  if (onlyAge(q[HOW_LONG])) {
-    if (isNotSaid(q[HOW_OLD])) q[HOW_OLD] = q[HOW_LONG];
-    q[HOW_LONG] = NOT_SAID[lang];
-  }
-  if (noCount(q[HOW_MANY].replace(/\baged (\d+)/gi, "$1 years"))) q[HOW_MANY] = NOT_SAID[lang]; // ("Queen Camilla aged 79" is no count either)
-  if (q[HOW_OLD] === q[HOW_LONG]) q[HOW_OLD] = NOT_SAID[lang]; // ("30 years" for both: a length of time)
   const p = pointsOf(a.points, lang, most);
   return { h, ...(p.length ? { p } : {}), q };
 }
@@ -959,6 +936,7 @@ export function clean(a, story = {}) {
   }
   if (hi) hi.q[WHEN] = withDate(hi.q[WHEN], "hi", story.published, hi.q[0]);
   if (en) en.q[WHEN] = withDate(en.q[WHEN], "en", story.published, en.q[0]);
+  rightAnswers({ hi, en }, story.published);
   // nothing but a headline, or nothing at all: not written
   const empty = (x) => !x || (!x.p && x.q.every(isNotSaid));
   if (!hi || !en || (empty(hi) && empty(en))) return given.length && given.every((g) => g === OTHER) ? { other: true } : null;

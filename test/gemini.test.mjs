@@ -367,6 +367,25 @@ test("How many? counts people or things, never days or a 216th meeting; How old?
   assert.equal((await of("how_old", "68 years old", "", { how_long: "3 days" }))[0], "68 years old");
 });
 
+test("the answers of both languages are put right together: other kinds of words, wrong weekdays, the day in the headline", async () => {
+  const s = answer.stories[0];
+  const published = Date.parse("2027-01-01T21:47:00Z"); // Saturday 2 January, 3:17 am in India
+  const read = async (k, en, hi, { h = [s.en.h, s.hi.h], ...more } = {}) => {
+    globalThis.fetch = async () => ok({ stories: [{ ...s, en: { ...s.en, h: h[0], [k]: en }, hi: { ...s.hi, h: h[1], [k]: hi }, ...more }] });
+    const r = (await fresh.summarize([{ ...story, published }])).results[0];
+    return [r.en.q[QUESTIONS.indexOf(k)], r.hi.q[QUESTIONS.indexOf(k)]];
+  };
+  const nothing = ["Not mentioned", "जानकारी नहीं"];
+  assert.deepEqual(await read("how_far", "45 HP", "45 एचपी"), nothing);
+  assert.deepEqual(await read("how_many", "₹10,000 fine amount", "10,000 रुपये जुर्माना"), nothing);
+  const taken = ["₹75,000 taken, ₹65,000 saved", "75,000 ठगे, 65,000 रुपये रुके"];
+  assert.deepEqual(await read("how_many", ...taken), taken, "one language doesn't fail: both stay");
+  assert.deepEqual(await read("when", "Wednesday, 31 December", "बुधवार, 31 दिसंबर 2026"), ["31 December", "31 दिसंबर 2026"], "(a Thursday)");
+  const h = ["Delhi census starts Jan 10 with caste count", "दिल्ली में 10 जनवरी से जनगणना, पहली बार जातिगत गिनती"];
+  assert.deepEqual(await read("when", "10 January 2027", "10 जनवरी 2027", { h, day_said: "" }), ["From Sunday, 10 January", "रविवार, 10 जनवरी से"]);
+  assert.deepEqual(await read("when", "Tuesday, 5 January", "मंगलवार, 5 जनवरी", { h, day_said: "Tuesday" }), ["Tuesday, 5 January", "मंगलवार, 5 जनवरी"]);
+});
+
 test("a place in English is in English letters, or left out", async () => {
   const r = await one({ ...answer.stories[0], spot: "सदर अस्पताल", spot_hi: "सदर अस्पताल", place: "Zaidpur" });
   assert.deepEqual([r.place.spot, r.place.spot_hi, r.place.local], ["", "सदर अस्पताल", "Zaidpur"]);
