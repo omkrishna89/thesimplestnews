@@ -11,7 +11,7 @@ import { after, test } from "node:test";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-old-"));
 const REPO = path.join(tmp, "repo");
 Object.assign(process.env, { OLD_REPO: REPO, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), DATA_DIR: path.join(tmp, "data"), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1", GITHUB_OUTPUT: "" });
-const { fetchDays, forgetDays, localDays, look, push, readList, save, shiftDay } = await import("../scripts/lib/old-store.mjs");
+const { fetchDays, forgetDays, localDays, look, push, readDay, readList, save, shiftDay } = await import("../scripts/lib/old-store.mjs");
 const { addOldDays } = await import("../scripts/lib/old-site.mjs");
 const { dayFiles } = await import("../scripts/lib/old-files.mjs");
 const { loadDB } = await import("../scripts/lib/db.mjs");
@@ -211,6 +211,15 @@ test("days that were saved before the repairs without AI get them once (scripts/
   await run();
   save(dbOf(news(7)));
   assert.equal(branch(), after, "and only once");
+  // what the editor puts right later is never changed by them: not in a saved day, and not when a day is saved
+  const own = dayOn("2026-03-13");
+  own.stories[0].a.en.h = "Rs 7 for a pond";
+  fs.writeFileSync(path.join(process.env.OLD_DIR, "2026-03-13.json.gz"), zlib.gzipSync(JSON.stringify(own)));
+  assert.equal(readDay("2026-03-13").stories[0].a.en.h, "Rs 7 for a pond");
+  const later = { ...dbOf(news(8, "2026-03-21")), textCheck: 1 };
+  later.stories.find((s) => s.id === "a14").a.en.h = "Rs 8 for a pond";
+  save(later);
+  assert.equal(dayOn("2026-03-14").stories.find((s) => s.id === "a14").a.en.h, "Rs 8 for a pond");
 });
 
 // Stories with broken Hindi, 3 in each answer, and a week of news that has enough different words to notice them

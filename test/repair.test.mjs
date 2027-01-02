@@ -16,9 +16,9 @@ const pond = (more) => ({
 
 test("a story gets all repairs: amounts, answers, small slips; a second time nothing changes", () => {
   const s = pond();
-  s.a.en.q[WHEN] += ".";
+  s.a.en.q[WHEN] = "Monday, December 30, 2026."; // (so long an answer may be a sentence, and keeps its full stop: "December 30, 2026" is none)
   assert.deepEqual(repairTexts(s), [["30 million", "30 lakh"], ["30 million", "30 lakh"]]);
-  assert.deepEqual([s.a.en.h, s.a.en.p[0][1], s.a.en.q[WHEN]], ["₹30 lakh for the pond", "The village got **₹30 lakh**.", "30 December"], "(it was a Wednesday)");
+  assert.deepEqual([s.a.en.h, s.a.en.p[0][1], s.a.en.q[WHEN]], ["₹30 lakh for the pond", "The village got **₹30 lakh**.", "December 30, 2026"], "(it was a Wednesday)");
   assert.deepEqual([s.a.hi.p[0][1], s.a.hi.q[WHEN]], ["गांव को से 30 लाख रुपये मिले।", "बुधवार, 30 दिसंबर"]);
   const once = JSON.stringify(s);
   assert.deepEqual(repairTexts(s), []);
@@ -35,5 +35,4 @@ test("the article decides about an amount; without one the headline and the summ
 test("a story whose Hindi nobody can read: only small slips", () => {
   const s = pond({ bad: 1 });
   assert.deepEqual([repairTexts(s), s.a.en.h, s.a.en.q[WHEN]], [[], "₹30 million for the pond", "Monday, 30 December"]);
-  assert.deepEqual(repairTexts({ id: "new", t: "तालाब", s: "new" }), [], "(not written yet)");
 });

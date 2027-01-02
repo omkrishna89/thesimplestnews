@@ -13,7 +13,6 @@ export const ownText = (s) => [s.t, s.x].filter(Boolean).join(" . ");
 
 // Returns the amounts that were changed: [[wrong, right], …]
 export function repairTexts(s, own = ownText(s)) {
-  if (!s.a) return [];
   // (when nobody can read its Hindi, there is nothing to compare)
   const sums = s.bad ? [] : fixAmounts(s.a, own);
   if (!s.bad) repairAnswers(s);
