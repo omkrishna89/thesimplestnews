@@ -1,5 +1,5 @@
-// The repairs of a story's texts that need no AI, together: small slips (letters.mjs), wrong amounts (amounts.mjs), and answers
-// that don't fit their question or name a wrong day (answers.mjs). A new story gets them as soon as the AI has answered, and once
+// The repairs of a story's texts that need no AI, together: wrong amounts (amounts.mjs), answers that don't fit their question or
+// name a wrong day (answers.mjs), and small slips (letters.mjs). A new story gets them as soon as the AI has answered, and once
 // more when the second reading has changed something. The stories that are saved already get them once, the older days, too.
 import { fixAmounts } from "./amounts.mjs";
 import { repairAnswers } from "./answers.mjs";
@@ -14,9 +14,9 @@ export const ownText = (s) => [s.t, s.x].filter(Boolean).join(" . ");
 // Returns the amounts that were changed: [[wrong, right], …]
 export function repairTexts(s, own = ownText(s)) {
   if (!s.a) return [];
-  fixSmall(s.a);
-  if (s.bad) return []; // (nobody can read its Hindi, so there is nothing to compare)
-  const sums = fixAmounts(s.a, own);
-  repairAnswers(s);
+  // (when nobody can read its Hindi, there is nothing to compare)
+  const sums = s.bad ? [] : fixAmounts(s.a, own);
+  if (!s.bad) repairAnswers(s);
+  fixSmall(s.a); // (at the end: "Monday, December 22, 2026." has lost its wrong weekday, and then its full stop)
   return sums;
 }

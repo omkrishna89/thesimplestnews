@@ -14,8 +14,9 @@ const pond = (more) => ({
   ...more,
 });
 
-test("a story gets all repairs: small slips, then amounts, then answers; a second time nothing changes", () => {
+test("a story gets all repairs: amounts, answers, small slips; a second time nothing changes", () => {
   const s = pond();
+  s.a.en.q[WHEN] += ".";
   assert.deepEqual(repairTexts(s), [["30 million", "30 lakh"], ["30 million", "30 lakh"]]);
   assert.deepEqual([s.a.en.h, s.a.en.p[0][1], s.a.en.q[WHEN]], ["₹30 lakh for the pond", "The village got **₹30 lakh**.", "30 December"], "(it was a Wednesday)");
   assert.deepEqual([s.a.hi.p[0][1], s.a.hi.q[WHEN]], ["गांव को से 30 लाख रुपये मिले।", "बुधवार, 30 दिसंबर"]);
