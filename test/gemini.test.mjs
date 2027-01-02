@@ -160,7 +160,7 @@ const one = async (s) => {
 
 test("Gemini is asked for the group first, then the points, the headline and the 15 answers in the reader's order", () => {
   const { properties, propertyOrdering, required } = requestBody([story], 1).generationConfig.responseSchema.properties.stories.items;
-  assert.deepEqual(propertyOrdering.slice(0, 5), ["n", "groups", "day_said", "hi", "en"], "the group decides whether anything is written; then the day, before the text");
+  assert.deepEqual(propertyOrdering.slice(0, 6), ["n", "title", "groups", "day_said", "hi", "en"], "which story it is; the group decides whether anything is written; then the day, before the text");
   assert.deepEqual([...required].sort(), Object.keys(properties).sort(), "every field is asked for");
   const asked = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
   for (const l of ["hi", "en"]) assert.deepEqual(properties[l].propertyOrdering, ["easy", "points", "h", ...asked], "the hard words right before the text they are kept out of");
@@ -206,6 +206,20 @@ test("the instructions' examples are complete, clean answers in the exact shape 
     }
   }
   assert.equal(new Set(labels).size, labels.length, "only the first label repeats: a small AI copies labels it sees twice");
+});
+
+test("each entry repeats its story's title: an entry with another story's title is not used for this one", async () => {
+  const titles = ["Pond auctioned in Ahmadpur", "Bridge opens in Barabanki", "Two held for bank fraud", "Ponds of the state are counted"];
+  const stories = titles.map((title) => ({ ...story, title }));
+  const entry = (n, title, h) => ({ ...answer.stories[0], n, ...(title === undefined ? {} : { title }), en: side(`text ${h}`) });
+  const heads = async (list) => {
+    globalThis.fetch = async () => ok({ stories: list });
+    return (await fresh.summarize(stories)).results.map((r) => r?.en.h.slice(5));
+  };
+  assert.deepEqual(await heads([entry(1, "Pond auctioned in Ahmadpur", "one"), entry(2, "“Bridge opens in", "two"), entry(3, undefined, "three"), entry(4, "Something else", "four")]), ["one", "two", "three", "four"], "right, without a title, or with one that nobody has: the number counts");
+  // the second and the third entry have changed their places, and the first story has none
+  assert.deepEqual(await heads([entry(1, "Bridge opens in Barabanki", "two"), entry(2, "Two held for bank", "three"), entry(3, "Bridge opens in Barabanki", "again")]), [undefined, "two", "three", undefined]);
+  assert.match(requestBody(stories).systemInstruction.parts[0].text, /"title" = the first 4 words of the story's line "Title", copied exactly/);
 });
 
 test("'When?' is answered only when the text itself tells the day, and always with the date", async () => {

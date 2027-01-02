@@ -1,0 +1,11 @@
+{
+  "maxTries": 16,
+  "plan": [
+    { "job": "proof", "set": "K", "model": "gemini-3.1-flash-lite", "think": "high", "size": 16 },
+    { "job": "proof", "set": "R", "model": "gemini-3.1-flash-lite", "think": "high", "size": 14 },
+    { "job": "proof", "set": "K", "model": "gemini-3.1-flash-lite", "think": "low", "size": 16, "to": 32 },
+    { "job": "proof", "set": "K", "model": "/gemma-4-31/", "think": "high", "size": 8, "to": 8 },
+    { "job": "write", "set": "K", "model": "gemini-flash-lite-latest", "size": 12 },
+    { "job": "sort", "set": "sort", "model": "gemini-flash-lite-latest" }
+  ]
+}

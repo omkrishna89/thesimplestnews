@@ -5,6 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
+import { PROOF_SCHEMA, proofText, readProof } from "./proof.mjs";
 import { EXAMPLE_GROUP, KINDS, REPLY, RULES, groupsText, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
@@ -40,7 +41,7 @@ export const hasKey = () => !!KEY;
 // reasons and speakers, numbers that count something else)
 const ASKED = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
 const TEXT_ORDER = ["easy", "points", "h", ...ASKED];
-const STORY_ORDER = ["n", "groups", "day_said", "hi", "en", "importance", "scope", "country", "state", "district", "tehsil", "place", "spot", "place_hi", "tehsil_hi", "district_hi", "state_hi", "country_hi", "spot_hi", "same_as", "left"];
+const STORY_ORDER = ["n", "title", "groups", "day_said", "hi", "en", "importance", "scope", "country", "state", "district", "tehsil", "place", "spot", "place_hi", "tehsil_hi", "district_hi", "state_hi", "country_hi", "spot_hi", "same_as", "left"];
 const answerSchema = {
   type: "OBJECT",
   properties: {
@@ -65,6 +66,7 @@ const SCHEMA = {
         type: "OBJECT",
         properties: {
           n: { type: "INTEGER" },
+          title: { type: "STRING" }, // the first words of the story's title: so its text is about this story, and no other one of the request
           day_said: { type: "STRING" }, // the text's own words for the day of the event, so that "when" is never the website's stamp
           hi: answerSchema,
           en: answerSchema,
@@ -114,6 +116,8 @@ const QUESTION_RULES = {
 };
 
 const SYSTEM = `You are the editor of "The Simplest News", an Indian news website for people who read on their phones. You explain every story in Hindi and in English in the simplest and shortest words, the way you would tell it to a friend who has heard nothing about it.
+
+"title" = the first 4 words of the story's line "Title", copied exactly. Everything that follows in this entry is about this one story.
 
 1. "groups": 1 to 3 groups from the list, best first. ${POLITICS}. A story that fits none of the groups (for example ${NOT_OURS}) gets ["${OTHER}"], and nothing more is written about it: [] for "easy" and "points", "" for every other text, 0 for numbers (but it keeps its entry). (Only when the story has a line "Always write" do you write it all the same.) Every story that has a group is written completely, also when its text is short.
 
@@ -183,6 +187,7 @@ const EXAMPLE_STORIES = [
 const EXAMPLE_ANSWERS = [
   {
     n: 1,
+    title: "Ratanvan cabinet clears 40,000",
     groups: ["govt-schemes", "farming"],
     day_said: "on Wednesday",
     hi: {
@@ -253,6 +258,7 @@ const EXAMPLE_ANSWERS = [
   },
   {
     n: 2,
+    title: "तेजवन: सीबीआई अधिकारी बनकर",
     groups: ["scams"],
     day_said: "",
     hi: {
@@ -323,6 +329,7 @@ const EXAMPLE_ANSWERS = [
   },
   {
     n: 3,
+    title: "SEBI mulls easing disclosure",
     groups: ["stock-market", "money"],
     day_said: "on Monday",
     hi: {
@@ -393,6 +400,7 @@ const EXAMPLE_ANSWERS = [
   },
   {
     n: 4,
+    title: "रतनवन भूमि अधिग्रहण अध्यादेश",
     groups: ["politics", "farming"],
     day_said: "मंगलवार को",
     hi: {
@@ -572,7 +580,7 @@ export function parseAnswer(raw) {
   try {
     if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
   } catch {}
-  const m = /"(stories|items|groups)"\s*:\s*\[/.exec(s);
+  const m = /"(stories|items|groups|texts)"\s*:\s*\[/.exec(s);
   const list = m ? complete(s.slice(m.index + m[0].length)) : [];
   if (list.length) return { [m[1]]: list };
   throw new Error("answer is not JSON");
@@ -600,7 +608,7 @@ function complete(text) {
   return out;
 }
 
-const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting) or "groups:<model>" (same news?) -> request shape that works
+const variantOf = new Map(); // "stories:<model>" (writing), "items:<model>" (sorting), "groups:<model>" (same news?) or "texts:<model>" (the second reading) -> request shape that works
 const broken = new Map(); // models that are not asked any more in this run -> why (they refused every request shape, or they hang)
 
 // The request shape each model accepts, kept between runs (the database stores it), so no run wastes a request
@@ -609,11 +617,11 @@ export const requestShapes = {
   get: () => Object.fromEntries(variantOf),
   set: (shapes = {}) => {
     // (names without the job are from before Gemini could think first: its shapes are tried again)
-    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|groups):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
+    for (const [job, v] of Object.entries(shapes)) if (/^(stories|items|groups|texts):/.test(job) && Number.isInteger(v) && v >= 0 && v < VARIANTS) variantOf.set(job, v);
   },
 };
 
-// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items" or "groups").
+// One request to one model. makeBody(variant) builds it; `key` is the list the answer must have ("stories", "items", "groups" or "texts").
 // The run must end in time (GitHub stops it after 24 minutes, and then all its work is lost): no request after this moment
 let deadline = Infinity;
 export const setDeadline = (at) => (deadline = at);
@@ -749,6 +757,14 @@ async function ask(makeBody, key, models = MODELS) {
 }
 
 const byNumber = (list, i) => list.find((a) => Number(a?.n) === i + 1);
+// The entry of a story: the one with its number, unless that one repeats the title of another story of the request
+const letters = (text) => String(text || "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+function entryOf(list, i, stories) {
+  const isAbout = (a, s) => letters(a?.title).length > 5 && letters(s.title).startsWith(letters(a.title));
+  const a = byNumber(list, i);
+  if (!a || isAbout(a, stories[i]) || !stories.some((s) => isAbout(a, s))) return a;
+  return list.find((x) => isAbout(x, stories[i]));
+}
 
 // Writes a batch: { model, variant, usage, results, unwritten } — results in the same order as `stories`, null where
 // Gemini skipped one. A result's groups are only the site's groups ([] = "other": not news for this site).
@@ -760,7 +776,7 @@ export async function summarize(stories) {
     model: r.model,
     variant: r.variant,
     usage: r.usage,
-    results: stories.map((s, i) => clean(byNumber(r.list, i), s)),
+    results: stories.map((s, i) => clean(entryOf(r.list, i, stories), s)),
     unwritten: last >= 1 ? Math.max(0, stories.length - last) : 0,
   };
 }
@@ -773,7 +789,7 @@ export function readWrite(text, stories) {
   try {
     list = parseAnswer(text)?.stories || [];
   } catch {}
-  return stories.map((s, i) => clean(Array.isArray(list) ? byNumber(list, i) : null, s));
+  return stories.map((s, i) => clean(Array.isArray(list) ? entryOf(list, i, stories) : null, s));
 }
 
 // Sorts items ({ text }) into the site's groups: { model, usage, groups } — for each item its groups,
@@ -840,6 +856,23 @@ export async function sortReports(groups, models = JUDGES) {
   const answers = readGroups(r.list, groups);
   if (!answers.some(Boolean)) throw Object.assign(new Error(`${r.model}: no answer about any of the groups`), { unreadable: true });
   return { model: r.model, usage: r.usage, answers };
+}
+
+// The second reading of stories that were just written: [{ title, text, published, hi, en }]. Returns { model, usage, results }:
+// for each story { fits, mistakes }, or null (no answer about it)
+const PROOF_THINK = process.env.GEMINI_PROOF_THINK || "high";
+export const proofBody = (stories, variant = 0) => ({
+  contents: [{ role: "user", parts: [{ text: proofText(stories) }] }],
+  generationConfig: {
+    maxOutputTokens: 65000,
+    ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
+    ...(variant === 0 ? { responseSchema: PROOF_SCHEMA } : {}),
+    thinkingConfig: { thinkingLevel: PROOF_THINK },
+  },
+});
+export async function proofread(stories, models = JUDGES) {
+  const r = await ask((v) => proofBody(stories, v), "texts", models);
+  return { model: r.model, usage: r.usage, results: readProof(r.list, stories) };
 }
 
 const tidy = (s, max) => {

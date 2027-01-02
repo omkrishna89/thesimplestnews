@@ -25,6 +25,7 @@ import { updateTrends } from "./lib/trends.mjs";
 import { fixAmounts } from "./lib/amounts.mjs";
 import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
 import { plainWords } from "./lib/plain-words.mjs";
+import { mixedUp } from "./lib/mixed.mjs";
 import { fixOffices, learnOffices } from "./lib/offices.mjs";
 import { brokenStories, fixWords, HINDI_CHECK, isBrokenAnswer, knownWords, oddWords, settleNames } from "./lib/spelling.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
@@ -331,7 +332,7 @@ function noteLimit() {
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
 // What each run did (kept in the database as db.runLog): requests, stories written, and how often Gemini was busy
-const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, words: 0, amounts: 0, joined: 0, left: 0, joinReq: 0, joinWait: 0, joinErr: "" };
+const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, mixed: 0, words: 0, amounts: 0, joined: 0, left: 0, joinReq: 0, joinWait: 0, joinErr: "" };
 let runTries = Infinity; // set by ai(): this run's share of the free limit, in tries
 const SORT_SMALL = 50; // a busy Gemini takes small requests more easily
 const CF_BATCH = 100; // headlines in one request to Cloudflare's AI (headlines only: its free daily allowance is small)
@@ -622,6 +623,12 @@ async function writeStories(maxRequests, geminiOff = false) {
     brokenInARow = 0;
     i += batch.length;
     size = oddBefore > i ? Math.ceil((oddBefore - i) / 2) : BATCH;
+    // A text about another story of the request (scripts/lib/mixed.mjs) is not used: its story is asked about again in the next
+    // run. With the third text, the headline may simply not tell what the article is about
+    const mixed = mixedUp(batch.map((s) => s.t), answered).filter((j) => batch[j].tr < 3);
+    if (mixed.length) log(`[ai] ${mixed.length} texts are about another story of the request: ${mixed.map((j) => `"${answered[j].en.h}" (${batch[j].id})`).join(", ")}`);
+    for (const j of mixed) answered[j] = null;
+    runStats.mixed += mixed.length;
     const better = []; // single wrong words that were replaced by the article's own
     const sums = []; // … and wrong amounts
     answered.forEach((r, j) => {
@@ -648,8 +655,8 @@ async function writeStories(maxRequests, geminiOff = false) {
     if (sums.length) log(`[ai] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
     runStats.words += better.length;
     runStats.amounts += sums.length;
-    const written = out.results.filter((r) => r && !r.other).length;
-    const other = out.results.filter((r) => r?.other).length;
+    const written = answered.filter((r) => r && !r.other).length;
+    const other = answered.filter((r) => r?.other).length;
     runStats.wrote += written;
     if (out.cf) runStats.cfWrote += written;
     const u = out.usage;
@@ -894,8 +901,8 @@ async function ai() {
     log(`[ai] Cloudflare's free AI today (UTC): the robot used ${Math.round(u.sort + u.write)} neurons (${Math.round(u.sort)} sorting ${u.sorted} headlines, ${Math.round(u.write)} writing ${u.stories} stories); ${cfLeft(db, "write")} left`);
   }
   // this run in a few numbers (the last 200 runs, about 4 days)
-  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, words, amounts, joined, left, joinReq, joinWait, joinErr } = runStats;
-  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), ...(joined ? { joined } : {}), ...(left ? { left } : {}), ...(joinReq ? { joinReq } : {}), ...(joinWait ? { joinWait } : {}), ...(joinErr ? { joinErr } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
+  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, mixed, words, amounts, joined, left, joinReq, joinWait, joinErr } = runStats;
+  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(mixed ? { mixed } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), ...(joined ? { joined } : {}), ...(left ? { left } : {}), ...(joinReq ? { joinReq } : {}), ...(joinWait ? { joinWait } : {}), ...(joinErr ? { joinErr } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
 }
 
 // "Trending now": what India searches on Google (sorted into the site's groups in step 2)

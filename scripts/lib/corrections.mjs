@@ -42,18 +42,19 @@ function changer([from, to]) {
     return at ? (out + text.slice(at)).replaceAll("****", "") : text;
   };
 }
+// … in one text { h, p, q }: [[wrong, right], …]
+export function putWords(v, list) {
+  const before = JSON.stringify(v);
+  for (const put of list.map(changer)) {
+    v.h = put(v.h);
+    v.q = v.q.map(put);
+    if (v.p) v.p = v.p.map((part) => part.map(put));
+  }
+  return JSON.stringify(v) !== before;
+}
 export function changeTexts(s, changes) {
   const list = idsOf(s).flatMap((id) => changes.get(id) || []);
-  if (!list.length || !s.a) return false;
-  const before = JSON.stringify(s.a);
-  for (const put of list.map(changer)) {
-    for (const v of [s.a.hi, s.a.en]) {
-      v.h = put(v.h);
-      v.q = v.q.map(put);
-      if (v.p) v.p = v.p.map((part) => part.map(put));
-    }
-  }
-  return JSON.stringify(s.a) !== before;
+  return list.length && s.a ? [s.a.hi, s.a.en].map((v) => putWords(v, list)).includes(true) : false;
 }
 
 // followed: { id: date } of the stories that have been written again since (the database keeps them: db.followed)
