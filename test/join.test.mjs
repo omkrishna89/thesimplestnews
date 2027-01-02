@@ -165,6 +165,22 @@ test("'Where?' is not filled in from a report about another country than the one
   assert.equal(await filled(USA, INDIA, before("mint", "how_old")), "Before", "(only 'Where?')");
 });
 
+test("an answer that doesn't answer its question is not filled in: the next newspaper's answer is, else the gap stays", async () => {
+  const [power, way] = [["45 एचपी", "45 HP"], ["594 किमी", "594 km"]];
+  const part = (id, paper, share, how_far) => report(id, paper, 3, "bank", { share, s: "dup", dup: "a", answers: { how_far } });
+  const entry = ([hi, en], paper) => ({ [q("how_far")]: { hi, en, pub: PAPERS[paper] } });
+  const filled = async (before, ...parts) => {
+    const db = database(report("a", "ndtv", 1, "bank", { fill: { q: before } }), ...parts);
+    await joinNews(db, { onSite: ids("a"), ask: nobody });
+    return get(db, "a").fill?.q;
+  };
+  assert.deepEqual(await filled({}, part("b", "mint", 0.95, power), part("c", "tv9", 0.9, way)), entry(way, "tv9"));
+  assert.equal(await filled({}, part("b", "mint", 0.95, power)), undefined);
+  // the same for what was filled in until now by a report that has left the database
+  const silentPart = part("b", "mint", 0.95);
+  assert.deepEqual([await filled(entry(power, "toi"), silentPart), await filled(entry(way, "toi"), silentPart)], [undefined, entry(way, "toi")]);
+});
+
 test("what a report has filled in goes when this report isn't like the shown one", async () => {
   const odd = report("d", "toi", 3, "bank", { s: "dup", dup: "a", share: 0.3, answers: { how_long: ["दो दिन", "Two days"] }, img: "https://toi.example/d.jpg" });
   const fill = { q: { [q("how_long")]: { hi: "दो दिन", en: "Two days", pub: PAPERS.toi } }, img: { u: odd.img, pub: PAPERS.toi } };
