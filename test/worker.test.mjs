@@ -322,6 +322,17 @@ test("Worker: 'When?' is answered only when the article itself tells the day, an
   assert.equal(await when("c", { when: date, day_said: "" }), "Not mentioned", "the website's date is not the day of the event");
   assert.equal(await when("d", { when: date, day_said: "Updated: 10:42 PM IST" }), "Not mentioned");
   assert.equal(await when("e", { when: "In 2017", day_said: "in 2017" }), "In 2017");
+  // a weekday that doesn't belong to its date goes, one that does stays, also at the turn of the year
+  const day = (n, hi) => {
+    const at = new Date(now + n * 86400e3);
+    const g = (o) => new Intl.DateTimeFormat(hi ? "hi-IN-u-nu-latn" : "en-GB", { timeZone: "Asia/Kolkata", ...o }).format(at);
+    return [g({ weekday: "long" }), `${g({ day: "numeric" })} ${g({ month: "long" })}`];
+  };
+  const [name, its] = day(4);
+  const wrong = day(5)[0];
+  assert.equal(await when("f", { when: `From ${wrong}, ${its}`, day_said: `from ${its}` }), `From ${its}`);
+  assert.equal(await when("g", { when: `From ${name}, ${its} to ${wrong}, ${day(5)[1]}`, day_said: `from ${its}` }), `From ${name}, ${its} to ${wrong}, ${day(5)[1]}`);
+  assert.equal(await when("h", { when: `${wrong}, ${its} 1992`, day_said: `${its} 1992` }), `${wrong}, ${its} 1992`, "(a day of long ago is not checked)");
 });
 
 test("Worker: the date comes from the article's own page first", async () => {

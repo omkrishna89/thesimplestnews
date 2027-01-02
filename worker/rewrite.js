@@ -689,7 +689,12 @@ function withDate(s, lang, published) {
   const ist = (ms) => new Date(ms + 5.5 * 3600e3);
   const out = ist(published);
   const month = MONTH_NAMES[L].find((m) => s.includes(m));
-  if (month) return s.replace(new RegExp(`(\\d ${month}),? ${out.getUTCFullYear()}(?!\\d)`), "$1");
+  // "Wednesday, 31 December" -> "31 December" when that day was a Thursday: the AI knows last year's calendar best. (The day
+  // of that name which is nearest to the one on which the story came out)
+  const near = (d, m) => [-1, 0, 1].map((y) => Date.UTC(out.getUTCFullYear() + y, m, d)).sort((a, b) => Math.abs(a - published) - Math.abs(b - published))[0];
+  const DATED = new RegExp(`(${WEEKDAY_NAMES[L].join("|")}),? (\\d{1,2} (${MONTH_NAMES[L].join("|")}))(?!,? \\d{4})`, "g");
+  const rightDays = (t) => t.replace(DATED, (all, w, date, m) => (WEEKDAY_NAMES[L][new Date(near(parseInt(date), MONTH_NAMES[L].indexOf(m))).getUTCDay()] === w ? all : date));
+  if (month) return rightDays(s.replace(new RegExp(`(\\d ${month}),? ${out.getUTCFullYear()}(?!\\d)`), "$1"));
   const day = WEEKDAY_NAMES[L].findIndex((d) => s.includes(d) && !s.includes(`${d}s`));
   const back = (out.getUTCDay() - day + 7) % 7;
   if (day < 0 || back > 1 || /every|each|हर |प्रत्येक/i.test(s)) return s; // (only today and yesterday are sure)
