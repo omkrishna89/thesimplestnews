@@ -4,6 +4,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import robotsParser from "robots-parser";
+import { isAbout } from "./mixed.mjs";
 import { BOT_NAME, clip, get, plain } from "./util.mjs";
 
 const robotsCache = new Map();
@@ -44,8 +45,8 @@ const meta = (doc, ...names) => {
   return "";
 };
 
-// Returns { ok, text, image, title, reason }
-export async function readArticle(url, { maxChars = 6000 } = {}) {
+// Returns { ok, text, image, title, reason }. headline: the one of the news feed; a text about something else is not used
+export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) {
   if (!(await allowedByRobots(url))) return { ok: false, reason: "robots" };
   let res;
   try {
@@ -75,13 +76,14 @@ export async function readArticle(url, { maxChars = 6000 } = {}) {
   } catch {
     text = "";
   }
-  if (text.length < 200) {
+  const isOurs = (t) => !headline || isAbout(headline, t);
+  if (text.length < 200 || !isOurs(text)) {
     // Some sites keep the article in JSON-LD
     for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
       try {
         const data = JSON.parse(s.textContent);
         const list = Array.isArray(data) ? data : data["@graph"] || [data];
-        const art = list.find((d) => d && d.articleBody);
+        const art = list.find((d) => d && d.articleBody && isOurs(plain(d.articleBody)));
         if (art) {
           text = plain(art.articleBody);
           break;
@@ -89,9 +91,9 @@ export async function readArticle(url, { maxChars = 6000 } = {}) {
       } catch {}
     }
   }
-  if (text.length < 200) text = plain(meta(doc, "og:description", "description")) || text;
+  if (text.length < 200 || !isOurs(text)) text = plain(meta(doc, "og:description", "description")) || (isOurs(text) ? text : "");
   // ad labels that some sites leave inside the article text
   text = text.replace(/(^|\s)(विज्ञापन|Advertisement|ADVERTISEMENT|Also Read|यह भी पढ़ें)(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
-  if (!text) return { ok: false, reason: "no text", image, title };
+  if (!text || !isOurs(text)) return { ok: false, reason: text ? "a text about something else" : "no text", image, title };
   return { ok: true, text: clip(text, maxChars), image: /^https?:\/\//.test(image) ? image : "", title };
 }

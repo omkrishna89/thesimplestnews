@@ -3,6 +3,7 @@
 // new story once more, next to the newspaper's article, and lists the mistakes. The robot puts the right words in, but only
 // when everything can be checked without an AI: the wrong words stand in our text, the proof stands in the article, and every
 // number and every name of the new words, too.
+import { amounts } from "./amounts.mjs";
 import { isNotSaid, QUESTIONS } from "./answers.mjs";
 import { putWords } from "./corrections.mjs";
 import { sound } from "../../src/assets/js/place.js";
@@ -11,36 +12,37 @@ const LANGS = { en: "English", hi: "Hindi" };
 const KINDS = ["number", "day", "name", "office", "place", "who", "headline", "invented", "other"];
 const plain = (text) => String(text ?? "").replaceAll("**", "").replace(/\s+/g, " ").trim();
 
-export const PROOF_RULES = `You are the proofreader of a news website. For every story you get the newspaper's ARTICLE and OUR TEXT about it, which a writer made from it in English and in Hindi, in simple words. Compare OUR TEXT with the ARTICLE, statement by statement, and list the mistakes.
+export const PROOF_RULES = `You are the proofreader of a news website. For every story you get the newspaper's ARTICLE and OUR TEXT about it, which a writer made from it in English and in Hindi, in simple words. Compare OUR TEXT with the ARTICLE, statement by statement, in both languages, and list the mistakes. Look first at every amount and its unit (1 lakh लाख = 100,000; 1 million मिलियन = 10 लाख; 1 crore करोड़ = 10 million; 1 billion = 1 अरब = 100 करोड़; "44 MT" of ore or grain = 44 million tonnes = 4.4 करोड़ टन), then at the days and dates, then at every name and office, then at who did what to whom, and then at the headline.
 
 Only the article counts. It is always right, also when you remember something else: offices, parties, prices and laws have changed since you learned them. Never correct our text from your own knowledge.
 
 A mistake is a statement in our text that the article contradicts, or that stands nowhere in it:
 - "number": another number, amount, unit or currency; a number that counts something else;
 - "day": another day, date or time;
-- "name": another person, party, company, law or scheme; "office": another office or title than the article gives ("Deputy CM" for a CM, "CM" for a former CM); "place": another town, district, state or country;
+- "name": another person, party, company, law or scheme; "office": another office or title than the article gives ("Deputy CM" or "minister" for a CM, "CM" for a former CM); "place": another town, district, state or country;
 - "who": somebody else did it, said it, or suffers from it; a claim of one side told as a fact;
 - "headline": the headline says more than the article: a plan, hope, demand, question or warning told as if it had happened, one case told as the rule, a deal or a decision that nobody has made;
 - "invented": a reason, a result or a detail that the article does not tell.
 
 These are no mistakes: simpler or shorter words; something left out; a rounded number ("₹1,214 crore" for 1,214.33 crore); the same amount in other units ("15 lakh" for 1.5 million); another spelling of a name; a short explanation in brackets; a date that follows from the day of the article ("on Tuesday" in an article of Thursday 31 December is 29 December). Our text may not be as exact as the article, but it must not be wrong. When you are not sure, it is no mistake. Most stories have none.
 
-Answer for EVERY story: "n" (its number), "fits" (false only when our text is about another event than the article) and "mistakes" (mostly []). For each mistake, once for English and once for Hindi when both texts have it:
+Answer for EVERY story: "n" (its number), "fits" (false only when our text is about another event than the article), "checked" and "mistakes" (mostly []).
+"checked": before you look for mistakes, go through our text and copy every amount, date, name with its office, and place, in both languages, and the headline's claim, each with the article's words for it: "ours = article's" when they say the same, "ours ≠ article's" when not, "ours ≠ nothing" when the article doesn't have it. Short, at most 14. For each mistake, once for English and once for Hindi when both texts have it:
 - "lang": "en" or "hi";
-- "ours": the wrong words of our text, copied exactly, as few as possible (1 to 8 words);
+- "ours": the wrong words of our text, copied exactly, as few as possible (1 to 8 words), but so many that they mean only this: with an office always the name, too ("minister Arun Rao", not "minister");
 - "article": the words of the article that show what is right, copied exactly (3 to 20 words), or "" when the article says nothing about it;
-- "right": the words that we put exactly in the place of "ours", in the same language and as simple as our text, so that the sentence is right and complete;
+- "right": the words that we put exactly in the place of "ours", in the same language and as simple as our text, so that the sentence is right and complete. Amounts in Hindi are in लाख, करोड़ and अरब, never in मिलियन or बिलियन. For an invented detail, "right" is our sentence part without it ("a 45-year-old man, Ramesh," → "a man");
 - "kind": number, day, name, office, place, who, headline, invented or other.`;
 
 // An invented story with two mistakes, and one without any
 const EXAMPLE = `=== STORY 1
 Published: Thursday 5 March 2026
-ARTICLE: Ratanvan to get 120 electric buses by June. Ratanvan: Chief Minister Tarulata Bijlani said on Tuesday that the city will get 120 electric buses by June. The tender will be floated next week. The project is estimated at Rs 18.4 crore.
+ARTICLE: Ratanvan to get 120 electric buses by June. Ratanvan: Chief Minister Tarulata Bijlani said on Tuesday that the city will get 120 electric buses by June. The tender will be floated next week. The project is estimated at Rs 1.84 crore.
 OUR TEXT (English)
 headline: Ratanvan gets 120 electric buses
-text: Deputy Chief Minister Tarulata Bijlani said the city will have 120 electric buses by June. The project costs about ₹18 crore.
+text: Deputy Chief Minister Tarulata Bijlani said the city will have 120 electric buses by June. The project costs about ₹1.8 crore.
 when: Tuesday, 3 March
-how_much: About ₹18 crore
+how_much: About ₹1.8 crore
 OUR TEXT (Hindi)
 headline: रतनवन को जून तक मिलेंगी 120 इलेक्ट्रिक बसें
 text: उपमुख्यमंत्री तरुलता बिजलानी ने कहा कि शहर में जून तक 120 इलेक्ट्रिक बसें आएंगी। इस पर करीब 18 करोड़ रुपये खर्च होंगे।
@@ -60,15 +62,20 @@ const ANSWER = {
     {
       n: 1,
       fits: true,
+      checked: ["Ratanvan gets 120 buses ≠ will get 120 electric buses by June", "Deputy Chief Minister Tarulata Bijlani ≠ Chief Minister Tarulata Bijlani", "उपमुख्यमंत्री तरुलता बिजलानी ≠ Chief Minister Tarulata Bijlani", "₹1.8 crore = Rs 1.84 crore", "18 करोड़ रुपये ≠ Rs 1.84 crore", "Tuesday, 3 March = on Tuesday"],
       mistakes: [
         { lang: "en", ours: "Ratanvan gets 120 electric buses", article: "the city will get 120 electric buses by June", right: "Ratanvan to get 120 electric buses", kind: "headline" },
-        { lang: "en", ours: "Deputy Chief Minister", article: "Chief Minister Tarulata Bijlani said on Tuesday", right: "Chief Minister", kind: "office" },
-        { lang: "hi", ours: "उपमुख्यमंत्री", article: "Chief Minister Tarulata Bijlani said on Tuesday", right: "मुख्यमंत्री", kind: "office" },
+        { lang: "en", ours: "Deputy Chief Minister Tarulata Bijlani", article: "Chief Minister Tarulata Bijlani said on Tuesday", right: "Chief Minister Tarulata Bijlani", kind: "office" },
+        { lang: "hi", ours: "उपमुख्यमंत्री तरुलता बिजलानी", article: "Chief Minister Tarulata Bijlani said on Tuesday", right: "मुख्यमंत्री तरुलता बिजलानी", kind: "office" },
+        { lang: "hi", ours: "करीब 18 करोड़ रुपये खर्च होंगे", article: "The project is estimated at Rs 1.84 crore", right: "करीब 1.84 करोड़ रुपये खर्च होंगे", kind: "number" },
       ],
     },
-    { n: 2, fits: true, mistakes: [] },
+    { n: 2, fits: true, checked: ["Two fake bank officers caught = बैंक अधिकारी बनकर ठगी करने वाले दो लोगों को गिरफ्तार किया", "Tejvan = तेजवन", "14 mobile phones = 14 मोबाइल फोन", "14 मोबाइल = 14 मोबाइल फोन"], mistakes: [] },
   ],
 };
+// (only for the test with the real Gemini: the same question without the list)
+const isChecked = () => process.env.GEMINI_PROOF_CHECKED !== "0";
+const withoutList = (t) => t.replace(', "checked" and "mistakes" (mostly []).', ' and "mistakes" (mostly []).').replace(/\n"checked": before[^\n]*/, "").replace(/"checked":\[[^\]]*\],/g, "");
 
 const DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" });
 function ours(v, l) {
@@ -76,18 +83,20 @@ function ours(v, l) {
   return [`OUR TEXT (${LANGS[l]})`, `headline: ${plain(v.h)}`, ...(v.p?.length ? [`text: ${v.p.map(([, text]) => plain(text)).join(" ")}`] : []), ...answers].join("\n");
 }
 // stories: [{ title, text, published, hi, en }]
+const INTRO = `${PROOF_RULES}\nReply with JSON only. An example (it is not a part of the question):\n\n${EXAMPLE}\n\nIts answer: ${JSON.stringify(ANSWER)}\n\n`;
 export const proofText = (stories) =>
-  `${PROOF_RULES}\nReply with JSON only. An example (it is not a part of the question):\n\n${EXAMPLE}\n\nIts answer: ${JSON.stringify(ANSWER)}\n\nNow the real stories, ${stories.length} of them:\n\n` +
+  `${isChecked() ? INTRO : withoutList(INTRO)}Now the real stories, ${stories.length} of them:\n\n` +
   stories.map((s, i) => `=== STORY ${i + 1}\nPublished: ${DAY.format(s.published)}\nARTICLE: ${plain(s.title)}. ${plain(s.text)}\n${ours(s.en, "en")}\n${ours(s.hi, "hi")}`).join("\n\n");
 
 const text = { type: "STRING" };
 const object = (properties) => ({ type: "OBJECT", properties, required: Object.keys(properties), propertyOrdering: Object.keys(properties) });
-export const PROOF_SCHEMA = object({
+export const proofSchema = () => object({
   texts: {
     type: "ARRAY",
     items: object({
       n: { type: "INTEGER" },
       fits: { type: "BOOLEAN" },
+      ...(isChecked() ? { checked: { type: "ARRAY", items: text } } : {}),
       mistakes: { type: "ARRAY", items: object({ lang: { type: "STRING", enum: Object.keys(LANGS) }, ours: text, article: text, right: text, kind: { type: "STRING", enum: KINDS } }) },
     }),
   },
@@ -99,23 +108,69 @@ const digits = (t) => plain(t).replace(/[०-९]/g, (d) => d.charCodeAt(0) - 0x
 const numbersIn = (t) => (digits(t).replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) || []).map(Number);
 const namesIn = (t) => plain(t).match(/(?<![.!?।] |^)\p{Lu}[\p{L}'’-]{2,}/gu) || [];
 const isDeva = (t) => /[\u0900-\u097f]/.test(t);
+const near = (a, b) => Math.abs(a - b) <= 0.01 * Math.max(a, b); // ("7.45 million" for 74,49,957)
+// The numbers of a text by what they are worth: { amounts: of "7.45 million", "60 से 70 लाख" and "₹5,000", small: the others,
+// rest: the words without them }
+function worth(t) {
+  const s = digits(t);
+  let [rest, end] = ["", 0];
+  const big = [];
+  for (const x of amounts(s).sort((p, q) => p.at - q.at || q.as.length - p.as.length)) {
+    if (x.at < end) continue; // ("1 लाख 20 हजार": its two parts)
+    rest += `${s.slice(end, x.at)} # `;
+    end = x.at + x.as.length;
+    big.push(x.v);
+  }
+  rest += s.slice(end);
+  return { amounts: big, small: numbersIn(rest), rest: letters(rest.replace(/[₹$€£]|\bRs\.?/g, " ")) };
+}
+// "6 से 7 मिलियन साल" → "60 से 70 लाख साल", "900 मिलियन डॉलर" → "90 करोड़ डॉलर"
+const INDIAN = { "मिलियन": 1e6, "बिलियन": 1e9, "ट्रिलियन": 1e12 };
+const inIndianUnits = (t) =>
+  digits(t).replace(/(?:(\d[\d,]*(?:\.\d+)?)(\s*(?:से|-|–)\s*))?(\d[\d,]*(?:\.\d+)?)\s*(मिलियन|बिलियन|ट्रिलियन)/g, (_, first, to = "", last, unit) => {
+    const [a, b] = [first, last].map((n) => Number(String(n || "").replaceAll(",", "")) * INDIAN[unit]);
+    const [size, word] = b >= 1e12 ? [1e12, "लाख करोड़"] : b >= 1e9 && unit === "बिलियन" ? [1e9, "अरब"] : b >= 1e7 ? [1e7, "करोड़"] : [1e5, "लाख"];
+    const say = (v) => Number((v / size).toPrecision(6)).toLocaleString("en-IN", { maximumFractionDigits: 3 });
+    return `${first ? say(a) + to : ""}${say(b)} ${word}`;
+  });
+const SMALL = new Set("a an the of in on at to for and or one some his her its their एक कुछ के का की को से ने में पर और वाले वाली वाला".split(" "));
 
 // Why a correction is not used, or "" when it may be. story: { title, text, … }, v: our text in its language
 export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   const source = `${story.title} ${story.text}`;
   const [from, to] = [plain(wrong), plain(right)];
   const own = [v.h, ...(v.p || []).map(([, t]) => t), ...v.q].map(plain);
-  if (from.length < 2 || !to || letters(from) === letters(to)) return "nothing to change";
+  const [said, now, there] = [from, to, source].map(worth);
+  const inBrackets = /^\(.*\)$/.test(from);
+  if (from.length < 2 || (!to && !inBrackets) || letters(from) === letters(to)) return "nothing to change";
+  // "90 करोड़ डॉलर" → "900 मिलियन डॉलर"
+  if (said.rest === now.rest && `${said.small}` === `${now.small}` && said.amounts.length === now.amounts.length && said.amounts.every((x, i) => near(x, now.amounts[i]))) return "nothing to change";
   if (!own.some((t) => t.includes(from))) return "these words are not in our text";
-  if (!article || !letters(source).includes(letters(article))) return "the proof is not in the article";
+  const text = letters(source);
+  const heard = new Set(text.split(" ").map(sound));
+  const isThere = (w) => text.includes(w) || heard.has(sound(w));
+  if (!article || !text.includes(letters(article))) {
+    // An invented detail has no words of the article as its proof. It may go when nothing new comes in its place, and when the
+    // article doesn't have what goes: "Sushila Verma, a 68-year-old woman" → "a woman"
+    const words = (t) => letters(t).split(" ").filter((w) => w && !SMALL.has(w));
+    const gone = words(from).filter((w) => !words(to).includes(w));
+    const strange = gone.filter((w) => /\p{L}/u.test(w) && !isThere(w));
+    const others = [...said.amounts, ...said.small].filter((n) => ![...now.amounts, ...now.small, ...there.amounts, ...there.small].some((x) => near(n, x)));
+    const known = [...said.amounts, ...said.small].some((n) => ![...now.amounts, ...now.small].includes(n) && [...there.amounts, ...there.small].some((x) => near(n, x)));
+    if (kind !== "invented" || words(to).some((w) => !words(from).includes(w)) || known || !(strange.length || others.length)) return "the proof is not in the article";
+  }
   if (isDeva(to) !== (lang === "hi") && /\p{L}/u.test(to)) return "the wrong language";
   if (to.length > 2 * from.length + 40) return "too long";
-  // every new number stands in the article, or in our words already
+  // one word that stands here for several ("minister" → "chief minister")
+  const times = own.join("\n").toLowerCase().split(from.toLowerCase()).length - 1;
+  if (times > 1 && !/[\s\d]/.test(from) && !/^\p{Lu}/u.test(from) && ["office", "who", "name"].includes(kind)) return "it could mean several";
+  // every new amount is worth as much as one of the article, or as one that we have already; the other numbers stand there
+  const values = [...there.amounts, ...there.small, ...said.amounts];
+  if (now.amounts.some((x) => !values.some((y) => near(x, y)))) return "an amount that is not in the article";
   const known = new Set([...numbersIn(source), ...numbersIn(from)]);
-  if (kind !== "day" && numbersIn(to).some((n) => !known.has(n))) return "a number that is not in the article";
+  if (kind !== "day" && now.small.some((n) => !known.has(n))) return "a number that is not in the article";
   // … and every new name, in the article's spelling or by its sound (an English text about a Hindi article)
-  const heard = new Set(letters(source).split(" ").map(sound));
-  const strange = namesIn(to).filter((w) => !letters(source).includes(letters(w)) && !letters(from).includes(letters(w)) && !heard.has(sound(w)));
+  const strange = namesIn(to).filter((w) => !isThere(letters(w)) && !letters(from).includes(letters(w)));
   if (strange.length) return `a name that is not in the article: ${strange.join(", ")}`;
   return "";
 }
@@ -126,9 +181,23 @@ export const readProof = (list, stories) =>
   stories.map((s, i) => {
     const a = list.find((x) => Number(x?.n) === i + 1);
     if (!a) return null;
-    const mistakes = (Array.isArray(a.mistakes) ? a.mistakes : []).filter((m) => m && LANGS[m.lang]).map((m) => ({ ...m, why: whyNot(m, s, s[m.lang]) }));
-    return { fits: a.fits !== false, mistakes };
+    const mistakes = (Array.isArray(a.mistakes) ? a.mistakes : []).filter((m) => m && LANGS[m.lang]).map((m) => (m.lang === "hi" ? { ...m, right: inIndianUnits(m.right) } : m)).map((m) => ({ ...m, why: whyNot(m, s, s[m.lang]) }));
+    return { fits: a.fits !== false, mistakes, ...(a.checked ? { checked: a.checked } : {}) };
   });
 
 // Puts the right words into a text { hi, en }. Returns the changes: [["Deputy Chief Minister", "Chief Minister"], …]
-export const correct = (a, mistakes) => mistakes.filter((m) => !m.why).flatMap((m) => (putWords(a[m.lang], [[plain(m.ours), plain(m.right)]]) ? [[plain(m.ours), plain(m.right)]] : []));
+const tidy = (before, t) => {
+  if (t === before) return t;
+  const s = t.replace(/ {2,}/g, " ").replace(/ (?=[.,;।])/g, "").trim();
+  return /^\**\p{Lu}/u.test(before) ? s.replace(/^\**\p{Ll}/u, (c) => c.toUpperCase()) : s; // (a sentence still begins with a capital letter)
+};
+export const correct = (a, mistakes) =>
+  mistakes.filter((m) => !m.why).flatMap((m) => {
+    const v = a[m.lang];
+    const [change, old] = [[plain(m.ours), plain(m.right)], structuredClone(v)];
+    if (!putWords(v, [change])) return [];
+    v.h = tidy(old.h, v.h);
+    v.q = v.q.map((t, i) => tidy(old.q[i], t));
+    if (v.p) v.p = v.p.map((part, i) => part.map((t, j) => tidy(old.p[i][j], t)));
+    return [change];
+  });

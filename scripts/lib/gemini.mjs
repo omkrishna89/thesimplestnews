@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { PROOF_SCHEMA, proofText, readProof } from "./proof.mjs";
+import { proofSchema, proofText, readProof } from "./proof.mjs";
 import { EXAMPLE_GROUP, KINDS, REPLY, RULES, groupsText, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
@@ -19,7 +19,7 @@ export const OTHER = "other";
 const CHOICES = [...GROUPS, OTHER];
 // The same rules for sorting and for writing, so Gemini doesn't sort a story in and then find it out after writing it
 const NOT_OURS = "cricket or other sports, films, TV and celebrities, other crime (theft, murder, fights) and police and court cases that are not about fraud, accidents and disasters, war, terror attacks and the army, festivals, fairs, temples and religion, horoscope, weather and pollution, jobs, recruitment and exam results, schools, colleges and admissions, health, hospitals and diseases, cars and bikes, gold and silver prices";
-const POLITICS = `"politics" = elections, political parties, politicians and the laws and government decisions they make — not police work, festival arrangements, wars abroad or the army. "scams" = frauds that cheat people (online, cyber, bank, UPI, OTP, fake calls, 'digital arrest', job, loan and investment scams, chit funds), fraudsters caught, warnings on how to stay safe, big money scams, bank-loan frauds, government scams and corruption cases. A story about a scam or fraud goes ONLY into "scams", never into another group as well. "govt-schemes" = only a named scheme, subsidy, pension, ration or benefit that people can get — not roads, trains, buildings, offices, services for officials, laws, quotas, arrests or yearly reports. The weather and gold prices are "other" also when farmers, markets or shares are named with them`;
+const POLITICS = `"politics" = elections, political parties, politicians and the laws and government decisions they make — not police work, festival arrangements, wars abroad or the army. "scams" = frauds that cheat people (online, cyber, bank, UPI, OTP, fake calls, 'digital arrest', job, loan and investment scams, chit funds), fraudsters caught, warnings on how to stay safe, big money scams, bank-loan frauds, government scams and corruption cases. A story about a scam or fraud goes ONLY into "scams", never into another group as well. "govt-schemes" = only a named scheme, subsidy, pension, ration, waiver of bills or loans, or benefit that people can get — not roads, trains, buildings, offices, services for officials, laws, quotas, arrests or yearly reports. The weather and gold prices are "other" also when farmers, markets or shares are named with them`;
 const KEY = process.env.GEMINI_API_KEY || "";
 const BASE = process.env.GEMINI_BASE || "https://generativelanguage.googleapis.com/v1beta";
 const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") : site.gemini.models).map((m) => m.trim()).filter(Boolean);
@@ -626,6 +626,8 @@ export const requestShapes = {
 let deadline = Infinity;
 export const setDeadline = (at) => (deadline = at);
 
+// The short questions of the second model, "is it the same news?" and the second reading, take 3 to 15 seconds, or it hangs
+const SHORT = new Set(["groups", "texts"]);
 async function callModel(model, makeBody, key) {
   const job = `${key}:${model}`;
   for (;;) {
@@ -637,7 +639,7 @@ async function callModel(model, makeBody, key) {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": KEY },
       body: JSON.stringify(makeBody(variant)),
-      signal: AbortSignal.timeout(Math.min(key === "groups" ? 60000 : 150000, left)), // ("groups": takes 3 to 10 seconds, or it hangs)
+      signal: AbortSignal.timeout(Math.min(SHORT.has(key) ? 60000 : 150000, left)),
     });
     const text = await res.text();
     if (res.status === 429) {
@@ -731,14 +733,15 @@ async function ask(makeBody, key, models = MODELS) {
           break;
         }
         log(`[gemini] ${String(err.message).slice(0, 200)}`);
-        // another model or another try would not help (the question "is it the same news?" is asked again in two halves)
-        if (err.late || err.refused || (err.unreadable && (attempt === 2 || key === "groups"))) throw err;
+        // another model or another try would not help (the question "is it the same news?" is asked again in two halves, and
+        // a story without a second reading stays as it is)
+        if (err.late || err.refused || (err.unreadable && (attempt === 2 || SHORT.has(key)))) throw err;
         // (it hangs: not asked in this run any more, because every question would wait 2 minutes for it)
-        if (key === "groups" && err.name === "TimeoutError") {
+        if (SHORT.has(key) && err.name === "TimeoutError") {
           hanging.set(model, (hanging.get(model) || 0) + 1);
           if (hanging.get(model) >= 3) broken.set(model, "timeout");
         }
-        if (broken.has(model)) break;
+        if (broken.has(model) || key === "texts") break;
         // "high demand" (503): no second try now (every try counts against the free daily limit); the next model.
         // Too many requests this minute (429), a timeout or a broken answer: wait a little and try once more.
         if (err.status === 503) break;
@@ -866,7 +869,7 @@ export const proofBody = (stories, variant = 0) => ({
   generationConfig: {
     maxOutputTokens: 65000,
     ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
-    ...(variant === 0 ? { responseSchema: PROOF_SCHEMA } : {}),
+    ...(variant === 0 ? { responseSchema: proofSchema() } : {}),
     thinkingConfig: { thinkingLevel: PROOF_THINK },
   },
 });

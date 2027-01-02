@@ -14,6 +14,17 @@ const SMALL = new Set(
     .split(" ")
     .map((w) => foldText(w).trim()),
 );
+// Does a page's text tell about its headline? India Today's video pages begin with the words of another video: two stories of
+// December 2026 told about that one. (A headline in another language, or with fewer than 3 words, can't tell)
+export const isAbout = (headline, text) => wordsOf(headline, text) >= OWN;
+// the part of a headline's words that a text has (1: it can't be told)
+export function wordsOf(headline, text) {
+  const words = [...beginnings(headline)];
+  if (words.length < FEW || langOf(headline) !== langOf(String(text).slice(0, 2000))) return 1;
+  const has = beginnings(text);
+  return words.filter((w) => has.has(w)).length / words.length;
+}
+
 // The words of a text in one spelling, only their beginnings ("गिरफ्तार" and "गिरफ्तारी", "farmers" and "farmer")
 const beginnings = (text) =>
   new Set(

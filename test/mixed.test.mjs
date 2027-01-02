@@ -1,7 +1,7 @@
 // The AI's texts at the wrong stories (scripts/lib/mixed.mjs)
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mixedUp } from "../scripts/lib/mixed.mjs";
+import { isAbout, mixedUp } from "../scripts/lib/mixed.mjs";
 
 // (real headlines and texts of 31 December 2026)
 const TITLES = [
@@ -34,4 +34,16 @@ test("a text that fits no headline is no alarm, nor are missing texts, short hea
   assert.deepEqual(mixedUp([], []), []);
   const twice = ["सतना नगर निगम संपत्तिकर नहीं चुकाने पर मकानों की कुर्की करेगा", TITLES[1]];
   assert.deepEqual(mixedUp(twice, [TEXTS[1], TEXTS[1]]), []);
+});
+
+test("a page's text that is about something else than its headline is noticed", () => {
+  // (two real pages of India Today, December 2026 and January 2027: they begin with the words of another video)
+  const polls = "Seven state Assembly elections are scheduled for 2027. Journalist Ashutosh calls it a make-or-break moment for the BJP and the Opposition, while Yashwant Deshmukh says that state polls do not predict the Lok Sabha.";
+  assert.equal(isAbout("Fraud and digital disruptions spotlight rising cybersecurity risks in indian banks", polls), false);
+  assert.equal(isAbout("India expresses concern over US military strike on port facilities in Havana and calls for de-escalation", "Union Minister Kiren Rijiju told the Lok Sabha that redrawing constituency boundaries will not reduce reserved seats."), false);
+  assert.equal(isAbout("Seven state polls in 2027: Will they set the stage for the 2029 Lok Sabha battle?", polls), true);
+  assert.equal(isAbout("बक्सर के धरौली में पहुंचे मुख्यमंत्री, तीन यूट्यूबर हिरासत में", "बक्सर के धरौली गांव में मुख्यमंत्री के दौरे के दौरान पुलिस ने तीन यूट्यूबरों को हिरासत में लिया।"), true);
+  // what can't be told: another language, or a headline with very few words
+  assert.equal(isAbout("बक्सर में तीन यूट्यूबर हिरासत में लिए गए", polls), true);
+  assert.equal(isAbout("उर्वरक", "गेहूं की बुवाई शुरू हो गई है।"), true);
 });

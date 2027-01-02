@@ -15,7 +15,7 @@ import { readArticle, allowedByRobots } from "./lib/article.mjs";
 import { againOf, changeTexts, isRemoved, loadCorrections, noteOf } from "./lib/corrections.mjs";
 import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
-import { JUDGES, NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, readSort, readWrite, requestShapes, setDeadline, sortHeadlines, sortPrompt, sortReports, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
+import { JUDGES, NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, proofread, readSort, readWrite, requestShapes, setDeadline, sortHeadlines, sortPrompt, sortReports, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
 import { joinNews } from "./lib/join.mjs";
 import { googleDay, learnLimit, msToReset, runBudget } from "./lib/pace.mjs";
 import { daysOf, forgetDays } from "./lib/old-store.mjs";
@@ -27,6 +27,7 @@ import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib
 import { plainWords } from "./lib/plain-words.mjs";
 import { mixedUp } from "./lib/mixed.mjs";
 import { fixOffices, learnOffices } from "./lib/offices.mjs";
+import { correct } from "./lib/proof.mjs";
 import { brokenStories, fixWords, HINDI_CHECK, isBrokenAnswer, knownWords, oddWords, settleNames } from "./lib/spelling.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
 import { clip, config, get, hash, istDay, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
@@ -332,7 +333,7 @@ function noteLimit() {
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
 // What each run did (kept in the database as db.runLog): requests, stories written, and how often Gemini was busy
-const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, mixed: 0, words: 0, amounts: 0, joined: 0, left: 0, joinReq: 0, joinWait: 0, joinErr: "" };
+const runStats = { sortReq: 0, sortBusy: 0, sortCf: 0, writeReq: 0, wrote: 0, cut: 0, busy: 0, cfReq: 0, cfWrote: 0, why: "", limit: "", lastErr: "", cfErr: "", letters: 0, broken: 0, mixed: 0, words: 0, amounts: 0, proof: 0, facts: 0, joined: 0, left: 0, joinReq: 0, joinWait: 0, joinErr: "" };
 let runTries = Infinity; // set by ai(): this run's share of the free limit, in tries
 const SORT_SMALL = 50; // a busy Gemini takes small requests more easily
 const CF_BATCH = 100; // headlines in one request to Cloudflare's AI (headlines only: its free daily allowance is small)
@@ -524,7 +525,7 @@ async function writeStories(maxRequests, geminiOff = false) {
     // read the full articles (only where the website allows robots)
     await pool(batch, 8, async (s) => {
       if (s._text) return; // already read (the same stories again after Gemini was busy)
-      const art = await readArticle(s.u).catch((e) => ({ ok: false, reason: e.message }));
+      const art = await readArticle(s.u, { headline: s.t }).catch((e) => ({ ok: false, reason: e.message }));
       s._text = art.ok ? art.text : [s.t, s.x].filter(Boolean).join(". ");
       if (!s.img && art.image) s.img = art.image;
       s.rd = art.ok ? 1 : 0;
@@ -631,9 +632,12 @@ async function writeStories(maxRequests, geminiOff = false) {
     runStats.mixed += mixed.length;
     const better = []; // single wrong words that were replaced by the article's own
     const sums = []; // … and wrong amounts
+    const fresh = []; // the stories with a new text, each with its article
     answered.forEach((r, j) => {
       const s = batch[j];
       const own = ownWords(s);
+      const article = clip(s._text, 6000);
+      const isNew = !onceMore(s);
       delete s._text;
       // Cloudflare's AI could not write it: no try of Gemini's is counted, and after the second time only Gemini writes it
       if (out.cf && (!r || r.other)) {
@@ -650,7 +654,9 @@ async function writeStories(maxRequests, geminiOff = false) {
       better.push(...said(s, fixWords(r, own, wordsKnown())));
       sums.push(...said(s, fixAmounts(r, own)));
       apply(s, r, out.model);
+      if (s.s === "ok") fresh.push({ s, article, isNew });
     });
+    secondReading(fresh);
     if (better.length) log(`[ai] ${better.length} damaged words put right: ${better.join(", ")}`);
     if (sums.length) log(`[ai] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
     runStats.words += better.length;
@@ -670,12 +676,64 @@ async function writeStories(maxRequests, geminiOff = false) {
     log(`[ai] ${written}/${batch.length} written${other ? `, ${other} not news for this site,` : ""} by ${out.model}${out.variant ? ` (request shape ${out.variant})` : ""}${u ? ` · tokens: ${n0(u.in)} in, ${n0(u.out)} out, ${n0(u.think)} thinking` : ""}`);
   }
   for (const s of db.stories) delete s._text; // the articles' text is never saved
+  secondReading([], true);
+  await reading;
   for (const s of db.stories) if (s.s === "new" && s.tr >= 3) s.s = "fail";
   runStats.writeReq = calls;
   if (run.stories) {
     const per = (v) => n0(v / run.stories);
     log(`[ai] tokens this run: ${n0(run.in)} in, ${n0(run.out)} out, ${n0(run.think)} thinking for ${run.stories} stories (each: ${per(run.in)} in, ${per(run.out)} out, ${per(run.think)} thinking)`);
   }
+}
+
+// ---------- the second reading (scripts/lib/proof.mjs) ----------
+// The model that compares the newspapers' reports (gemini.judges) also reads every new story once more, next to its article,
+// while the next stories are being written. Its own free limit is enough for both; the question about the same news comes
+// first. A story that it can't read (too busy, no time, limit) stays as it is.
+const PROOF_BATCH = 12;
+const PROOF_BUSY = 2; // after so many failures the rest of this run is not read a second time
+const unread = [];
+let reading = Promise.resolve();
+let proofFailed = 0;
+function secondReading(fresh, isEnd = false) {
+  if (MOCK || !JUDGES.length) return;
+  unread.push(...fresh);
+  while (unread.length >= (isEnd ? 1 : PROOF_BATCH)) {
+    const part = unread.splice(0, Math.ceil(unread.length / Math.ceil(unread.length / PROOF_BATCH))); // (13 left: 7 and 6)
+    reading = reading.then(() => readAgain(part)).catch((err) => log(`[proof] ${err.stack || err}`));
+  }
+}
+async function readAgain(fresh) {
+  if (proofFailed >= PROOF_BUSY || Date.now() - started > RUN_BUDGET_MS || judgeSpare() <= 0) return;
+  let r;
+  try {
+    r = await proofread(fresh.map(({ s, article }) => ({ title: s.t, text: article, published: s.p, hi: s.a.hi, en: s.a.en })));
+  } catch (err) {
+    proofFailed++;
+    log(`[proof] no second reading of ${fresh.length} stories: ${String(err.message).slice(0, 160)}`);
+    return;
+  }
+  countTokens(r.model, r.usage);
+  const [changed, left, others] = [[], [], []];
+  fresh.forEach(({ s, isNew }, i) => {
+    const p = r.results[i];
+    if (!p) return;
+    runStats.proof++;
+    // (a text about another event than its article: written again in the next run. What was on the site before stays there)
+    if (!p.fits && isNew && s.tr < 3) {
+      others.push(`"${s.a.en.h}" (${s.id})`);
+      s.s = "new";
+      delete s.a;
+      return;
+    }
+    changed.push(...said(s, correct(s.a, p.mistakes)));
+    left.push(...p.mistakes.filter((m) => m.why).map((m) => `${m.ours} → ${m.right} (${s.id}: ${m.why})`));
+  });
+  runStats.facts += changed.length;
+  log(`[proof] ${r.results.filter(Boolean).length} stories read a second time by ${r.model}`);
+  if (others.length) log(`[proof] ${others.length} texts are not about their article, they are written again: ${others.join(", ")}`);
+  if (changed.length) log(`[proof] ${changed.length} facts as in the article: ${changed.join(", ")}`);
+  if (left.length) log(`[proof] ${left.length} corrections not used: ${left.join("; ").slice(0, 1500)}`);
 }
 
 // ---------- damaged Hindi (scripts/lib/spelling.mjs) and wrong amounts (scripts/lib/amounts.mjs) ----------
@@ -783,7 +841,15 @@ async function fixLetters() {
 // new stories, if it isn't busy, too, and this run's share has a try left. The stories that are saved already are only asked
 // about when there is time, and when the free limit is enough for the new ones of all runs that are still to come today.
 const JOIN_NEW_MS = 2 * 60e3; // new stories: asked until 2 minutes after the time for writing (one request takes at most 1 minute, or 2 with a second try)
-const JOIN_NEW_REQ = 6; // requests about the new stories of one run (December 2026: 5 on average)
+const JOIN_NEW_REQ = 5; // requests about the new stories of one run (December 2026: 3 to 5 on average)
+// What the judge's free limit has left for the second reading and for the saved stories, when the new stories of this run and
+// of all that are still to come today are compared with the others
+let judge; // (also for a run that goes on after midnight in California: the new day begins with 0)
+function judgeSpare() {
+  const day = judge?.day || today();
+  judge ||= { day, before: Math.max(day[JUDGES[0]]?.tries || 0, day[JUDGES[0]]?.req || 0) - triesOf(JUDGES[0]) }; // (every try counts for Google, answered or not)
+  return (site.gemini.judgeRequests || 500) - judge.before - JOIN_NEW_REQ * Math.ceil(msToReset(now) / (30 * 60e3)) - triesOf(JUDGES[0]);
+}
 const JOIN_SAVED_MS = 5 * 60e3; // saved stories: at most this long in one run (the new news waits for the end of the run)
 const JOIN_WAITS = 2; // the judge is busy: so many times a pause and another try
 const JOIN_FAILED = 12; // refused or unreadable questions in one run that are asked again in two halves (one group of 8 is found with the 4th)
@@ -795,10 +861,8 @@ async function joinReports(geminiOff) {
   const begun = Date.now();
   let [asked, answered, failed, waits] = [0, 0, 0, 0];
   const lone = new Set(); // groups that got no readable answer, although nothing else was in the question
-  const day = today(); // (also for a run that goes on after midnight in California: the new day begins with 0)
-  const usedBefore = Math.max(day[JUDGES[0]]?.tries || 0, day[JUDGES[0]]?.req || 0); // (every try counts for Google, answered or not)
-  const spare = (site.gemini.judgeRequests || 500) - usedBefore - JOIN_NEW_REQ * Math.ceil(msToReset(now) / (30 * 60e3));
-  const isTimeForSaved = () => Date.now() - begun < JOIN_SAVED_MS && Date.now() - started < RUN_BUDGET_MS - JOIN_SAVED_MS && triesOf(JUDGES[0]) < spare;
+  judgeSpare(); // (before the first request: it counts what other runs have used today)
+  const isTimeForSaved = () => Date.now() - begun < JOIN_SAVED_MS && Date.now() - started < RUN_BUDGET_MS - JOIN_SAVED_MS && judgeSpare() > 0;
   const question = async (groups, isSaved) => {
     if (MOCK) return null;
     for (;;) {
@@ -846,7 +910,7 @@ async function joinReports(geminiOff) {
   const r = await joinNews(db, { onSite, leave, gone, since, ask });
   const sent = models.map((m, i) => [triesOf(m) - sentBefore[i], m]).filter(([n]) => n); // (every request, answered or not)
   runStats.joinReq = sent.reduce((sum, [n]) => sum + n, 0);
-  if (triesOf(JUDGES[0])) usageOf(JUDGES[0], day).tries = usedBefore + triesOf(JUDGES[0]);
+  if (triesOf(JUDGES[0])) usageOf(JUDGES[0], judge.day).tries = judge.before + triesOf(JUDGES[0]);
   runStats.joined = r.joined;
   runStats.left = r.left;
   runStats.joinWait = r.waiting;
@@ -901,8 +965,8 @@ async function ai() {
     log(`[ai] Cloudflare's free AI today (UTC): the robot used ${Math.round(u.sort + u.write)} neurons (${Math.round(u.sort)} sorting ${u.sorted} headlines, ${Math.round(u.write)} writing ${u.stories} stories); ${cfLeft(db, "write")} left`);
   }
   // this run in a few numbers (the last 200 runs, about 4 days)
-  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, mixed, words, amounts, joined, left, joinReq, joinWait, joinErr } = runStats;
-  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(mixed ? { mixed } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), ...(joined ? { joined } : {}), ...(left ? { left } : {}), ...(joinReq ? { joinReq } : {}), ...(joinWait ? { joinWait } : {}), ...(joinErr ? { joinErr } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
+  const { sortReq, sortBusy, sortCf, writeReq, wrote, cut, busy, cfReq, cfWrote, why, limit, lastErr, cfErr, letters, broken, mixed, words, amounts, proof, facts, joined, left, joinReq, joinWait, joinErr } = runStats;
+  db.runLog = [...(db.runLog || []), { at: now, budget, tries: triesOf(PRIMARY), sortReq, sortBusy, sortCf, writeReq, wrote, ...(cut ? { cut } : {}), busy, cfReq, cfWrote, ...(letters ? { letters } : {}), ...(broken ? { broken } : {}), ...(mixed ? { mixed } : {}), ...(words ? { words } : {}), ...(amounts ? { amounts } : {}), ...(proof ? { proof } : {}), ...(facts ? { facts } : {}), ...(joined ? { joined } : {}), ...(left ? { left } : {}), ...(joinReq ? { joinReq } : {}), ...(joinWait ? { joinWait } : {}), ...(joinErr ? { joinErr } : {}), why: why || "done", ...(limit ? { limit } : {}), ...(lastErr ? { lastErr } : {}), ...(cfErr ? { cfErr } : {}) }].slice(-200);
 }
 
 // "Trending now": what India searches on Google (sorted into the site's groups in step 2)
