@@ -97,6 +97,9 @@ test("the website builds and has the key pages", () => {
   assert.deepEqual(hi.map((s) => s.i).sort(), ["aaa111", "bbb222", "ccc333", "ddd444", "hhh888"], "Hindi list: the stories in the site's groups");
   assert.equal(en.length, 1, "English list: only the summarized one (the others are Hindi stories without their summary yet)");
   assert.deepEqual(idx.n.hi["d/up/barabanki"], [5], "story counts per day, for 'See N stories in …'");
+  // the small place under a headline; for news from abroad the country, in the reader's language
+  const small = (l, id) => JSON.parse(read(`data/${l}/world/all/${day}.json`)).find((s) => s.i === id).pn;
+  assert.deepEqual([small("en", "aaa111"), small("hi", "aaa111"), small("en", "jjj000"), small("hi", "jjj000")], ["Zaidpur, Barabanki", "जैदपुर, बाराबंकी", "France", "फ्रांस"]);
   // the Stocks box: one file per company, found from any group
   assert.deepEqual(JSON.parse(read("data/hi/stock/reliance.json")).map((s) => s.i), ["ddd444"]);
   assert.deepEqual(JSON.parse(read("data/hi/stock/tcs.json")).map((s) => s.i), ["ddd444"]);
@@ -239,6 +242,10 @@ test("the same news from several newspapers is one story: in all their places, w
   const [part3, base3] = [told("part3", "many", ""), story("part3").a];
   part3.a = { ...base3, en: { h: "x", q: answers("en", { 3: "Tata Steel" }) }, hi: { h: "य", q: answers("hi", { 4: "सुजलॉन" }) } };
   stories.push(part3);
+  // one report about two districts of a state: it was saved with the first one only
+  const two = story("two", { loc: { c: "in", s: "jh", d: "sahibganj", l: "sahibganj-and-pakur" }, sc: "state" });
+  two.a.place = { country: "India", state: "Jharkhand", district: "Sahibganj and Pakur", district_hi: "साहिबगंज और पाकुड़", local: "Sahibganj and Pakur", local_hi: "साहिबगंज और पाकुड़" };
+  stories.push(two);
   // (a long story: what the others say is not cut off with its own words)
   stories[0].a.en.q[0] = "a long answer ".repeat(80);
   fs.mkdirSync(path.join(tmp, "data"));
@@ -263,6 +270,8 @@ test("the same news from several newspapers is one story: in all their places, w
   // the State and District tabs look for the reader's place among those of all the reports (in the search, too)
   const noted = list("s-br/all").find((it) => it.i === "noted");
   assert.deepEqual([card.ps, noted.p.slice(0, 2), noted.ps], [["up/mathura", "br/"], ["up", ""], ["br/gaya"]], "a district of another state is not its place");
+  for (const key of ["s-jh/all", "d/jh/sahibganj", "d/jh/pakur"]) assert.deepEqual(list(key).map((it) => [it.i, it.p.slice(0, 2), it.ps, it.pn]), [["two", ["jh", "sahibganj"], ["jh/pakur"], "Sahibganj and Pakur"]], key);
+  assert.match(read("place/jh/pakur/index.html"), /News two/);
   assert.ok(!list("in/all").some((it) => it.i === "wrong"), "removed under its former address");
   // its page
   const page = read("story/many/index.html");
@@ -291,7 +300,7 @@ test("the same news from several newspapers is one story: in all their places, w
   assert.match(read("story/former3/index.html"), /Fewer &lt;b/);
   assert.doesNotMatch(read("sitemap.xml"), /former|wrong/);
   const recent = [...read("news-sitemap.xml").matchAll(/story\/(\w+)\/<\/loc>.*?<news:publication_date>([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(recent.sort(), [["alone", new Date(noon).toISOString()], ["noted", new Date(noon - 3600e3).toISOString()]], "Google's news sitemap: only news that came out in the last 2 days");
+  assert.deepEqual(recent.sort(), [["alone", new Date(noon).toISOString()], ["noted", new Date(noon - 3600e3).toISOString()], ["two", new Date(noon).toISOString()]], "Google's news sitemap: only news that came out in the last 2 days");
   // the search knows the headlines and places of all the other reports, also of a newspaper's second one
   const found = list("search").find((it) => it.i === "many");
   assert.match(found.s, /आगरा में बैंक लूट · बैंक की पहली खबर · .*Agra bank robbery.* · First report of the bank · /);

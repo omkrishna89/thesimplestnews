@@ -1,5 +1,5 @@
 {
-  "about": "States and districts. 'districts' = all districts of today (official list: Local Government Directory, 24 Dec 2026): the key is used in the news, in page addresses and in the reader's saved place, so never change a key; the names can be changed. 'districtAlias' maps other spellings, old names and big towns to one of these keys, so news and the reader's place match. Add a line there if a district shows up under two names. \"\" as its answer = this state has no such district, the news stays with the state. 'moved' = tehsils that belong to a new district now: their stories saved under the old district go there. 'towns' = Hindi names of the biggest towns that are not called like their district: every page loads them, for its first guess of the reader's place.",
+  "about": "States and districts. 'districts' = all districts of today (official list: Local Government Directory, 24 Dec 2026): the key is used in the news, in page addresses and in the reader's saved place, so never change a key; the names can be changed. 'districtAlias' maps other spellings, old names and big towns to one of these keys, so news and the reader's place match. Add a line there if a district shows up under two names. \"\" as its answer = this state has no such district, the news stays with the state. 'moved' = tehsils and towns that belong to a new district now, or that the AI sorts to a neighbouring district: their stories go to the right one. 'capitals' = the capitals of the states, in both languages (without Raipur, Gandhinagar, Amaravati and Srinagar: other towns and villages have these names, too): news from there is not \"in\" the district of the people it is about. 'towns' = Hindi names of the biggest towns that are not called like their district: every page loads them, for its first guess of the reader's place.",
   "covered": [
     "up",
     "br",
@@ -1456,6 +1456,7 @@
       "manendragarh-chirimiri-bharatpur": "manendragarh-chirmiri-bharatpur",
       "manendragarh-chirmiri-bharatpur-m-c-b": "manendragarh-chirmiri-bharatpur",
       "manendragarh-chirmiri-bharatpur-mcb": "manendragarh-chirmiri-bharatpur",
+      "manendragiri-chirmiri-bharatpur": "manendragarh-chirmiri-bharatpur",
       "mcb": "manendragarh-chirmiri-bharatpur",
       "mohla": "mohla-manpur-ambagarh-chowki",
       "mohla-manpur": "mohla-manpur-ambagarh-chowki",
@@ -1465,7 +1466,8 @@
       "south-bastar": "dantewada",
       "कवर्धा": "kabirdham",
       "अंबिकापुर": "surguja",
-      "जगदलपुर": "bastar"
+      "जगदलपुर": "bastar",
+      "मनेन्द्रगढ़-चिरमिरी-भरतपुर": "manendragarh-chirmiri-bharatpur"
     },
     "hp": {
       "hamirpur-hp": "hamirpur",
@@ -1829,7 +1831,52 @@
     "tg/hyderabad/secunderabad": "सिकंदराबाद", "od/khordha/bhubaneswar": "भुवनेश्वर", "as/kamrup-metropolitan/guwahati": "गुवाहाटी", "wb/darjeeling/siliguri": "सिलीगुड़ी",
     "wb/paschim-bardhaman/asansol": "आसनसोल", "wb/paschim-bardhaman/durgapur": "दुर्गापुर", "ga/north-goa/panaji": "पणजी"
   },
+  "capitals": {
+    "up": ["Lucknow", "लखनऊ"], "br": ["Patna", "पटना"], "mp": ["Bhopal", "भोपाल"], "rj": ["Jaipur", "जयपुर"], "jh": ["Ranchi", "रांची"], "uk": ["Dehradun", "देहरादून"],
+    "hp": ["Shimla", "शिमला"], "jk": ["Jammu", "जम्मू"], "mh": ["Mumbai", "मुंबई"], "ga": ["Panaji", "पणजी"], "ka": ["Bengaluru", "Bangalore", "बेंगलुरु"],
+    "kl": ["Thiruvananthapuram", "तिरुवनंतपुरम"], "tn": ["Chennai", "चेन्नई"], "tg": ["Hyderabad", "हैदराबाद"], "od": ["Bhubaneswar", "भुवनेश्वर"],
+    "wb": ["Kolkata", "कोलकाता"], "as": ["Guwahati", "गुवाहाटी"], "ar": ["Itanagar", "ईटानगर"], "nl": ["Kohima", "कोहिमा"], "mn": ["Imphal", "इंफाल"],
+    "mz": ["Aizawl", "आइजोल"], "tr": ["Agartala", "अगरतला"], "ml": ["Shillong", "शिलांग"], "sk": ["Gangtok", "गंगटोक"], "an": ["Port Blair", "पोर्ट ब्लेयर"]
+  },
   "moved": {
-    "hr": { "hisar/hansi": "hansi", "hisar/narnaund": "hansi", "hisar/bass": "hansi" }
+    "hr": {
+      "hisar/hansi": "hansi", "hisar/narnaund": "hansi", "hisar/bass": "hansi", "hisar/bas": "hansi", "hisar/siwani": "bhiwani", "karnal/pehowa": "kurukshetra",
+      "karnal/sadhaura": "yamunanagar", "palwal/nagina": "nuh", "palwal/punhana": "nuh", "sonipat/kanina": "mahendragarh", "sonipat/narwana": "jind", "kaithal/uchana": "jind"
+    },
+    "up": {
+      "sultanpur/gauriganj": "amethi", "sultanpur/musafirkhana": "amethi", "kanpur-nagar/pukhrayan": "kanpur-dehat", "kanpur-nagar/rasulabad": "kanpur-dehat",
+      "kanpur-nagar/bhognipur": "kanpur-dehat"
+    },
+    "br": { "sitamarhi/piprahi": "sheohar", "sitamarhi/dumri-katsari": "sheohar", "sitamarhi/purnahiya": "sheohar" },
+    "mp": {
+      "satna/maihar": "maihar", "satna/amarpatan": "maihar", "rewa/mauganj": "mauganj", "rewa/hanumana": "mauganj", "rewa/naigarhi": "mauganj",
+      "chhindwara/pandhurna": "pandhurna", "chhindwara/sausar": "pandhurna", "shajapur/susner": "agar-malwa"
+    },
+    "rj": {
+      "nagaur/makrana": "didwana-kuchaman", "nagaur/didwana": "didwana-kuchaman", "nagaur/ladnu": "didwana-kuchaman", "nagaur/nawa": "didwana-kuchaman",
+      "nagaur/parbatsar": "didwana-kuchaman", "nagaur/kuchaman": "didwana-kuchaman", "barmer/balotra": "balotra", "barmer/pachpadra": "balotra", "barmer/siwana": "balotra",
+      "barmer/sindhari": "balotra", "barmer/samdari": "balotra", "barmer/gudha-malani": "balotra", "udaipur/salumbar": "salumber", "udaipur/sarada": "salumber",
+      "udaipur/semari": "salumber", "udaipur/lasadiya": "salumber", "pali/raipur": "beawar", "pali/jaitaran": "beawar", "ajmer/beawar": "beawar", "ajmer/masuda": "beawar",
+      "ajmer/vijainagar": "beawar", "bhilwara/badnor": "beawar", "alwar/behror": "kotputli-behror", "alwar/bahrod": "kotputli-behror", "alwar/neemrana": "kotputli-behror",
+      "alwar/bansur": "kotputli-behror", "jaipur/kotputli": "kotputli-behror", "jaipur/viratnagar": "kotputli-behror", "jaipur/paota": "kotputli-behror",
+      "alwar/khairthal": "khairthal-tijara", "alwar/tijara": "khairthal-tijara", "alwar/bhiwadi": "khairthal-tijara", "alwar/kishangarhbas": "khairthal-tijara",
+      "alwar/mundawar": "khairthal-tijara", "alwar/kotkasim": "khairthal-tijara", "alwar/tapukara": "khairthal-tijara", "bharatpur/deeg": "deeg", "bharatpur/kaman": "deeg",
+      "bharatpur/kumher": "deeg", "jodhpur/phalodi": "phalodi", "jodhpur/lohawat": "phalodi"
+    },
+    "uk": { "pauri-garhwal/kirtinagar": "tehri-garhwal" },
+    "cg": {
+      "koria/manendragarh": "manendragarh-chirmiri-bharatpur", "koria/janakpur": "manendragarh-chirmiri-bharatpur", "koria/chirmiri": "manendragarh-chirmiri-bharatpur",
+      "surguja/chirmiri": "manendragarh-chirmiri-bharatpur", "surguja/baikunthpur": "koria", "rajnandgaon/khairagarh": "khairagarh-chhuikhadan-gandai",
+      "rajnandgaon/chhuikhadan": "khairagarh-chhuikhadan-gandai", "rajnandgaon/gandai": "khairagarh-chhuikhadan-gandai", "rajnandgaon/mohla": "mohla-manpur-ambagarh-chowki",
+      "rajnandgaon/ambagarh-chowki": "mohla-manpur-ambagarh-chowki", "raigarh/sarangarh": "sarangarh-bilaigarh", "raigarh/baramkela": "sarangarh-bilaigarh",
+      "raigarh/saria": "sarangarh-bilaigarh", "baloda-bazar/bilaigarh": "sarangarh-bilaigarh", "janjgir-champa/sakti": "sakti", "janjgir-champa/dabhra": "sakti",
+      "janjgir-champa/malkharoda": "sakti", "janjgir-champa/jaijaipur": "sakti", "dhamtari/narharpur": "kanker"
+    },
+    "hp": { "shimla/sangla": "kinnaur", "shimla/ani": "kullu" },
+    "ap": { "visakhapatnam/anakapalli": "anakapalli", "west-godavari/eluru": "eluru", "anantapur/dharmavaram": "sri-sathya-sai" },
+    "tg": { "nalgonda/pochampally": "yadadri-bhuvanagiri" },
+    "tn": { "coimbatore/palladam": "tiruppur" },
+    "ka": { "kalaburagi/basavakalyan": "bidar" },
+    "tr": { "west-tripura/bishalgarh": "sepahijala" }
   }
 }

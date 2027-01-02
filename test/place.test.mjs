@@ -355,7 +355,7 @@ test("place: the built site has the small list, versions for the data files, and
     }
     // the small file for the start of every page
     assert.deepEqual(JSON.parse(read("data/districts.json")), JSON.parse(JSON.stringify(P)));
-    assert.ok(zlib.gzipSync(read("data/districts.json"), { level: 9 }).length < 17000, "small enough for the start of every page");
+    assert.ok(zlib.gzipSync(read("data/districts.json"), { level: 9 }).length < 18000, "small enough for the start of every page");
 
     // the module finds its files next to itself, with their versions
     dataFile = path.join(out, "data", "districts.json");

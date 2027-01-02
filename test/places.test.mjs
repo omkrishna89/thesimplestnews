@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { ALIASES, COVERED, DISTRICTS, STATES, districtName, districtSlug, districtsForBrowser, repairPlaces, stateCode } from "../scripts/lib/places.mjs";
+import { ALIASES, COVERED, DISTRICTS, STATES, districtName, districtSlug, districtsForBrowser, locate, repairPlaces, scopeOf, stateCode } from "../scripts/lib/places.mjs";
+import { foldText } from "../src/assets/js/search.js";
 import { districtKey, slug } from "../src/assets/js/ui.js";
+
+// The AI's place details as they are saved: { local: "Bas/बास" } = English name/Hindi name ("/बैरिया": the AI gave only the Hindi one)
+const details = (names) => Object.fromEntries(Object.entries({ country: "India/भारत", ...names }).flatMap(([k, v]) => [[k, v.split("/")[0]], [`${k}_hi`, v.split("/")[1] || ""]]));
+// where a story with these details is filed (feed: the news feed's own state and district)
+const filed = (names, feed) => locate({ a: { place: details(names) }, ...feed });
 
 test("state names and codes", () => {
   assert.equal(stateCode("IN-UP"), "up");
@@ -65,6 +71,77 @@ test("only real districts of the state get a key", () => {
   for (const [s, name] of [["hr", "Chandigarh"], ["pb", "Chandigarh"], ["up", "New Delhi"], ["rj", "Atlantis"], ["up", ""]]) assert.equal(districtSlug(s, name), "", name);
 });
 
+test("in which lists a story is: the AI's names in English or Hindi, and up to three districts", () => {
+  const UP = "Uttar Pradesh/उत्तर प्रदेश";
+  assert.deepEqual(filed({ local: "Zaidpur/जैदपुर", tehsil: "Nawabganj/नवाबगंज", district: "Barabanki/बाराबंकी", state: UP }), { c: "in", s: "up", d: "barabanki", t: "nawabganj", l: "zaidpur" });
+  assert.deepEqual(filed({ country: "France/फ्रांस", local: "Paris/पेरिस" }, { st: "up", d: "agra" }), { c: "world" });
+  // names that the AI gave only in Hindi: the site's own lists know the English ones
+  assert.deepEqual(filed({ local: "/बैरिया", tehsil: "/बैरिया", district: "Ballia/बलिया", state: UP }), { c: "in", s: "up", d: "ballia", t: "bairia", l: "bairia" });
+  assert.deepEqual(filed({ local: "/कानपुर देहात", district: "/कानपुर देहात", state: "/उत्तर प्रदेश" }, { st: "up", d: "kanpur-nagar" }), { c: "in", s: "up", d: "kanpur-dehat", l: "kanpur-dehat" }, "not the news feed's district");
+  // … but "डुमरी" is a town of other districts, and the village in Palamu is in no list
+  assert.deepEqual(filed({ local: "/डुमरी", tehsil: "/नौडीहा बाजार", district: "Palamu/पलामू", state: "Jharkhand/झारखंड" }), { c: "in", s: "jh", d: "palamu", t: "nawadiha-bazar" });
+  // several districts: in the lists of the first three
+  assert.deepEqual(filed({ local: "Sahibganj and Pakur/साहिबगंज और पाकुड़", district: "Sahibganj and Pakur/साहिबगंज और पाकुड़", state: "Jharkhand/झारखंड" }), { c: "in", s: "jh", d: "sahibganj", l: "sahibganj-and-pakur", more: ["pakur"] });
+  assert.deepEqual(filed({ local: "/महाराष्ट्र", district: "/सोलापुर, धाराशिव, लातूर, परभणी", state: "Maharashtra/महाराष्ट्र" }), { c: "in", s: "mh", d: "solapur", more: ["dharashiv", "latur"] });
+  assert.deepEqual(filed({ district: "Gwalior/ग्वालियर और उज्जैन", state: "Madhya Pradesh/मध्य प्रदेश" }).more, ["ujjain"], "the second one only in Hindi");
+  assert.deepEqual(filed({ district: "Mayiladuthurai, Ramanathapuram, Tenkasi/मयिलादुथुराई, रामनाथपुरम, तेनकासी", state: "Tamil Nadu/तमिलनाडु" }), { c: "in", s: "tn", d: "mayiladuthurai", more: ["ramanathapuram", "tenkasi"] }, "a Hindi spelling that the lists don't have");
+  assert.equal(filed({ district: "Lahaul and Spiti/लाहौल और स्पीति", state: "Himachal Pradesh/हिमाचल प्रदेश" }).more, undefined, "one district");
+  const nicobar = { local: "Andaman and Nicobar Islands/अंडमान और निकोबार द्वीप समूह", district: "/अंडमान और निकोबार", state: "Andaman and Nicobar Islands/अंडमान और निकोबार द्वीप समूह" };
+  assert.deepEqual(filed(nicobar), { c: "in", s: "an" }, "the whole state, not its district Nicobar");
+  // the news feed's own state, district and tehsil, when the AI names none, or for a story that it hasn't written yet
+  const kotdwar = { st: "uk", d: "pauri-garhwal", th: "kotdwar" };
+  assert.deepEqual(filed({ state: "Uttarakhand/उत्तराखंड" }, kotdwar), { c: "in", s: "uk", d: "pauri-garhwal", t: "kotdwar" });
+  assert.deepEqual(locate({ lv: "district", ...kotdwar }), { c: "in", s: "uk", d: "pauri-garhwal", t: "kotdwar" });
+  assert.deepEqual(locate({ lv: "world" }), { c: "world" });
+  assert.deepEqual(filed({ local: "Reckong Peo/रिकांगपिओ", district: "Kinnaur/किन्नौर", state: "Himachal Pradesh/हिमाचल प्रदेश" }, { st: "hp", d: "shimla", th: "rampur-bushahar" }), { c: "in", s: "hp", d: "kinnaur", l: "reckong-peo" }, "a tehsil of another district");
+  assert.deepEqual(filed({ local: "Ahmedabad and Kolkata/अहमदाबाद और कोलकाता", state: "Gujarat and West Bengal/गुजरात और पश्चिम बंगाल" }, { st: "jh", d: "jamtara" }), { c: "in", s: "jh" }, "a district of another state");
+});
+
+test("how big the area of a story is: never smaller than the place that is known", () => {
+  const scope = (sc, loc, lv) => scopeOf({ a: sc && { scope: sc }, lv }, { c: "in", ...loc });
+  const mathura = { s: "up", d: "mathura" };
+  assert.deepEqual(["local", "tehsil", "district", "state", "country", "world"].map((sc) => scope(sc, { ...mathura, t: "govardhan" })), ["tehsil", "tehsil", "district", "state", "country", "country"]);
+  assert.deepEqual([scope("local", { ...mathura, l: "aring" }), scope("local", mathura), scope("local", { s: "up" }), scope("local", {})], ["local", "district", "state", "country"]);
+  assert.deepEqual([scope("", mathura, "district"), scope("", { ...mathura, t: "govardhan" }, "district"), scope("", { s: "up" }, "state"), scope("", {}, "country")], ["district", "tehsil", "state", "country"], "not written yet: the news feed's area");
+  assert.equal(scope("country", { c: "world" }), "world");
+});
+
+test("towns and tehsils that belong to another district today", () => {
+  const list = (s, district, tehsil, local) => filed({ state: `${STATES[s].en}/`, district: `${district}/`, tehsil: `${tehsil}/`, local: `${local}/` }).d;
+  assert.equal(list("rj", "Nagaur", "Makrana", "Makrana"), "didwana-kuchaman");
+  assert.equal(list("cg", "Raigarh", "", "Sarangarh"), "sarangarh-bilaigarh");
+  assert.equal(list("cg", "Koriya", "", "Chirmiri"), "manendragarh-chirmiri-bharatpur");
+  assert.equal(list("hr", "Hisar", "Bas", "Bas"), "hansi", "also spelled Bass");
+  assert.equal(list("hr", "Hisar", "Hansi", "Sisai"), "hansi", "a village in such a tehsil");
+  assert.deepEqual(filed({ local: "/बालोतरा", district: "/बाड़मेर", state: "/राजस्थान" }), { c: "in", s: "rj", d: "balotra", l: "balotra" });
+  // … and only there, also when the AI names the old district in both languages, or the old and the new one
+  assert.deepEqual(filed({ local: "Hansi/हांसी", district: "Hisar/हिसार", state: "Haryana/हरियाणा" }), { c: "in", s: "hr", d: "hansi", l: "hansi" });
+  assert.deepEqual(filed({ local: "Makrana/मकराना", district: "Nagaur/डीडवाना-कुचामन", state: "Rajasthan/राजस्थान" }), { c: "in", s: "rj", d: "didwana-kuchaman", l: "makrana" });
+  // the old district's own town stays, and a village that is called nearly like such a town (Piprarhi, not Piprahi)
+  assert.equal(list("hr", "Hisar", "Hansi", "Hisar"), "hisar");
+  assert.equal(list("mp", "Shajapur", "Susner", "Shajapur and Susner"), "shajapur");
+  assert.equal(list("br", "Sitamarhi", "Sitamarhi", "Piprarhi"), "sitamarhi");
+  assert.equal(list("hr", "Hisar", "", "Barwala"), "hisar");
+
+  // config/places.json: the site's own lists have each of them in its new district and not in the old one
+  const read = (file) => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
+  const bare = (name) => foldText(slug(name)).replace(/ /g, ""); // (slug() makes "kuchaman" of "Kuchaman City")
+  for (const [s, moved] of Object.entries(districtsForBrowser().moved)) {
+    const towns = read(`src/assets/geo/names/state-${s}.json`);
+    const listed = (d, name) => [[DISTRICTS[s][d].en], ...(towns[d] || [])].some(([en]) => bare(en) === bare(name));
+    for (const [k, d] of Object.entries(moved)) {
+      const [old, name] = k.split("/");
+      assert.equal(slug(name), name, `${s}/${k}: slug() makes "${slug(name)}" of it, so the browser would never find it`);
+      if (name !== "bahrod") assert.deepEqual([listed(d, name), listed(old, name)], [true, false], `${s}/${k} -> ${d}`); // (Bahrod: another spelling of Behror)
+    }
+  }
+  // … and the capitals in their own state ("Bengaluru Urban"; Bangalore is its old name, which they don't have)
+  for (const [s, names] of Object.entries(read("config/places.json").capitals)) {
+    const listed = [...Object.values(DISTRICTS[s]).map((d) => [d.en, d.hi]), ...Object.values(read(`src/assets/geo/names/state-${s}.json`)).flat()].flat().filter((x) => typeof x === "string");
+    for (const name of names.filter((x) => x !== "Bangalore")) assert.ok(listed.some((x) => foldText(x).startsWith(foldText(name).trimEnd())), `${s}: ${name}`);
+  }
+});
+
 test("saved stories, feeds' hints and learned names with another spelling are put right", () => {
   const story = (s, d, more = {}) => ({ st: s, d, sc: "district", loc: { c: "in", s, d, ...more } });
   const db = {
@@ -92,4 +169,31 @@ test("saved stories, feeds' hints and learned names with another spelling are pu
   assert.equal(repairPlaces({ stories: [many], names: {} }), 2);
   assert.deepEqual(many.also.map((r) => [r.loc?.d, r.sc]), [["gautam-buddh-nagar", "district"], [undefined, "state"], [undefined, "country"], [undefined, undefined]]);
   assert.equal(many.loc.d, "agra");
+});
+
+test("written stories get the lists of today's rules, and another newspaper's report those of its own story", () => {
+  const story = (u, names, loc, sc, more) => ({ u, a: { scope: sc, place: details(names) }, loc: { c: "in", ...loc }, sc, ...more });
+  const HR = "Haryana/हरियाणा";
+  // the news feed of Sonipat had news of Jind
+  const sonipat = { s: "hr", d: "sonipat" };
+  const march = story("m", { local: "/जींद", tehsil: "/जींद", district: "/जींद", state: HR }, sonipat, "district", { st: "hr", d: "sonipat" });
+  const jind = { s: "hr", d: "jind", l: "jind" };
+  const shown = story("j", { local: "Jind/जींद", district: "Jind/जींद", state: HR }, jind, "district", { also: [{ u: "m", loc: { c: "in", ...sonipat }, sc: "district" }, { u: "gone", loc: { c: "in", ...sonipat }, sc: "district" }] });
+  // a village that no list has: the tehsil is the smallest known area
+  const dumri = story("d", { local: "/डुमरी", tehsil: "/नौडीहा बाजार", district: "Palamu/पलामू", state: "Jharkhand/झारखंड" }, { s: "jh", d: "palamu" }, "local");
+  // these details name no district, or no state: what was saved stays
+  const known = [story("b", { local: "/बिसौली" }, { s: "up", d: "budaun", l: "bisauli" }, "state", { st: "up" }), story("g", {}, { s: "up" }, "state")];
+  const before = JSON.stringify(known);
+  const db = { stories: [shown, march, dumri, ...known], names: {} };
+  assert.equal(repairPlaces(db), 3);
+  assert.deepEqual(march.loc, { c: "in", s: "hr", d: "jind", t: "jind", l: "jind" });
+  assert.deepEqual(shown.also.map((r) => r.loc), [march.loc, { c: "in", ...sonipat }], "the second one's own story is not here any more");
+  assert.deepEqual([dumri.loc, dumri.sc], [{ c: "in", s: "jh", d: "palamu", t: "nawadiha-bazar" }, "tehsil"]);
+  assert.equal(JSON.stringify(known), before);
+  assert.equal(repairPlaces(db), 0, "nothing left to do");
+  // learned Hindi names that are those of another place
+  const names = { "tn/madurai/madurai": "मुरैना", "up/varanasi/jayapur": "जयपुर", "rj/nagaur/makrana": "मकराना" };
+  const learned = { stories: [], names };
+  repairPlaces(learned);
+  assert.deepEqual(learned.names, { "tn/madurai/madurai": "मदुरै", "rj/didwana-kuchaman/makrana": "मकराना" });
 });
