@@ -20,7 +20,7 @@ import { groupsOf, joinNews } from "./lib/join.mjs";
 import { googleDay, learnLimit, msToReset, runBudget } from "./lib/pace.mjs";
 import { daysOf, forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
-import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
+import { COVERED, districtSlug, locate, scopeOf } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
 import { contradictions } from "./lib/amounts.mjs";
 import { fixSmall, isCut, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
@@ -219,44 +219,6 @@ function dropTwins() {
     n++;
   }
   if (n) log(`[dedupe] ${n} stories have nearly the same title as another one of the same newspaper, or as one that is not on this site`);
-}
-
-// ---------- where a story happened ----------
-const isIndia = (c) => !c || /^(india|bharat|भारत|इंडिया|in)$/i.test(c.trim());
-
-function locate(story) {
-  const a = story.a;
-  const pl = a?.place || {};
-  let st = stateCode(pl.state) || story.st || "";
-  const world = a ? !isIndia(pl.country) : story.lv === "world";
-  if (world) return { c: "world" };
-  let d = pl.district ? districtSlug(st, pl.district) : "";
-  if (!d && story.d && (!pl.state || stateCode(pl.state) === story.st)) d = story.d;
-  if (!st && d) st = story.st || "";
-  let t = pl.tehsil ? placeSlug(pl.tehsil) : "";
-  if (!t && story.th && d === story.d) t = story.th;
-  let l = pl.local ? placeSlug(pl.local) : "";
-  const loc = { c: "in" };
-  if (st) loc.s = st;
-  if (st && d) loc.d = d;
-  if (loc.d && t) loc.t = t;
-  if (loc.d && l) loc.l = l;
-  return loc;
-}
-
-function scopeOf(story, loc) {
-  if (loc.c === "world") return "world";
-  const sc = story.a?.scope;
-  if (sc === "world") return "country"; // Gemini said world but the place is in India
-  if (sc) {
-    // never claim a smaller area than we know
-    const order = ["local", "tehsil", "district", "state", "country"];
-    const known = loc.l ? 0 : loc.t ? 1 : loc.d ? 2 : loc.s ? 3 : 4;
-    return order[Math.max(order.indexOf(sc), known)] || "country";
-  }
-  if (story.lv === "district") return loc.t ? "tehsil" : "district";
-  if (story.lv === "state") return "state";
-  return "country";
 }
 
 // ---------- 2 + 3. read articles and let Gemini write ----------

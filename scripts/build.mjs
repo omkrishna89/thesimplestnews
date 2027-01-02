@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { NOT_SAID, WHEN, WHERE, isNotSaid, siteAnswers } from "./lib/answers.mjs";
+import { NOT_SAID, WHEN, WHERE, isNotSaid, placeName, siteAnswers } from "./lib/answers.mjs";
 import { loadDB } from "./lib/db.mjs";
 import { makePages } from "./lib/pages.mjs";
 import { ALIASES, STATES, districtName, districtsForBrowser, placesForBrowser } from "./lib/places.mjs";
@@ -23,7 +23,7 @@ import { groupsFromWords, wordTest } from "./lib/words.mjs";
 const OUT = path.resolve(ROOT, process.env.OUT_DIR || "_site");
 const site = config("site.json");
 const groups = config("groups.json").list;
-const COUNTRIES_HI = config("countries.json").hi; // Hindi names of countries, for the "Where?" answer
+const COUNTRIES_HI = config("countries.json").hi; // Hindi names of countries, for the "Where?" answer and the place under a headline
 const SLUGS = new Set(groups.map((g) => g.slug));
 const siteUrl = (process.env.SITE_URL || site.url).replace(/\/$/, "");
 const base = (process.env.PATH_PREFIX || "").replace(/\/$/, "");
@@ -83,29 +83,7 @@ const db = loadDB();
 const FIX = loadCorrections(db.followed); // wrong stories the editor removed or corrected (config/corrections.json)
 const icons = Object.fromEntries(groups.map((g) => [g.slug, g.icon]));
 const hindiNames = { ...districtsForBrowser().names, ...db.names }; // of all districts, and of the towns and tehsils learned so far
-const titleCase = (slug) => (slug || "").split("-").map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
-
-function placeName(s, lang) {
-  const loc = s.loc || {};
-  if (loc.c === "world") {
-    const c = s.a?.place?.country;
-    return c && lang === "en" ? c : c && /[ऀ-ॿ]/.test(c) ? c : "";
-  }
-  const p = s.a?.place || {};
-  const key = loc.d ? `${loc.s}/${loc.d}` : "";
-  if (lang === "hi") {
-    const local = loc.l && (p.local_hi || hindiNames[`${key}/${loc.l}`]);
-    const district = loc.d && (p.district_hi || hindiNames[key]);
-    const parts = [local, district && district !== local ? district : ""].filter(Boolean);
-    if (parts.length) return parts.join(", ");
-    return loc.s ? STATES[loc.s]?.hi || "" : "";
-  }
-  const local = loc.l && (p.local || titleCase(loc.l));
-  const district = loc.d && (p.district || districtName(loc.s, loc.d, "en"));
-  const parts = [local, district && district.toLowerCase() !== String(local).toLowerCase() ? district : ""].filter(Boolean);
-  if (parts.length) return parts.join(", ");
-  return loc.s ? STATES[loc.s]?.en || "" : "";
-}
+const placeOf = (s, lang) => placeName(s, lang, { names: hindiNames, countries: COUNTRIES_HI });
 
 // Importance for stories Gemini hasn't written yet, from the kind of feed they came from
 const guessImp = (s) => Math.max(2, Math.min(6, (s.pr || 5) - 2));
@@ -117,9 +95,9 @@ const masters = db.stories.filter((s) => s.s !== "dup" && s.s !== "skip" && !isR
 const itemOf = (s) => {
   const ok = s.s === "ok" && s.a;
   // The same news from several newspapers is one story (scripts/lib/join.mjs): it is in the lists of all the places they
-  // name, and as important as the one that finds it most important
+  // name, and as important as the one that finds it most important. A report can name several districts ("Sahibganj and Pakur")
   const others = ok ? otherPapers(s) : [];
-  const areas = areasOf(s);
+  const areas = areasOf(s).flatMap((a) => [a, ...(a.loc.more || []).map((d) => ({ ...a, loc: { c: "in", s: a.loc.s, d } }))]);
   const own = areas[0].loc;
   const place = own.d ? own : areas.find(({ loc }) => loc.d && (!own.s || loc.s === own.s))?.loc || own;
   const more = areas.filter(({ loc }) => loc.s && (loc.s !== place.s || (loc.d && loc.d !== place.d))).map(({ loc }) => `${loc.s}/${loc.d || ""}`);
@@ -154,7 +132,7 @@ const itemOf = (s) => {
     // own page (see `light` below).
     ...(ok ? { k: 1, ...(s.a[l].p?.length ? { b: s.a[l].p } : {}), ...answers(l) } : s.x ? { x: s.x } : {}),
     src: s.pub?.[l] || s.pub?.en || "",
-    pn: placeName(s, l),
+    pn: placeOf(s, l),
   });
   // langs: the lists it is in. A story that the AI hasn't written yet is shown only in its own language. Nobody can read
   // the Hindi of a "bad" one (scripts/lib/spelling.mjs): it is in the English lists, and its own page has the English text twice
@@ -164,7 +142,7 @@ const itemOf = (s) => {
   // their texts, and for the search their places
   const reports = (ok && s.also) || [];
   const heads = { hi: reports.flatMap((r) => r.h?.hi || []), en: reports.flatMap((r) => r.h?.en || []) };
-  const spots = Object.fromEntries(["hi", "en"].map((l) => [l, [...new Set(reports.map((r) => placeName(r, l)).filter(Boolean))]]));
+  const spots = Object.fromEntries(["hi", "en"].map((l) => [l, [...new Set(reports.map((r) => placeOf(r, l)).filter(Boolean))]]));
   const named = reports.map((r) => r.w).filter(Boolean);
   return { s, ok, langs, loc: own, areas, others, heads, spots, named, g, m: common.m, p: common.p, t: common.t, day: istDay(s.p), hi: s.bad ? en : lang("hi"), en };
 };

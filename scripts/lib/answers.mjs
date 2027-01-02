@@ -11,6 +11,7 @@
 // "Temple Hills, Maryland, United States". When Gemini's own answer is about several places, or about a wider area
 // than one town ("Bihar", "Worldwide"), its words stay and only the missing country is added: "Bihar and Jharkhand, India".
 import { foldText } from "../../src/assets/js/search.js";
+import { STATES, districtName, isElsewhere, shownPlace } from "./places.mjs";
 
 // In the order the database keeps them: the first 9 have been there from the start, so a story written before the other
 // 6 were added has only those 9. The website shows them in its own order (Q_ORDER in src/assets/js/ui.js).
@@ -325,10 +326,10 @@ const GENERIC = new Set(
   ),
 );
 const AND = { en: /(?:^|\s)(?:and|or)(?=\s|$)|&|\//i, hi: /(?:^|\s)(?:और|तथा|एवं|व|या)(?=\s|$)|\// };
-// An exact spot: one building, office, road, market… ("schools" or "prisons" are many places, not a spot)
+// An exact spot: one building, office, road, market… ("schools" or "prisons" are many places, not a spot; इरोड = the town Erode)
 const SPOT = {
   en: /\b(?:hospital|college|school|university|institute|temple|mandir|mosque|masjid|church|gurdwara|court|station|thana|chowk|chauraha|market|bazaa?r|mandi|office|bhawan|bhavan|ground|stadium|airport|centre|center|hall|auditorium|park|sector|colony|road|marg|highway|expressway|nh-?\s?\d+|bridge|flyover|ghat|collectorate|secretariat|mantralaya|assembly|vidhan sabha|parliament|jail|fort|museum|hotel|mall|campus|aiims|bank|depot|bus stand|terminal|dam|canal|plant|factory|mine)\b/i,
-  hi: /अस्पताल|कॉलेज|कालेज|स्कूल|विद्यालय|यूनिवर्सिटी|संस्थान|मंदिर|मस्जिद|गुरुद्वारा|चर्च|कोर्ट|न्यायालय|स्टेशन|थाना|थाने|चौक|चौराहा|तिराहा|बाजार|बाज़ार|मार्केट|मंडी|कार्यालय|ऑफिस|भवन|मैदान|स्टेडियम|एयरपोर्ट|हवाई अड्डा|केंद्र|सेंटर|सभागार|ऑडिटोरियम|हॉल|पार्क|सेक्टर|कॉलोनी|रोड|मार्ग|हाईवे|एक्सप्रेसवे|पुल|फ्लाईओवर|घाट|कलेक्ट्रेट|सचिवालय|मंत्रालय|विधानसभा|संसद|जेल|किला|संग्रहालय|होटल|मॉल|कैंपस|परिसर|एम्स|बैंक|डिपो|बस स्टैंड|बांध|नहर|प्लांट|फैक्ट्री|खदान/,
+  hi: /अस्पताल|कॉलेज|कालेज|स्कूल|विद्यालय|यूनिवर्सिटी|संस्थान|मंदिर|मस्जिद|गुरुद्वारा|चर्च|कोर्ट|न्यायालय|स्टेशन|थाना|थाने|चौक|चौराहा|तिराहा|बाजार|बाज़ार|मार्केट|मंडी|कार्यालय|ऑफिस|भवन|मैदान|स्टेडियम|एयरपोर्ट|हवाई अड्डा|केंद्र|सेंटर|सभागार|ऑडिटोरियम|हॉल|पार्क|सेक्टर|कॉलोनी|(?<!इ)रोड|मार्ग|हाईवे|एक्सप्रेसवे|पुल|फ्लाईओवर|घाट|कलेक्ट्रेट|सचिवालय|मंत्रालय|विधानसभा|संसद|जेल|किला|संग्रहालय|होटल|मॉल|कैंपस|परिसर|एम्स|बैंक|डिपो|बस स्टैंड|बांध|नहर|प्लांट|फैक्ट्री|खदान/,
 };
 
 // A country's Hindi name: from config/countries.json, else Gemini's
@@ -348,10 +349,12 @@ function partsOf({ place: p = {}, loc = {}, lang, states = {}, names = {}, count
     out = { world: true, place: en ? inEnglish(p.local) : inHindi(p.local_hi), tehsil: "", district: en ? said(p.district) : inHindi(p.district_hi), state: en ? said(p.state) : inHindi(p.state_hi), country: en ? countryEn : countryHi(countryEn, p.country_hi, countries) };
   } else {
     const key = loc.s && loc.d ? `${loc.s}/${loc.d}` : "";
-    const districtEn = said(p.district) || titleCase(loc.d);
+    const districtEn = said(p.district) || districtName(loc.s, loc.d, "en") || titleCase(loc.d);
     const district = en ? districtEn : inHindi(p.district_hi) || (key && learned(key));
     const tehsilEn = said(p.tehsil) || titleCase(loc.t);
-    const place = en ? inEnglish(p.local) : inHindi(p.local_hi) || (key && loc.l && learned(`${key}/${loc.l}`));
+    // a town that the AI named only in Hindi (बैरिया): its key. But "बाराबंकी" with the tehsil Haidergarh is only the district's name
+    const town = loc.t && loc.t !== loc.l && loc.l === loc.d ? "" : titleCase(loc.l);
+    const place = en ? inEnglish(p.local) || inEnglish(town) : inHindi(p.local_hi) || (key && loc.l && learned(`${key}/${loc.l}`));
     // a tehsil's Hindi name: Gemini's, or the place's or district's when it has the same name, or one learned earlier
     const tehsil = en ? tehsilEn : inHindi(p.tehsil_hi) || (same(tehsilEn, p.local) && place) || (same(tehsilEn, districtEn) && district) || (key && loc.t && learned(`${key}/${loc.t}`));
     const state = states[loc.s]?.[lang] || (en ? said(p.state) : inHindi(p.state_hi));
@@ -360,6 +363,12 @@ function partsOf({ place: p = {}, loc = {}, lang, states = {}, names = {}, count
   }
   if (same(out.place, out.country)) out.place = ""; // "India" is not a place in India
   return out;
+}
+// The town and the district, each name once: not "Eco Garden, Lucknow, Lucknow", and of "Nalgonda" and "Nalgonda, Suryapet" the second
+const namesIn = (x) => String(x || "").split(/[,/&]|\s(?:and|और|व)\s/).map(joined).filter(Boolean);
+function townAndDistrict(town, district) {
+  const [T, D] = [namesIn(town), namesIn(district)];
+  return D.some((x) => T.includes(x)) ? [D.length > T.length ? district : town] : [town, district].filter(Boolean);
 }
 const smallOf = (p) => [p.place, p.tehsil, p.district].filter(Boolean);
 const knownOf = (p) => new Set([...smallOf(p), p.state, p.country].filter(Boolean).flatMap(tokens));
@@ -417,16 +426,16 @@ function namesCountry(text, lang, countries = {}) {
 
 // The exact spot: the one Gemini gives with the place details, or (older stories) one inside its own answer:
 // "Gorakhnath Temple, Gorakhpur" -> "Gorakhnath Temple"
-function spotOf(place, own, p, lang) {
+function spotOf({ place, loc }, own, p, lang) {
   const known = knownOf(p);
   const given = lang === "en" ? (DEVA.test(place.spot || "") ? "" : said(place.spot)) : inHindi(place.spot_hi); // (each language in its own letters)
-  if (given && !tokens(given).every((t) => known.has(t) || GENERIC.has(t))) return tidy(given);
+  if (given && !isElsewhere(given, loc) && !tokens(given).every((t) => known.has(t) || GENERIC.has(t))) return tidy(given);
   const extra = new Set(tokens(own).filter((t) => !known.has(t) && !GENERIC.has(t)));
   if (!extra.size) return "";
   return own
     .split(/[,،]/)
     .map((s) => s.trim())
-    .filter((s) => s && s.split(/\s+/).length <= 6 && SPOT[lang].test(s) && tokens(s).some((t) => extra.has(t)))
+    .filter((s) => s && s.split(/\s+/).length <= 6 && SPOT[lang].test(s) && tokens(s).some((t) => extra.has(t)) && !isElsewhere(s, loc))
     .join(", ");
 }
 
@@ -451,31 +460,47 @@ function decide(own, p, spot) {
 
 // place (tehsil X, district Y), state, country — outside India: place, region, country
 function compose(p, spot, lang) {
+  const town = (x) => String(x || "").replace(/,.*|\s+(?:D\.?\s?C|डी\.?\s?सी)\.?$/, ""); // "Washington, D.C." and "Washington" are one name
   let list;
   if (p.world) {
     list = [];
-    for (const x of [p.place, p.district, p.state, p.country]) if (x && !list.some((y) => same(x, y))) list.push(x); // each name once
+    // each name once, the longer one of two
+    for (const x of [p.place, p.district, p.state, p.country].filter(Boolean)) {
+      const i = list.findIndex((y) => same(town(x), town(y)));
+      if (i < 0) list.push(x);
+      else if (x.length > list[i].length) list[i] = x;
+    }
   } else {
     const L = LABEL[lang];
     const inner = [p.tehsil && `${L.tehsil} ${p.tehsil}`, p.district && `${L.district} ${p.district}`].filter(Boolean).join(", ");
-    const head = p.place ? (inner ? `${p.place} (${inner})` : p.place) : cap(inner);
+    // several places need no labels: "Gaya, Vaishali, Jamui, Bodhgaya", without "(district Gaya, Vaishali, Jamui)"
+    const several = namesIn(p.district).length > 1 ? townAndDistrict(p.place, p.district) : [];
+    const head = several.length === 1 ? several[0] : p.place ? (inner ? `${p.place} (${inner})` : p.place) : cap(inner);
     // a state with the same name as the place (Delhi, Chandigarh) is written once
-    const state = same(p.state, p.place || p.district) ? "" : p.state;
+    const state = same(p.state, p.place || p.district) || same(p.state, p.country) ? "" : p.state;
     list = [head, state, p.country].filter(Boolean);
   }
-  return [spot, ...list].filter(Boolean).join(", ");
+  // The spot without the names that follow it: "Cyber Police Station, Unnao" in "Unnao (district Unnao)", and "Patna (Beur Jail)" in
+  // "Patna (district Patna)". But "Ara (Parliament in Delhi)" stays: that is no spot in Ara
+  const place = town(p.place || p.tehsil || p.district);
+  const [, name, inside] = /^([^()]+) \(([^()]+)\)$/.exec(spot) || [];
+  const elsewhere = Object.values(STATES).some((s) => namesAll(inside, s[lang]));
+  const parts = (same(name, place) && !elsewhere ? (lang === "hi" ? inHindi(inside) : cap(inside)) : spot).split(", ");
+  while ([place, p.state, p.country].some((x) => same(parts.at(-1), x))) parts.pop();
+  return [...parts, ...list].filter(Boolean).join(", ");
 }
 
 // answer: Gemini's own "where" answer in this language (answerEn: its English one); place: the story's place
 // details from Gemini (a.place); loc: where the story was filed (story.loc); states: config/places.json states;
 // names: Hindi place names learned so far; countries: config/countries.json (Hindi names of countries)
 export function fullWhere({ answer, answerEn = answer, place = {}, loc = {}, lang, states, names, countries }) {
-  const opt = { place, loc, states, names, countries };
+  const opt = { ...shownPlace(place, loc, answerEn), states, names, countries };
   // English decides what kind of answer it is (the English place details are the most complete)
   const pEn = partsOf({ ...opt, lang: "en" });
   const ownEn = ownWords(answerEn, "en");
-  const mode = decide(ownEn, pEn, spotOf(place, ownEn, pEn, "en"));
-  const stateNamed = namesAll(ownEn, pEn.state);
+  const mode = decide(ownEn, pEn, spotOf(opt, ownEn, pEn, "en"));
+  // (the story's own state: the answer "Uttar Pradesh" stays, also when the town in the place details is New Delhi)
+  const stateNamed = namesAll(ownEn, states?.[loc.s]?.en || pEn.state);
 
   const p = lang === "en" ? pEn : partsOf({ ...opt, lang });
   const own = lang === "en" ? ownEn : ownWords(answer, lang);
@@ -487,19 +512,20 @@ export function fullWhere({ answer, answerEn = answer, place = {}, loc = {}, lan
   if (mode === "multi" && own) return withCountry();
   if (mode === "multi") {
     // no answer of its own: the place details without labels, each name once
-    const seen = [];
-    for (const x of [p.place, p.district, p.state, p.country]) if (x && !seen.some((y) => same(x, y))) seen.push(x);
+    const seen = townAndDistrict(p.place, p.district);
+    for (const x of [p.state, p.country]) if (x && !seen.some((y) => same(x, y))) seen.push(x);
     return seen.join(", ") || nothing();
   }
   if (mode === "wide") {
-    if (own) return stateNamed || namesAll(own, p.state) ? withCountry() : own;
+    const state = states?.[loc.s]?.[lang] || p.state;
+    if (own) return stateNamed || namesAll(own, state) ? withCountry() : own;
     // (Hindi answer missing) the same area as the English answer, when its Hindi name is known
-    if (stateNamed && p.state) return [p.state, p.country].filter(Boolean).join(", ");
+    if (stateNamed && state) return [state, p.country].filter(Boolean).join(", ");
     if (namesAll(ownEn, pEn.country) && p.country) return p.country;
   }
   // the complete location; in Hindi, when no Hindi name of the place is known: Gemini's own Hindi words + the country
   if (!smallOf(p).length && !p.state) return own ? withCountry() : p.country || nothing();
-  return compose(p, spotOf(place, own, p, lang), lang);
+  return compose(p, spotOf(opt, own, p, lang), lang);
 }
 
 // A story's answers for the website: "not mentioned" in the reader's language, and the complete "Where?"
@@ -507,4 +533,20 @@ export function siteAnswers(story, lang, { states, names, countries }) {
   const q = fixNotSaid(story.a[lang].q, lang);
   q[WHERE] = fullWhere({ answer: q[WHERE], answerEn: story.a.en.q[WHERE], place: story.a.place, loc: story.loc, lang, states, names, countries });
   return q;
+}
+
+// The small place under a headline: the town and the district, "Pachore, Rajgarh"; for news from abroad the country.
+// (story: also another newspaper's report of join.mjs, which has no place details, only its loc)
+export function placeName({ a, loc: filed = {} }, lang, { names, countries }) {
+  const given = a?.place || {};
+  const { place, loc } = shownPlace(given, filed, a?.en?.q?.[WHERE] || "");
+  const p = partsOf({ place, loc, lang, states: STATES, names, countries });
+  if (p.world) return p.country;
+  const [town, district] = [loc.l && p.place, loc.d && p.district];
+  // two spellings of one name, which the other language writes alike: "Salumbar, Salumber" (सलूम्बर), "अनाकापल्ली, अनकापल्ली" (Anakapalli)
+  const once = town && [["local", "district"], ["local_hi", "district_hi"]].some(([x, y]) => same(place[x], place[y])) && near(joined(town), joined(district));
+  const list = once ? [town] : townAndDistrict(town, district);
+  // only the state is known, or the AI gave the state as the town: "Patna, Bihar"
+  const wide = !list.length || ((given.local || given.local_hi) && !place.local && !place.local_hi);
+  return [...list, wide && STATES[filed.s]?.[lang]].filter(Boolean).join(", ");
 }
