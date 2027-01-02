@@ -93,11 +93,12 @@ test("the requests to one newspaper's server are spread, and the second ones tak
 });
 
 test("a server that accepts the requests and never answers doesn't hold the run back: after 12 of them it is left in peace", async () => {
-  const list = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`f${i}`, [{ last: ago(1), ok: ago(1) }, { host: i < 20 ? "127.0.0.1" : "localhost" }]]));
+  const list = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`f${i}`, [{ last: ago(1), ok: ago(i < 20 ? 1 : 2) }, { host: i < 20 ? "127.0.0.1" : "localhost" }]]));
   answers = Object.fromEntries(Object.keys(list).slice(20).map((id) => [id, Array(9).fill("never")]));
   const r = await run(list, { FEED_PAUSE_MS: "100", FEED_WAIT_MS: "800" });
   const silent = asked.filter((a) => a.host === "localhost").length;
   assert.equal(r.stories.length, 20, r.out);
   assert.ok(silent >= 12 && silent < 24, `${silent} of its 40 feeds were asked for`);
   assert.equal(Object.values(r.feeds).filter((f) => f.fail === 1).length, 40, "the others count as failed, too");
+  assert.doesNotMatch(r.out, /asked once more/, "(each second request would only wait)");
 });

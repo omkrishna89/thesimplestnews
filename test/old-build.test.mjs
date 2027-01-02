@@ -30,12 +30,12 @@ const story = (id, days, more = {}) => ({
 
 test("a day that has left the 7 newest: from the database to the reader", async () => {
   const db = {
-    v: 1, seen: {}, feeds: {}, names: { "up/barabanki": "बाराबंकी" }, metals: null, textCheck: 1, // (the robot has repaired the texts of all these stories)
+    v: 1, seen: {}, feeds: {}, names: { "up/barabanki": "बाराबंकी" }, metals: null, textCheck: 1, followed: { ccc333: "once" }, // (the robot has repaired the texts of all these stories)
     stories: [story("aaa111", 0), story("bbb222", 6), story("ccc333", 7), story("ddd444", 7, { s: "new", a: undefined }), story("eee555", 7), story("fff666", 0, { bad: 1 })],
   };
   fs.mkdirSync(path.join(tmp, "data"));
   fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify(db)));
-  fs.writeFileSync(path.join(tmp, "corrections.json"), JSON.stringify({ list: [{ story: "eee555", remove: true }, { story: "ccc333", note_en: "The day was wrong.", note_hi: "दिन गलत था।" }] }));
+  fs.writeFileSync(path.join(tmp, "corrections.json"), JSON.stringify({ list: [{ story: "eee555", remove: true }, { story: "ccc333", note_en: "The day was wrong.", note_hi: "दिन गलत था।", again: true }] }));
   const env = { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), CORRECTIONS_FILE: path.join(tmp, "corrections.json"), INDEXNOW_OUT: path.join(tmp, "indexnow.json"), PATH_PREFIX: "/x", SITE_URL: "https://news.example" };
   const run = (...args) => execFileSync(process.execPath, args, { env, encoding: "utf8" });
   run("scripts/old.mjs", "save"); // (GitHub was not asked for its list: the day is only on this computer)

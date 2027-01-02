@@ -346,7 +346,8 @@ function noteLimit() {
 }
 
 // "Govt Schemes" has a clearer rule since 2 January 2027: only what people can get (gemini.mjs). The stories that were in this
-// group before are sorted again, once, in the places that are free in a question about new headlines: this costs no request.
+// group before are sorted again, once, in the places that are free in a question about new headlines: this costs no request
+// more. (When Gemini is busy, the smaller questions are only about the new headlines.)
 const SCHEMES = "govt-schemes";
 function schemesAgain(n) {
   db.resort ||= db.stories.filter((s) => s.s === "ok" && s.a && groupsOf(s).includes(SCHEMES)).map((s) => s.id);
@@ -424,7 +425,7 @@ async function sortNew(maxRequests, geminiOff = false) {
           for (let j = 0; j < own.length; j += SORT_SMALL) small.push(own.slice(j, j + SORT_SMALL));
           queue.unshift(...small);
           log(`[sort] trying again with ${small.length} smaller requests of ${SORT_SMALL}`);
-          await sleep(15e3);
+          await sleep(BUSY_WAIT_MS / 4);
           continue;
         }
         geminiDown = true; // even a small request failed: Cloudflare's AI for the rest of this run
@@ -846,9 +847,11 @@ function repairOlder() {
 function followCorrections() {
   const { changes, again } = loadCorrections(db.followed);
   let words = 0;
+  // (the words for a story are put into all its reports: each of them can be the shown one tomorrow)
+  const shown = new Map(db.stories.filter((s) => s.s === "ok").map((s) => [s.id, [s.id, ...(s.aka || [])]]));
   for (const s of db.stories) {
     if (!s.a) continue;
-    if (changeTexts(s, changes)) {
+    if (changeTexts(s, changes, s.s === "dup" ? shown.get(s.dup) : [])) {
       words++;
       putPlace(s); // (the right words can be those of its place)
     }

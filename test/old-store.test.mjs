@@ -185,6 +185,30 @@ test("corrections reach the saved days: a removed story is gone, all others and 
   assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["b12"], ["b13"]]);
 });
 
+test("the editor's words, and stories that wait for a new text, reach a day when it is saved, and the saved days later", async () => {
+  github();
+  await run();
+  const fixes = (...list) => readCorrections({ list });
+  save(dbOf(news(9)), fixes({ story: "a13", change: { Pond: "Lake" } }, { story: "b13", again: true }));
+  const headlines = () => dayOn("2026-03-13").stories.map((s) => s.a.en.h);
+  assert.deepEqual([headlines(), idsOn("2026-03-12")], [["Lake a13"], ["a12", "b12"]]);
+  await run();
+  save(dbOf(news(7)), fixes({ story: "a13", change: { Lake: "River" } }));
+  assert.deepEqual(headlines(), ["River a13"]);
+  await run();
+  save(dbOf(news(7)), fixes({ story: "a13", change: { Lake: "River" } }, { story: "b12", again: true }));
+  assert.deepEqual([headlines(), idsOn("2026-03-12")], [["River a13"], ["a12"]]);
+  // the same on the website, before the saved days have it
+  const db = dbOf(news(7));
+  site(db.stories);
+  for (const [fix, found] of [[fixes({ story: "a13", change: { River: "Canal" } }), "Canal a13"], [fixes({ story: "a12", change: { Pond: "Well" } }, { story: "a13", again: true }), "Well a12"]]) {
+    site(db.stories, fix);
+    assert.ok(everything().includes(found), found);
+  }
+  site(db.stories, fixes({ story: "a12", change: { Pond: "Well" } }));
+  assert.ok(everything().includes("River a13"), "(it waits no longer)");
+});
+
 test("days that were saved before the repairs without AI get them once (scripts/lib/repair.mjs)", async () => {
   github();
   await run();

@@ -121,7 +121,7 @@ test("a program names the numbers and the people of our text that the article do
 test("another number needs a proof that says what it counts, and when", () => {
   const upi = () => other("UPI sets a new record", "UPI handled 25.85 billion transactions in December. The old record was 25.47 billion transactions in October.", "यूपीआई का रिकॉर्ड", "UPI had 25.85 billion transactions in December");
   const m = { lang: "en", kind: "number", ours: "25.85 billion", right: "25.47 billion" };
-  assert.match(use(upi(), { ...m, article: "25.47 billion" }), /the proof is only a number/);
+  for (const article of ["25.47 billion", "25.47 billion transactions"]) assert.match(use(upi(), { ...m, article }), /the proof is only a number/);
   assert.match(use(upi(), { ...m, article: "The old record was 25.47 billion transactions in October" }), /about another time/);
   const wrong = () => other("UPI sets a new record", "UPI handled 25.85 billion transactions in December.", "यूपीआई का रिकॉर्ड", "UPI had 25.47 billion transactions in December");
   assert.equal(use(wrong(), { ...m, ours: "25.47 billion", right: "25.85 billion", article: "UPI handled 25.85 billion transactions in December" }), "25.85 billion");
@@ -136,6 +136,19 @@ test("two numbers that change places are both left alone", () => {
   const [{ mistakes }] = readProof([{ n: 1, fits: true, mistakes: list }], [crash]);
   assert.deepEqual(mistakes.map((m) => m.why), Array(2).fill("another correction changes these words, too"));
   assert.deepEqual(correct(crash, mistakes), []);
+  // (one of each language: they don't meet)
+  const both = other("Bus accident", "15 died in the accident and 13 were hurt on the road.", "हादसे में 15 घायल", "12 died in the accident");
+  const two = [["en", "12", "15", "15 died in the accident"], ["hi", "15", "13", "13 were hurt on the road"]].map(([lang, ours, right, article]) => ({ lang, kind: "number", ours, right, article }));
+  assert.deepEqual(readProof([{ n: 1, fits: true, mistakes: two }], [both])[0].mistakes.map((m) => m.why), ["", ""]);
+});
+
+test("offices: one person has one, and the article's words must be about this person", () => {
+  const road = (en, hi = "सड़क") => other("Road opened in Bihar", "CM Samrat Choudhary opened a road with Union Minister Nitin Gadkari. Deputy CM Vijay Sinha came, too.", hi, en);
+  const m = { lang: "en", kind: "office" };
+  assert.match(use(road("CM Samrat Choudhary opens road"), { ...m, ours: "CM Samrat Choudhary", right: "Deputy CM Samrat Choudhary", article: "Deputy CM Vijay Sinha came" }), /the article gives this person our office/);
+  assert.match(use(road("Bihar minister Samrat Choudhary opens road"), { ...m, ours: "Samrat Choudhary", right: "CM Samrat Choudhary", article: "CM Samrat Choudhary opened a road" }), /the name has an office already/);
+  assert.equal(use(road("Samrat Choudhary opens road"), { ...m, ours: "Samrat Choudhary", right: "CM Samrat Choudhary", article: "CM Samrat Choudhary opened a road" }), "CM Samrat Choudhary");
+  assert.match(use(road("Minister Samrat Choudhary opens road with Minister Nitin Gadkari"), { ...m, ours: "Minister", right: "CM", article: "CM Samrat Choudhary opened a road" }), /it could mean several/);
 });
 
 test("a name that the article doesn't have is found in Hindi, too, and when it is the first word", () => {
@@ -144,6 +157,12 @@ test("a name that the article doesn't have is found in Hindi, too, and when it i
   assert.match(use(road("Samrat Kumar opens road", "सड़क"), { ...m, lang: "en", ours: "Samrat Kumar", right: "Nitish Kumar" }), /a name that is not in the article: Nitish/);
   assert.match(use(road("Road", "सम्राट चौधरी ने सड़क खोली"), { ...m, lang: "hi", ours: "सम्राट चौधरी", right: "नीतीश चौधरी" }), /a name that is not in the article: नीतीश/);
   assert.equal(use(road("Road", "राजेश कुमार भी आए"), { ...m, lang: "hi", article: "विधायक रमेश कुमार भी आए", ours: "राजेश कुमार", right: "रमेश कुमार" }), "रमेश कुमार");
+  // (an office is no name, and one part of a name may have another spelling)
+  const visit = (hi) => other("बक्सर में दौरा", "सीएम सम्राट चौधरी बक्सर पहुंचे। एकनाथ शिंदे भी बक्सर आए।", hi);
+  assert.equal(use(visit("मंत्री सम्राट चौधरी का दौरा"), { ...m, kind: "office", lang: "hi", article: "सीएम सम्राट चौधरी बक्सर पहुंचे", ours: "मंत्री सम्राट चौधरी", right: "मुख्यमंत्री सम्राट चौधरी" }), "मुख्यमंत्री सम्राट चौधरी");
+  assert.equal(use(visit("अजित पवार बक्सर आए"), { ...m, lang: "hi", article: "एकनाथ शिंदे भी बक्सर आए", ours: "अजित पवार", right: "एकनाथ शिन्डे" }), "एकनाथ शिन्डे");
+  const arrest = other("नोएडा में गिरफ्तारी", "पुलिस ने मो. साजिद को गिरफ्तार किया।", "मोहम्मद रफीक पकड़ा गया");
+  assert.equal(use(arrest, { ...m, lang: "hi", article: "पुलिस ने मो. साजिद को गिरफ्तार किया", ours: "मोहम्मद रफीक", right: "श्री मोहम्मद साजिद" }), "श्री मोहम्मद साजिद", "(one of the new words stands in the article)");
   assert.equal(use(road("Rajesh Kumar came, too", "सड़क"), { ...m, lang: "en", article: "विधायक रमेश कुमार भी आए", ours: "Rajesh Kumar", right: "Ramesh Kumar" }), "Ramesh Kumar");
 });
 
@@ -161,6 +180,8 @@ test("a date that the article doesn't name must be the weekday that it names", (
   assert.match(use(fire(), { ...m, right: "28 December" }), /a number that is not in the article/, "(a Monday)");
   assert.match(use(fire(), { ...m, right: "22 December" }), /a number that is not in the article/, "(a Tuesday, but of the week before)");
   assert.match(use(fire(), { ...m, article: "Nobody was hurt", right: "29 December" }), /a number that is not in the article/, "(the proof names no day)");
+  const fair = other("Fair in Gaya", "The fair runs from Tuesday to Thursday in Gaya.", "मेला", "Fair on 27 December");
+  assert.match(use(fair, { ...m, ours: "27 December", article: "The fair runs from Tuesday to Thursday", right: "29 December" }), /a number that is not in the article/, "(the proof names two days)");
 });
 
 test("places: our text may say more about them than the article, and the answer to 'Where?' is not shown", () => {

@@ -4,6 +4,7 @@
 // or just its id.
 import fs from "node:fs";
 import path from "node:path";
+import { isNotSaid } from "./answers.mjs";
 import { ROOT, log } from "./util.mjs";
 
 export const storyId = (x) => (/(?:^|\/story\/|\/old\/\?s=)([A-Za-z0-9_-]{3,40})\/?$/.exec(String(x ?? "").trim()) || [])[1] || "";
@@ -57,14 +58,18 @@ export function putWords(v, list) {
   }
   return JSON.stringify(v) !== before;
 }
-// … and in the details of its place: a wrong district stands there, too
-export function changeTexts(s, changes) {
-  const list = idsOf(s).flatMap((id) => changes.get(id) || []);
+// … and in everything else that a reader sees of a story: the answers from other newspapers (fill) and the names of its place.
+// more: the addresses of the story that this report is a part of
+export function changeTexts(s, changes, more = []) {
+  const list = [...idsOf(s), ...more].flatMap((id) => changes.get(id) || []);
   if (!list.length || !s.a) return false;
-  const before = JSON.stringify(s.a);
+  const before = JSON.stringify([s.a, s.fill]);
+  const puts = list.map(changer);
   for (const v of [s.a.hi, s.a.en]) putWords(v, list);
-  for (const put of list.map(changer)) for (const [k, name] of Object.entries(s.a.place || {})) if (typeof name === "string") s.a.place[k] = put(name);
-  return JSON.stringify(s.a) !== before;
+  for (const o of [s.a.place, ...Object.values(s.fill?.q || {})]) for (const [k, x] of Object.entries(o || {})) if (typeof x === "string") o[k] = puts.reduce((text, put) => put(text), x);
+  // ("Not mentioned" in the place of a wrong answer from another newspaper: then there is none)
+  for (const [i, x] of Object.entries(s.fill?.q || {})) if (isNotSaid(x.hi) && isNotSaid(x.en)) delete s.fill.q[i];
+  return JSON.stringify([s.a, s.fill]) !== before;
 }
 
 // followed: { id: date } of the stories that have been written again since (the database keeps them: db.followed)

@@ -26,6 +26,7 @@ let proof = () => []; // the second reading: the mistakes in a story (by its hea
 let proofs = []; // the headlines of each request for a second reading
 let sorted = []; // the headlines of each request for the groups of new headlines
 let sorter = () => ["politics"]; // … and the groups of a headline
+let sortMax = Infinity; // for more headlines than this in one question Google is too busy
 const texts = new Map(); // what the pretend Gemini writes for a headline, if not the usual (a saved story's "a")
 const headlines = (prompt) => [...prompt.matchAll(/^Title: (.*)$/gm)].map((m) => m[1]);
 const GOOD = "गांव के लोगों ने तालाब बचाने की मांग की";
@@ -45,6 +46,7 @@ const server = http.createServer((q, r) => {
     if (/^You sort Indian news/.test(JSON.parse(s).systemInstruction?.parts[0].text)) {
       const list = prompt.split("\n").map((l) => l.replace(/^\d+\. /, ""));
       sorted.push(list);
+      if (list.length > sortMax) return r.writeHead(503).end(OVERLOADED);
       return r.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: list.map((t, i) => ({ n: i + 1, g: sorter(t) })) }) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
     }
     if (/^=== GROUP 1 /m.test(prompt)) {
@@ -272,6 +274,19 @@ test("a farmers' newspaper tells the weather, too: what is no news for the site 
   const { db } = await run(start);
   for (const id of ["new1", "new3"]) assert.deepEqual([story(db, id).s, story(db, id).a], ["skip", undefined], id);
   assert.deepEqual([story(db, "new2").s, story(db, "new2").a.g], ["ok", ["politics", "farming"]], "(Gemini's group and the feed's)");
+});
+
+test("Gemini is busy: the new headlines again in smaller questions, without the saved stories of Govt Schemes", async () => {
+  bad = 0;
+  open = 0;
+  sortMax = 50;
+  const saved = news("road", { s: "ok", t: "सड़क बनेगी", a: { ...answer(GOOD, now - 9 * 3600e3), g: ["govt-schemes"] }, ck: 2 });
+  const fresh = Array.from({ length: 51 }, (_, i) => news(`n${i}`, { t: `खबर ${i}`, sg: undefined }));
+  const { db, out } = await run({ ...database(), stories: [saved, ...fresh] });
+  [open, sortMax] = [Infinity, Infinity];
+  const sizes = sorted.map((list) => list.length);
+  assert.deepEqual([[...new Set(sizes)], sizes.slice(-2), sorted.slice(-2).flat().includes("सड़क बनेगी")], [[52, 50, 1], [50, 1], false], out);
+  assert.deepEqual([db.resort, fresh.filter(({ id }) => story(db, id).sg?.[0] === "politics").length, story(db, "road").a.g], [["road"], 51, ["govt-schemes"]], "it waits for a better day");
 });
 
 test("saved stories of Govt Schemes are sorted again by the clearer rule, in the free places of a question about new headlines", async () => {
@@ -646,6 +661,47 @@ test("the editor's corrections: other words are put in at once, and a story that
   const again = await run(undefined, given);
   assert.deepEqual([asked.length, story(again.db, "bank1").a.en.h], [0, right], again.out);
   assert.doesNotMatch(again.out, /\[check\]/);
+});
+
+test("the editor's corrections reach everything that the page shows: an answer from another newspaper, and the text of another report", async () => {
+  bad = 0;
+  judge = () => "other";
+  const corrections = path.join(tmp, "corrections.json");
+  const one = () => report("bank1", "toi", 5, "bank", { ck: 2, aka: ["before"] });
+  const two = () => ({ ...report("bank2", "ndtv", 1, "bank", { ck: 2, answers: { how_old: ["79 साल", "79 years old"] } }), s: "dup", dup: "bank1" });
+  const shown = async (list) => {
+    fs.writeFileSync(corrections, JSON.stringify({ list }));
+    const { db, out } = await run(papers([one(), two()]), { CORRECTIONS_FILE: corrections });
+    const s = story(db, "bank1");
+    return [s.pub.en, s.a.en.h, s.a.en.q[14], s.fill?.q?.[14]?.en, out];
+  };
+  // (the newer report is shown from now on, in the same run: the words for the story are right there, too)
+  const before = await shown([]);
+  const after = await shown([{ story: "bank1", change: { [before[1]]: "Bank opens in Agra", "79 years old": "78 years old" } }]);
+  assert.deepEqual([before.slice(0, 1), after.slice(0, 2), [before, after].map((x) => x[2])], [["NDTV"], ["NDTV", "Bank opens in Agra"], ["79 years old", "78 years old"]], after.at(-1));
+  assert.equal((await shown([{ story: "before", change: { [before[1]]: "Bank opens in Agra" } }]))[1], "Bank opens in Agra", "(the story's former address)");
+});
+
+test("a story that is written again: nothing joins its wrong text, the reports of the other news leave it, and it stays on the website", async () => {
+  bad = 0;
+  judge = () => "same";
+  const corrections = path.join(tmp, "corrections.json");
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "fraud1", again: true, date: "2 Jan 2027" }] }));
+  const title = "Cheats caught in Fatehabad";
+  const its = report("fraud1", "ndtv", 1, "cheats in Fatehabad").a;
+  // (it shows the text of the bank's news. One report of that news is a part of it, another one has just come)
+  const start = papers([report("fraud1", "ndtv", 5, "bank", { ck: 2, t: title }), { ...report("bank2", "mint", 4, "bank", { ck: 2 }), s: "dup", dup: "fraud1" }, report("bank3", "toi", 1, "bank")]);
+  texts.set(title, its);
+  open = 0;
+  const busy = await run(start, { CORRECTIONS_FILE: corrections });
+  open = Infinity;
+  assert.deepEqual(["fraud1", "bank2", "bank3"].map((id) => [story(busy.db, id).s, story(busy.db, id).dup]), [["ok", undefined], ["dup", "fraud1"], ["ok", undefined]], busy.out);
+  proof = (t) => (t === title ? "other" : []); // (the second reading is wrong sometimes)
+  const { db, out } = await run(undefined, { CORRECTIONS_FILE: corrections });
+  proof = () => [];
+  assert.deepEqual([story(db, "fraud1").s, story(db, "fraud1").a?.en.h, story(db, "fraud1").also], ["ok", its.en.h, undefined], out);
+  assert.deepEqual(["bank2", "bank3"].map((id) => story(db, id).s).sort(), ["dup", "ok"], "the two reports of the bank's news are one story now");
+  assert.ok(["bank2", "bank3"].every((id) => story(db, id).dup !== "fraud1"));
 });
 
 const JUDGE = "gemini-3.1-flash-lite";

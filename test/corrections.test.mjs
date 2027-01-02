@@ -58,6 +58,26 @@ test("corrections: other words for wrong ones, in all texts of the story; bold m
   assert.equal(changed({ Sona: "Gold", "Verm": "Warm", "8 साल": "9 साल" }), null, "never a part of a word");
 });
 
+test("corrections: other words also in the answers from other newspapers, in the names of the place, and in the reports of a story", () => {
+  const all = { ...story(), fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: { en: "NDTV", hi: "एनडीटीवी" } } } } };
+  all.a.place = { country: "India", local: "Sonapur", spot: "" };
+  const change = { Sonapur: "Sonpur", "79 years old": "78 years old", "79 साल": "78 साल" };
+  assert.deepEqual(changed(change, all).place, { country: "India", local: "Sonpur", spot: "" });
+  assert.deepEqual(all.fill.q[14], { hi: "78 साल", en: "78 years old", pub: { en: "NDTV", hi: "एनडीटीवी" } });
+  assert.equal(changed(change, all), null, "the next run: nothing to do");
+  changed({ "78 years old": "Not mentioned", "78 साल": "जानकारी नहीं" }, all);
+  assert.deepEqual(all.fill.q, {}, "a wrong answer from another newspaper can be taken out");
+  const { changes } = readCorrections({ list: [{ story: "sss1", change }] });
+  const report = { ...story(), id: "other", aka: undefined, s: "dup", dup: "sss1" };
+  assert.deepEqual([changeTexts(report, changes), changeTexts(report, changes, ["sss1"]), report.a.en.h], [false, true, "Woman cheated in Sonpur"]);
+});
+
+test("corrections: a number is never changed inside another one", () => {
+  const s = { id: "sss1", a: { hi: text("12 घायल", "12 लोग घायल, 12,500 रुपये मिले", ["3.12 किमी"]), en: text("12 hurt", "12 people were hurt and get ₹12,500 each, or ₹12.5 a day.", ["₹5,12", "3.12 km"]) } };
+  const a = changed({ 12: "15" }, s);
+  assert.deepEqual([a.hi, a.en], [text("15 घायल", "15 लोग घायल, 12,500 रुपये मिले", ["3.12 किमी"]), text("15 hurt", "15 people were hurt and get ₹12,500 each, or ₹12.5 a day.", ["₹5,12", "3.12 km"])]);
+});
+
 test("corrections: the same words are not put in twice, and odd entries do nothing", () => {
   const s = story();
   const change = { "Sushila Verma": "Mrs Sushila Verma", "a 68-year-old": "a 68-year-old ($1, 50%)" };

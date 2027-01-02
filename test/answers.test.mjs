@@ -541,7 +541,8 @@ test("'When?' is empty: the day that the headlines name, with what they say abou
     ["2026-12-29", "सरकार ने 31 मार्च तक बढ़ाई चीनी स्टॉक की सीमा", "Govt extends sugar stock limits till March 31", "Until Wednesday, 31 March", "बुधवार, 31 मार्च तक"],
     ["2026-12-29", "टाटा ट्रस्ट्स को 15 जनवरी तक विवाद सुलझाने का निर्देश", "Tata Trusts told to settle disputes by Jan 15", "By Friday, 15 January", "शुक्रवार, 15 जनवरी तक"],
     ["2026-12-27", "बिहार में 1 मई 2027 से हट सकती है शराबबंदी: सुधाकर सिंह", "Bihar liquor ban may end on May 1, 2027: MP", "From Saturday, 1 May 2027", "शनिवार, 1 मई 2027 से"],
-    // the day on which the story came out is not over yet
+    // the day on which the story came out is not over yet, and it may have "been"
+    ["2026-12-31", "31 दिसंबर को हुई ठगी, दो पकड़े गए", "Two held for cheating on December 31", "Thursday, 31 December", "गुरुवार, 31 दिसंबर"],
     ["2027-01-02", "PM मोदी 2 जनवरी को बांटेंगे 71 हजार नियुक्ति पत्र", "PM Modi to give appointment letters on Jan 2", "Saturday, 2 January", "शनिवार, 2 जनवरी"],
     // only the English headline names it
     ["2026-12-30", "Oppo Reno 17c और iQOO 16s इस दिन होंगे लॉन्च", "Oppo Reno 17c and iQOO 16s launching on Jan 7", "Thursday, 7 January", "गुरुवार, 7 जनवरी"],
