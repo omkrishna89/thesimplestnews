@@ -48,6 +48,8 @@ test("what is not sure stays", () => {
   stays(bihar.slice(0, 4), story(...text), "only 4 texts");
   stays(bihar.map((s) => ({ ...s, pub: { en: "NDTV" } })), story(...text), "only one newspaper");
   stays([...bihar, ...papers((i) => `Bihar minister Samrat Choudhary speaks ${i}`, 2)], story(...text), "the newspapers don't agree");
+  stays([...papers((i) => `CM सम्राट चौधरी का ऐलान ${i}`, 20), ...papers((i) => `Bihar minister Samrat Choudhary speaks ${i}`, 2)], story(...text), "two of 22 say what our text says");
+  stays([...bihar, ...papers((i) => `पूर्व मुख्यमंत्री सम्राट चौधरी ने कहा ${i}`, 1)], story(...text), "6 of 7 agree: not enough");
   stays(papers((i) => `CM सम्राट चौधरी का ऐलान ${i}`, 6, DAY - 5 * 24 * H), story(...text), "said long before the story: offices change");
   stays(bihar, story(...text, { t: "Bihar minister Samrat Choudhary opens school" }), "the story's own newspaper says so");
   // another office that does not exclude the newspapers' one

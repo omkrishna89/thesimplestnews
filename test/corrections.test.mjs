@@ -64,6 +64,8 @@ test("corrections: the same words are not put in twice, and odd entries do nothi
   assert.equal(changed(change, s).en.q[0], "Mrs Sushila Verma");
   assert.equal(s.a.en.p[0][1], "Cheats took **₹5 lakh** from **Mrs Sushila Verma**, a 68-year-old ($1, 50%) woman from Sonapur.");
   assert.equal(changed(change, s), null, "the next run: nothing to do");
+  s.a.en.p[0][1] = "**Mrs** Sushila Verma lost ₹5 lakh.";
+  assert.equal(changed(change, s), null, "… also when only a part of the right words is bold");
   for (const odd of [{ "": "x" }, { "**": "x" }, { "Sushila Verma": "" }, { "Sushila Verma": 5 }, "Sushila Verma", ["Sushila Verma"], null]) assert.equal(changed(odd), null, JSON.stringify(odd));
   assert.equal(changeTexts({ id: "sss1" }, readCorrections({ list: [{ story: "sss1", change }] }).changes), false, "a story without a text");
 });

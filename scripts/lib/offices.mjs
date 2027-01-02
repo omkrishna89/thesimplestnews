@@ -80,7 +80,7 @@ export function learnOffices(stories) {
 // The office that the newspapers agree on in the days around `at`, when our text has a wrong one ("" = nothing is sure)
 function rightOffice(learned, { who, office: ours }, at) {
   const said = (learned.get(who) || []).filter((x) => Math.abs(x.at - at) <= AROUND);
-  if (said.length < ENOUGH) return "";
+  if (!said.length) return "";
   const count = new Map();
   for (const x of said) count.set(x.office, (count.get(x.office) || 0) + 1);
   const [office, n] = [...count].sort((a, b) => b[1] - a[1])[0];
@@ -126,7 +126,7 @@ export function fixOffices(s, learned) {
   // (a person has a name in the English version, too: "मंत्री बनने के बाद" is nobody; and what the newspaper says itself stays)
   const names = new Set(textsOf(s.a.en).flatMap((t) => [...t.replace(/\*/g, "").matchAll(NAME)].map((m) => personOf(m[1], "en"))));
   const own = new Set([s.t, s.x].filter(Boolean).flatMap((t) => offices(plain(t), langOf(t)).map((x) => `${x.who}|${x.office}`)));
-  for (const k of wrong.keys()) if (!names.has(k.split("|")[0]) || own.has(k)) wrong.delete(k);
+  for (const k of wrong.keys()) if (own.has(k)) wrong.delete(k);
   // "Bihar minister warns criminals": the same person without the name, when the story names nobody else with this office
   for (const office of ["minister", "deputy cm"]) {
     const holders = new Set(found.filter((x) => x.office === office && names.has(x.who)).map((x) => wrong.get(`${x.who}|${office}`) || ""));

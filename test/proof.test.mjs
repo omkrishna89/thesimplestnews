@@ -23,6 +23,9 @@ test("a correction is put in everywhere in the text of its language, when the ar
   assert.deepEqual([fits, mistakes.map((m) => m.why)], [true, ["", ""]]);
   assert.deepEqual(correct(s, mistakes), [["Deputy CM", "CM"], ["15 मिनट", "50 मिनट"]]);
   assert.deepEqual([s.en.h, s.en.p[0][1]], ["Bihar CM visits Buxar; three YouTubers held for drone", "Bihar CM **Samrat Choudhary** visited Dhauli village in Buxar."]);
+  const t = visit();
+  correct(t, [{ ...office, ours: "Bihar Deputy CM", right: "the Bihar CM", why: "" }]);
+  assert.equal(t.en.h, "The Bihar CM visits Buxar; three YouTubers held for drone", "a sentence begins with a capital letter");
   assert.deepEqual([s.hi.q[QUESTIONS.indexOf("how_long")], s.en.q[QUESTIONS.indexOf("how_long")]], ["50 मिनट", "15 minutes"], "(each language for itself)");
 });
 
@@ -65,11 +68,16 @@ test("an invented detail may go without a proof, but only when the article reall
   assert.match(use(fraud(), { ...m, right: "a teacher" }), /proof is not in the article/);
   assert.match(use(fraud(), { ...m, kind: "who" }), /proof is not in the article/);
   assert.match(use(fraud(), { ...m, ours: "in Indore", right: "in" }), /proof is not in the article/, "the article has it");
+  const two = other("इंदौर में ठगी", "इंदौर में ठगों ने 2 महिलाओं से गहने ठग लिए।", "खबर", "Gang cheats 2 women in Ratlam");
+  assert.match(use(two, { ...m, ours: "2 women in Ratlam", right: "women" }), /proof is not in the article/, "Ratlam is invented, but the article has the number, too");
   const pounds = () => other("UK fraud", "The firm lost 72 million pounds.", "कंपनी को 7.2 करोड़ पाउंड (₹72 करोड़ से ज्यादा) का नुकसान");
   assert.equal(use(pounds(), { lang: "hi", ours: "(₹72 करोड़ से ज्यादा)", article: "", right: "", kind: "invented" }), "");
   const s = pounds();
   correct(s, readProof([{ n: 1, fits: true, mistakes: [{ lang: "hi", ours: "(₹72 करोड़ से ज्यादा)", article: "", right: "", kind: "invented" }] }], [s])[0].mistakes);
   assert.equal(s.hi.h, "कंपनी को 7.2 करोड़ पाउंड का नुकसान", "(no empty place stays)");
+  const open = pounds();
+  assert.equal(use(open, { lang: "hi", ours: "₹72 करोड़ से ज्यादा", article: "", right: "", kind: "invented" }), "");
+  assert.equal(open.hi.h, "कंपनी को 7.2 करोड़ पाउंड का नुकसान", "(nor empty brackets)");
 });
 
 test("the proof may be given in the other language: an amount by its value, an office with the person's name", () => {
@@ -87,6 +95,7 @@ test("a program names the numbers and the people of our text that the article do
   assert.deepEqual(notFound(s), ["Sushila Verma", "25 लाख", "68"]);
   assert.match(proofText([s]).split("Now the real stories")[1], /^CHECK: Sushila Verma; 25 लाख; 68$/m);
   assert.match(proofText([visit()]).split("Now the real stories")[1], /^CHECK: 15$/m);
+  assert.deepEqual(notFound(other("ठगी", "तीन लोग पकड़े गए।", "3 लोग पकड़े गए", "3 men caught")), [], "a small number may stand there in words");
 });
 
 test("one word that means several people is left alone, and so is a former office when the article has one", () => {

@@ -541,6 +541,36 @@ test("stories that the editor corrected, and those that leave the last 7 days, s
   }
 });
 
+test("a story is written again because its text told other news: it keeps its address, and the reports of the other news leave it", async () => {
+  // a's text told the news of the polls until now, like b and c. Its newspaper's article is about a fraud
+  const old = { s: "dup", dup: "a", ck: 2 };
+  const wrong = () => {
+    const [a, b, c] = [report("a", "mint", 9, "fraud", { alone: 1, seen: { x: [3, 1, 0] } }), report("b", "ndtv", 7, "polls", old), report("c", "tv9", 6, "polls", old)];
+    const fill = { q: { [q("how_old")]: { hi: "79", en: "79", pub: b.pub } } };
+    return [Object.assign(a, { p0: a.p, aka: ["b"], fill, also: [c, b].map((s) => ({ u: s.u, pub: s.pub, p: s.p })) }), b, c];
+  };
+  const x = () => report("x", "toi", 5, "polls", { share: 0.6, ck: 2, seen: { a: [3, 1, 0], other1: [2, 0, 1] } });
+  for (const leave of [ids(), ids("a")]) {
+    const db = database(...wrong(), x());
+    await joinNews(db, { onSite: ids("a", "x"), leave, ask: silent });
+    const [a, b, c] = ["a", "b", "c"].map((id) => get(db, id));
+    assert.deepEqual([a.s, nameOf(a), a.also, a.p0, a.aka, a.fill, a.seen, a.alone], ["ok", "a", undefined, undefined, undefined, undefined, undefined, undefined], "nothing of the polls is left in it");
+    assert.deepEqual([b.s, c.s, c.dup, nameOf(b), b.also.map(nameOf)], ["ok", "dup", "b", "c", ["b"]], "the two reports about the polls are one story at the address of the first one");
+    assert.deepEqual(get(db, "x").seen, { other1: [2, 0, 1] }, "the answers about the wrong text are forgotten");
+  }
+  // alone in its story: only the answers go
+  const [a] = wrong();
+  for (const k of ["p0", "aka", "fill", "also"]) delete a[k];
+  const single = database(a, x());
+  await joinNews(single, { onSite: ids("a", "x"), ask: silent });
+  assert.deepEqual([nameOf(a), a.seen, a.alone, get(single, "x").seen], ["a", undefined, undefined, { other1: [2, 0, 1] }]);
+  // the new text tells the same news as another report there: this one stays
+  const db = database(...wrong().slice(0, 2), report("c", "tv9", 6, "fraud", old));
+  await joinNews(db, { onSite: ids("a"), leave: ids("a"), ask: silent });
+  const polls = db.stories.find((s) => nameOf(s) === "b");
+  assert.deepEqual([nameOf(get(db, "a")), get(db, "a").also.map(nameOf), polls.s, polls.also], ["c", ["a"], "ok", undefined], "(the newer one is shown, as always)");
+});
+
 test("a report that was never written, because it had the same title, is a part of its story, too", async () => {
   const twin = report("twin", "toi", 4, "bank", { s: "dup", dup: "a" });
   delete twin.a;

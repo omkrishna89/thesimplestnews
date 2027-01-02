@@ -82,9 +82,9 @@ async function models(env, fresh = false) {
 }
 
 // ---------- what Gemma is asked ----------
-// (The rules name what went wrong. On 2 January 2027 Mistral changed the meaning of 10 of 48 headlines, or broke the sentence:
-// "Congress prepares Trump's impeachment" became "Congress impeachment on Trump"; "Congress tells Akhilesh: 44 seats won't do,
-// we are ready for all 403" became "Akhilesh ready for 403 seats"; and the leaders of the Left became "the leaders on the left")
+// (The rules name what went wrong. On 2 January 2027, with the rules until then, Mistral changed the meaning of 18 of 100
+// headlines, or broke the sentence: "Left leaders condemn ban on Reporter TV" became "leaders on the left side supported
+// Reporter TV", and "Are banks open or closed on January 1?" became "Banks closed January 1". Gemma with these rules: 4 of 100)
 export function prompt(lang, items) {
   const en = lang !== "hi";
   const most = WORDS[en ? "en" : "hi"];
@@ -92,8 +92,8 @@ export function prompt(lang, items) {
 Write each headline below again as a short, simple ${en ? "English" : "Hindi"} headline that says the same:
 - at most ${most} words (${most + 2} if it would be wrong or unclear otherwise), very simple everyday words that a 10-year-old understands
 - ${en ? "plain simple English" : "simple spoken Hindi in Devanagari letters (common English words like IPL, UPI, GST, AI are fine)"}; a headline in another language: write it in ${en ? "English" : "Hindi"}
-- a correct sentence that can be understood alone: who does what. ${en ? "" : "Keep the verb and the small words (ने, को, के, से, पर, में). "}Never turn it round: who says, asks or attacks, and who is told, asked or attacked, stay the same
-- what is only planned, demanded, possible or asked stays so (${en ? '"prepares to …", "may …", "wants …", "will … ?"' : '"… की तैयारी", "… हो सकता है", "… की मांग", "क्या … ?"'}): don't write that it has happened
+- a correct sentence that can be understood alone: who does what. ${en ? "" : "Keep the verb and the small words (ने, को, के, से, पर, में). "}Never turn it round: who says, asks or attacks, and who is told, asked or attacked, stay the same${en ? "" : ' (somebody\'s words: "… ने … से कहा: …")'}
+- what is only planned, demanded, possible or asked stays so (${en ? '"prepares to …", "may …", "wants …", "will … ?"' : '"… की तैयारी", "… हो सकता है", "… की मांग", "क्या … ?"'}): don't write that it has happened. And what the headline calls a fact stays one: no "${en ? "may" : "सकता है"}" of your own
 - names, numbers and places exactly right, and what a number is about: "₹15,000 help for a first job", not only "15,000"
 - parties and offices: ${en ? '"Left" = the Left parties, "Centre" = the Indian government' : '"Left" = वाम दल, "Centre" = केंद्र सरकार, "Congress" in news about the USA = अमेरिकी संसद'}
 - a headline with several pieces of news: only the first one
@@ -860,12 +860,12 @@ async function writeStory(env, { lang, v2, title, page, published, key, began, o
 // ---------- a search typed in Hindi letters: the English words news headlines use ----------
 function readEnglish(text) {
   for (const raw of String(text || "").split("\n")) {
-    const s = raw.replace(/^\s*(english|search|answer)\s*:\s*/i, "").replace(/^["'`*]+|["'`*.]+$/g, "").trim();
+    const s = raw.replace(/^\s*(english|search|answer)\s*:\s*/i, "").replace(/^["'`*]+|["'`*.?!]+$/g, "").trim();
     if (s && s.length <= 80 && /^[\p{Script=Latin}\d\s'&.,-]+$/u.test(s) && /\p{Script=Latin}/u.test(s)) return s;
   }
   return null;
 }
-export const queryPrompt = (q) => `Turn this Indian news search, typed in Hindi, into the few English words that Indian English newspapers use in headlines about it (महंगाई भत्ता = dearness allowance DA, वेतन आयोग = pay commission, किसान सम्मान निधि = PM Kisan). Leave out words like "when", "how" and "news". Write names of people, places, parties and companies in their usual English spelling. Answer with ONLY the English words (at most 6), nothing else.
+export const queryPrompt = (q) => `Turn this Indian news search, typed in Hindi, into the few English words that Indian English newspapers use for its topic (वेतन आयोग = pay commission, किसान सम्मान निधि = PM Kisan). Never a question, and no short forms of two letters: "महंगाई भत्ता कब बढ़ेगा" = dearness allowance hike. Write names of people, places, parties and companies in their usual English spelling. Answer with ONLY the English words (at most 6), nothing else.
 
 Search: ${q}`;
 async function query(env, body) {

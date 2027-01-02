@@ -14,6 +14,8 @@ const PAGES = {
   "/right": page(ld(other), ours),
   "/in-data": page(ld(other, ours), other),
   "/in-description": page(`<meta property="og:description" content="Rising cybersecurity risks in Indian banks: frauds and digital disruptions, explained">${ld(other)}`, other),
+  "/captcha": page("", `${ours} The cheats even got round the captcha of two banks.`),
+  "/short": page("", "Indian banks: frauds and digital disruptions spotlight rising cybersecurity risks."),
   "/wall": page("", "Checking your browser. This is a one-time security check."),
   "/nowhere": page(`<meta property="og:description" content="Watch the latest videos">${ld(other)}`, other),
 };
@@ -25,6 +27,9 @@ const read = (path, options) => readArticle(`http://127.0.0.1:${server.address()
 test("the page's text, when it is about the headline", async () => {
   const a = await read("/right", { headline });
   assert.deepEqual([a.ok, /^(?:Video )?Frauds and digital/.test(a.text), a.text.includes("Ashutosh")], [true, true, false], JSON.stringify(a));
+  const [long, short] = [await read("/captcha", { headline }), await read("/short", { headline })];
+  assert.deepEqual([long.ok, long.text.includes("captcha")], [true, true], "a long text is an article, whatever it tells about");
+  assert.deepEqual([short.ok, short.text.endsWith("cybersecurity risks.")], [true, true], "a short text, when the page has nothing else");
 });
 
 test("else the page's data or its description, when they are about it", async () => {

@@ -313,6 +313,17 @@ export async function joinNews(db, { onSite: before = [], leave = new Set(), gon
     return days.reduce((best, day) => (times(day) > times(best) ? day : best), "");
   };
 
+  // 0. A story that was written again because its text told other news (alone: an editor's correction, or the second reading)
+  // keeps its address and its new text. The reports of the other news leave it, and the answers about the old text are forgotten
+  for (const story of all.filter((s) => s.alone)) {
+    delete story.alone;
+    if (story.s !== "ok") continue;
+    const free = news.release(story, textsOf(story).filter((s) => s !== story && like(s, story) < AGREE));
+    for (const s of [story, ...free]) delete s.seen;
+    for (const s of db.stories) if (s.seen) delete s.seen[story.id];
+    moved(story, ...free);
+  }
+
   // 1. Without a question: another day's prices leave their story (also later: a new report may have changed its day), and
   // every story shows its best report. (When its first reports are among the older days already, its text stays until a new
   // report joins it: only those that are left could be compared, and one that tells the news from the side might fit them best)

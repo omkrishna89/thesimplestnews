@@ -318,10 +318,9 @@ function apply(story, r, model) {
   // Having read the whole story, Gemini can find it is not news for this site after all
   if (!groups.length) return leaveOut(story);
   story.s = "ok";
-  // (a new text because of a correction: it leaves the story that the wrong one belonged to)
   if (story.redo) {
     db.followed = { ...db.followed, ...againOf(story, loadCorrections(db.followed).again) };
-    story.apart = 1;
+    story.alone = 1; // (the reports that tell the news of its wrong text leave it: join.mjs)
   }
   for (const k of ["bad", "redo"]) delete story[k];
   delete story.ck; // (a new text: it is compared with the other newspapers' stories once more)

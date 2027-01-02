@@ -535,6 +535,8 @@ test("Worker: a Hindi search becomes the English words of news headlines", async
   const r = await run(post({ mode: "query", q: "कॉकरोच जनता पार्टी" }), { ...env, AI });
   assert.equal(r.status, 200);
   assert.deepEqual([r.data.q, r.data.model], ["Cockroach Janta Party", "@cf/google/gemma-4-26b-a4b-it"]);
+  const asks = await run(post({ mode: "query", q: "महंगाई भत्ता कब बढ़ेगा" }), { ...env, AI: cloudflare(() => ({ response: "When will dearness allowance increase?" })) });
+  assert.equal(asks.data.q, "When will dearness allowance increase", "a question mark costs no second request");
   const bad = await run(post({ mode: "query", q: "कुछ और" }), { ...env, AI: cloudflare(() => ({ response: "कुछ और" })) });
   assert.equal(bad.status, 502, "an answer in Hindi letters is no English search");
 });

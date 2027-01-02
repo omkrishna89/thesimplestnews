@@ -189,8 +189,8 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   const own = [v.h, ...(v.p || []).map(([, t]) => t), ...v.q].map(plain);
   const [said, now, there] = [from, to, source].map(worth);
   const inBrackets = /^\(.*\)$/.test(from);
-  if (from.length < 2 || (!to && !inBrackets) || letters(from) === letters(to)) return "nothing to change";
-  // "90 करोड़ डॉलर" → "900 मिलियन डॉलर"
+  if (from.length < 2 || (!to && !inBrackets)) return "nothing to change";
+  // "90 करोड़ डॉलर" → "900 मिलियन डॉलर", "Deputy CM" → "deputy CM"
   if (said.rest === now.rest && `${said.small}` === `${now.small}` && said.amounts.length === now.amounts.length && said.amounts.every((x, i) => near(x, now.amounts[i]))) return "nothing to change";
   if (!own.some((t) => t.includes(from))) return "these words are not in our text";
   const text = letters(source);
