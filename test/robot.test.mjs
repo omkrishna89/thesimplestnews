@@ -19,6 +19,7 @@ const file = path.join(tmp, "db.json.gz");
 let bad = 0; // how many of the next answers have broken Hindi (or a list: [true, false, …])
 let asked = []; // the headlines of each request for stories
 let cloud = []; // … and of each request to Cloudflare's AI, which is not there
+let cloudSorted = []; // … and of each of its requests for the groups of new headlines
 let open = Infinity; // so many requests for stories are answered, then Google is too busy
 let judge = () => "other"; // "is it the same news?", for the headlines of a group: "same" (all of them), "other" (all are different); or "busy", "gone" (there is no such model), "limit", "refused", "empty" (no answer) or "none" (about no group)
 let judged = []; // the model of each request with that question, and the headlines of its groups
@@ -41,6 +42,7 @@ const server = http.createServer((q, r) => {
   q.on("end", () => {
     if (!q.url.includes(":generateContent")) {
       if (s.includes("Now the real stories.")) cloud.push(headlines(JSON.parse(s).prompt.split("Now the real stories.").at(-1)));
+      else if (s.includes("You sort Indian news")) cloudSorted.push(JSON.parse(s).prompt.split("\nItems:\n")[1].split("\n").map((l) => l.replace(/^\d+\. /, "")));
       return r.writeHead(503).end();
     }
     const prompt = JSON.parse(s).contents[0].parts[0].text;
@@ -97,7 +99,7 @@ const address = () => `http://127.0.0.1:${server.address().port}`;
 const read = () => JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
 async function run(db, more) {
   if (db) fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(db)));
-  [asked, cloud, judged, proofs, sorted] = [[], [], [], [], []];
+  [asked, cloud, cloudSorted, judged, proofs, sorted] = [[], [], [], [], [], []];
   const base = address();
   const env = { ...process.env, MOCK_AI: "", RUN_EVENT: "", GEMINI_BATCH: "", GEMINI_PER_RUN: "", GEMINI_SORT_BATCH: "", DATA_DIR: tmp, OLD_DIR: path.join(tmp, "old"), GEMINI_API_KEY: "test-key", GEMINI_BASE: base, GEMINI_PAUSE_MS: "350", GEMINI_BUSY_WAIT_MS: "50", REWRITE_URL: `${base}/worker`, HTTPS_PROXY: "", HTTP_PROXY: "", ...more };
   const robot = spawn(process.execPath, ["scripts/update.mjs", "--no-fetch"], { cwd: ROOT, env });
@@ -291,6 +293,21 @@ test("Gemini is busy: the new headlines again in smaller questions, without the 
   assert.deepEqual([db.resort, fresh.filter(({ id }) => story(db, id).sg?.[0] === "politics").length, story(db, "road").a.g], [["road"], 51, ["govt-schemes"]], "it waits for a better day");
 });
 
+test("Gemini is too busy to sort: Cloudflare's AI sorts the new headlines, and never the saved stories", async () => {
+  bad = 0;
+  open = 0;
+  sortMax = 0;
+  const saved = Array.from({ length: 60 }, (_, i) => news(`road${i}`, { s: "ok", t: `सड़क ${i}`, a: { ...answer(GOOD, now - 9 * 3600e3), g: ["govt-schemes"] }, ck: 2 }));
+  const fresh = (n) => Array.from({ length: n }, (_, i) => news(`n${i}`, { t: `खबर ${i}`, sg: undefined }));
+  const few = await run({ ...database(), stories: [...saved, ...fresh(1)] });
+  assert.deepEqual([[...new Set(sorted.map((x) => x.length))], cloudSorted, few.db.resort.length], [[61], [["खबर 0"]], 60], `(one question to Gemini, not a second one about the same headline)\n${few.out}`);
+  // the free places are in the last one of several questions: it is not sent any more, and its saved stories stay at home, too
+  const more = await run({ ...database(), stories: [...saved, ...fresh(5)] }, { GEMINI_SORT_BATCH: "4" });
+  [open, sortMax] = [Infinity, Infinity];
+  assert.deepEqual([cloudSorted.map((x) => x.length), cloudSorted.flat().filter((t) => /सड़क/.test(t)), more.db.resort.length], [[5], [], 60], more.out);
+  assert.doesNotMatch(few.out + more.out, /saved stories of Govt Schemes sorted again/);
+});
+
 test("the article is used when it tells the news of its headline; a page with few words comes behind the feed's text", async () => {
   bad = 0;
   const x = "जयपुर में मेट्रो का नया स्टेशन सोमवार को खुल गया और पहले ही दिन हजारों लोग वहां पहुंचे। ".repeat(4).trim();
@@ -332,6 +349,7 @@ test("saved stories of Govt Schemes are sorted again by the clearer rule, in the
   assert.deepEqual(["road", "road2", "toll", "pension", "fair", "poll"].map((id) => g(first.db, id)), [["politics", "business"], ["politics", "business"], ["money"], ["govt-schemes", "money"], ["govt-schemes"], ["farming"]]);
   assert.deepEqual(story(first.db, "road").also.map((r) => r.g), [["money"], ["business"], ["politics", "business"]], "the reports of the other newspapers, too");
   assert.deepEqual([story(first.db, "fresh").sg, first.db.resort], [["govt-schemes"], ["fair"]]);
+  assert.match(first.out, /3 saved stories of Govt Schemes sorted again: 2 are in other groups now, 1 wait/);
   // no new headline: no question for the saved ones alone
   const second = await run(first.db);
   assert.deepEqual([sorted, second.db.resort], [[], ["fair"]], second.out);

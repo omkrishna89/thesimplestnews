@@ -418,11 +418,11 @@ async function sortNew(maxRequests, geminiOff = false) {
           runStats.limit ||= lastLimit;
         } else runStats.sortBusy++;
         log(`[sort] Gemini: ${String(err.message).slice(0, 160)}`);
+        part = part.filter((it) => !it.again); // (the saved stories wait for a better day)
         if (!(err instanceof QuotaError) && part.length > SORT_SMALL && Date.now() - started < RUN_BUDGET_MS / 2) {
-          // a busy Gemini takes small requests more easily: the same new headlines again, 50 at a time
+          // a busy Gemini takes small requests more easily: the same headlines again, 50 at a time
           const small = [];
-          const own = part.filter((it) => !it.again);
-          for (let j = 0; j < own.length; j += SORT_SMALL) small.push(own.slice(j, j + SORT_SMALL));
+          for (let j = 0; j < part.length; j += SORT_SMALL) small.push(part.slice(j, j + SORT_SMALL));
           queue.unshift(...small);
           log(`[sort] trying again with ${small.length} smaller requests of ${SORT_SMALL}`);
           await sleep(BUSY_WAIT_MS / 4);
@@ -481,7 +481,8 @@ async function sortNew(maxRequests, geminiOff = false) {
   }
   const left = items.length - kept - other;
   log(`[sort] ${requests} Gemini requests${runStats.sortCf ? ` + ${runStats.sortCf} by Cloudflare's AI` : ""}: ${kept} in the site's groups, ${other} other (left out)${left ? `, ${left} wait for the next run` : ""}`);
-  if (again.length) log(`[sort] ${again.length} saved stories of Govt Schemes sorted again: ${moved} are in other groups now, ${db.resort.length} wait for the next run`);
+  const done = again.filter((s) => !db.resort.includes(s.id)).length;
+  if (done) log(`[sort] ${done} saved stories of Govt Schemes sorted again: ${moved} are in other groups now, ${db.resort.length} wait for the next run`);
   return requests;
 }
 
