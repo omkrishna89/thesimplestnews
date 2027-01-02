@@ -114,7 +114,7 @@ const DAY = 24 * 3600e3;
 const SILENT = 70 * 60e3; // (an hour and a little more: no run is exactly on time)
 const FEED_PAUSE_MS = Number(process.env.FEED_PAUSE_MS || 3000); // before every second request
 const FEED_WAIT_MS = Number(process.env.FEED_WAIT_MS || 20000); // a server gets 20 seconds for its answer …
-const QUIET = 12; // … and after 12 feeds without one in the same run its other feeds are left out (Amar Ujala has 245: that was 8 minutes)
+const QUIET = 12; // … and after 12 feeds in a row without one its other feeds are left out in this run (Amar Ujala has 245: that was 8 minutes)
 const hostOf = (feed) => (URL.canParse(feed.url) ? new URL(feed.url).host : ""); // ("": a slip in config/sources.json. Only this feed fails)
 const AGAIN_MS = 12 * FEED_PAUSE_MS; // the last one begins after so long and takes at most 20 seconds: less than a minute more a run
 
@@ -143,7 +143,7 @@ async function readFeeds() {
   log(`[feeds] ${due.length} of ${FEEDS.length} feeds are due`);
   let added = 0;
   const failed = (feeds) => feeds.filter((f) => db.feeds[f.id].fail);
-  const late = new Map(); // server -> how many of its feeds got no answer in time
+  const late = new Map(); // server -> how many of its feeds in a row got no answer in time
   const isQuiet = (feed) => late.get(hostOf(feed)) >= QUIET;
   const read = async (feed) => {
     const st = (db.feeds[feed.id] ||= {});
@@ -155,6 +155,7 @@ async function readFeeds() {
       if (st.etag) headers["if-none-match"] = st.etag;
       if (st.lm) headers["if-modified-since"] = st.lm;
       const res = await get(feed.url, { timeout: FEED_WAIT_MS, headers });
+      late.delete(hostOf(feed));
       if (res.status === 304) {
         st.fail = 0;
         st.ok = now;

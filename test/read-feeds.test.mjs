@@ -101,4 +101,9 @@ test("a server that accepts the requests and never answers doesn't hold the run 
   assert.ok(silent >= 12 && silent < 24, `${silent} of its 40 feeds were asked for`);
   assert.equal(Object.values(r.feeds).filter((f) => f.fail === 1).length, 40, "the others count as failed, too");
   assert.doesNotMatch(r.out, /asked once more/, "(each second request would only wait)");
+  // one that answers every second time is slow, but all its feeds are asked for
+  const many = Object.fromEntries(Array.from({ length: 90 }, (_, i) => [`m${i}`, [{ last: ago(1), ok: ago(1) }]]));
+  answers = Object.fromEntries(Object.keys(many).filter((_, i) => i % 2).map((id) => [id, ["never"]]));
+  const slow = await run(many, { FEED_WAIT_MS: "400" });
+  assert.deepEqual([Object.keys(many).filter((id) => !slow.times(id)), slow.stories.length], [[], 45], slow.out);
 });
