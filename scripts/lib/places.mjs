@@ -107,8 +107,11 @@ export function locate(story) {
   let t = placeKey(st, d, pl.tehsil, pl.tehsil_hi);
   if (!t && story.th && d === story.d) t = story.th;
   const l = placeKey(st, d, pl.local, pl.local_hi);
+  const was = d;
   d = d && districtNow(st, d, l, t);
-  const more = named.slice(1, 3).filter((x) => x !== d);
+  // (a headline that names the old district: the news is for its readers, too)
+  const both = d !== was && ["en", "hi"].some((lang) => says(a?.[lang]?.h || "", districtName(st, was, lang)));
+  const more = [...(both ? [was] : []), ...named.slice(1)].filter((x) => x !== d).slice(0, 2);
   const loc = { c: "in" };
   if (st) loc.s = st;
   if (st && d) loc.d = d;
@@ -183,11 +186,14 @@ function hindiName(s, d, en, hi) {
     return capital && capital !== s && capital !== CAPITALS.get(fold(en)) ? "" : hi;
   }
   // (the two names are two places of the same district, or two districts of the state: nobody knows which one is right. सदर = the head tehsil)
-  const near = d ? placesNamed(s, hi).some((p) => p.d === d && p.hi !== districtName(s, d, "hi")) : districtSlug(s, hi);
+  const near = !isState(s, hi) && placesNamed(s, hi).some((p) => !d || (p.d === d && p.hi !== districtName(s, d, "hi")));
   if (near || hi.trim() === "सदर") return hi;
   const others = Object.keys(STATES).flatMap((x) => placesNamed(x, hi));
   return stateCode(hi) || (others.length && others.every((p) => fold(p.en) !== fold(en))) ? own[0].hi : hi;
 }
+
+// The Hindi name that the robot may learn for a town or tehsil; "" when repairPlaces() would take it away again
+export const learnedName = (s, d, place, hi) => (districtNow(s, d, place) === d ? hindiName(s, d, place, hi) : "");
 
 // Is an exact spot in another town than the story's place? "Lok Sabha" is not in Saharanpur, "CCS HAU, Hisar" not in the
 // district Sirsa. But "IIA Office, Surajpur" may be in Greater Noida: only a state's capital or a head town of the same state counts

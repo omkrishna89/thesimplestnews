@@ -90,7 +90,7 @@ refreshTimes();
 // "loc" on this phone = their own place: typed, tapped or found with GPS (panel.js). Until there is one, "locGuess" is a
 // rough guess from their internet address (approx). It is shown as a question ("Jaipur?"), looked up again after a day
 // (so it changes when the answer changes) and forgotten after 7 days. It never replaces the reader's own place.
-const PLACE_V = 2; // the version of a saved place: one from before is repaired once
+const PLACE_V = 3; // the version of a saved place: one from before is repaired once
 const DAY = 86400e3;
 let own = store.get("loc", null);
 if (own?.approx) store.set("loc", (own = null)); // (before, a guess was kept there for ever: now it is asked for again)

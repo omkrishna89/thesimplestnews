@@ -460,7 +460,7 @@ function spotOf({ place, loc }, own, p, lang) {
   return own
     .split(/[,،]/)
     .map((s) => s.trim())
-    .filter((s) => s && s.split(/\s+/).length <= 6 && SPOT[lang].test(s) && tokens(s).some((t) => extra.has(t)) && !isElsewhere(s, loc))
+    .filter((s) => s && s.split(/\s+/).length <= 6 && SPOT[lang].test(s) && tokens(s).some((t) => extra.has(t)) && !smallOf(p).some((x) => near(joined(s), joined(x))) && !isElsewhere(s, loc))
     .join(", ");
 }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
 import { ALIASES, COVERED, DISTRICTS, STATES, districtName, districtSlug, districtsForBrowser, locate, repairPlaces, scopeOf, stateCode } from "../scripts/lib/places.mjs";
+import { knownWords, settleNames } from "../scripts/lib/spelling.mjs";
 import { foldText } from "../src/assets/js/search.js";
 import { districtKey, slug } from "../src/assets/js/ui.js";
 
@@ -141,6 +142,34 @@ test("towns and tehsils that belong to another district today", () => {
     const listed = [...Object.values(DISTRICTS[s]).map((d) => [d.en, d.hi]), ...Object.values(read(`src/assets/geo/names/state-${s}.json`)).flat()].flat().filter((x) => typeof x === "string");
     for (const name of names.filter((x) => x !== "Bangalore")) assert.ok(listed.some((x) => foldText(x).startsWith(foldText(name).trimEnd())), `${s}: ${name}`);
   }
+});
+
+test("a town of another district today, and the headline names the old one: the story is in the lists of both", () => {
+  const names = { state: "Haryana/हरियाणा", district: "Karnal/करनाल", tehsil: "Sadhaura/साढौरा", local: "Sadhaura/साढौरा" };
+  const list = (en, hi) => locate({ st: "hr", d: "yamunanagar", a: { place: details(names), en: { h: en }, hi: { h: hi } } });
+  const both = { c: "in", s: "hr", d: "yamunanagar", t: "sadhaura", l: "sadhaura", more: ["karnal"] };
+  assert.deepEqual(list("Hitesh Chaudhary is BJYM Karnal co-incharge", "हितेश चौधरी बने सह-प्रभारी"), both);
+  assert.deepEqual(list("Hitesh Chaudhary is co-incharge", "हितेश चौधरी बने भाजयुमो करनाल के सह-प्रभारी"), both);
+  assert.equal(list("Heavy rain in Sadhaura", "साढौरा में भारी बारिश").more, undefined);
+});
+
+test("a longer list of moved towns: the places saved on the phones are repaired once more", () => {
+  const moved = Object.values(districtsForBrowser().moved).flatMap((list) => Object.keys(list)).length;
+  const app = fs.readFileSync(new URL("../src/assets/js/app.js", import.meta.url), "utf8");
+  const version = Number(/const PLACE_V = (\d+);/.exec(app)[1]);
+  assert.deepEqual({ moved, version }, { moved: 98, version: 3 }, '"moved" in config/places.json has changed: raise PLACE_V in src/assets/js/app.js (a phone repairs a saved place only once), and write both numbers here');
+});
+
+test("learned names come to rest: what repairPlaces() takes away, settleNames() does not learn again", () => {
+  const story = (s, d, l, names) => ({ id: l, u: l, s: "ok", st: s, d, sc: "local", loc: { c: "in", s, d, l }, a: { scope: "local", place: details(names), en: { h: "", q: [] }, hi: { h: "", q: [] } } });
+  const db = { names: {}, stories: [
+    story("up", "varanasi", "jayapur", { state: "Uttar Pradesh/उत्तर प्रदेश", district: "Varanasi/वाराणसी", local: "Jayapur/जयपुर" }), // (the village is not Jaipur)
+    story("od", "rayagada", "rayagada", { state: "Odisha/ओडिशा", district: "Rayagada/रायगड़ा", local: "Rayagada/रायगढ़" }), // (रायगढ़ is in Chhattisgarh)
+  ] };
+  settleNames(db, knownWords(db.stories));
+  const learned = { ...db.names };
+  repairPlaces(db);
+  assert.deepEqual(db.names, learned);
 });
 
 test("saved stories, feeds' hints and learned names with another spelling are put right", () => {

@@ -269,6 +269,18 @@ test("the Hindi name of another place: the lists' Hindi name of the English plac
   assert.deepEqual(hindi({ local: "Mumbai/मुंबई", district: "Mumbai City/मुंबई", state: "Maharashtra/महाराष्ट्र" }, IN("mh", "mumbai", "", "mumbai")), ["मुंबई (ज़िला मुंबई), महाराष्ट्र, भारत", "मुंबई"]);
 });
 
+test("no district is known, and the two names are two towns of the state: the Hindi one stays (the rally was in Roorkee)", () => {
+  const rally = { country: "India", state: "Uttarakhand", state_hi: "उत्तराखंड", district: "", local: "Rudrapur", local_hi: "रुड़की" };
+  assert.equal(where("Rudrapur", "रुड़की", rally, IN("uk"))[1], "रुड़की, उत्तराखंड, भारत");
+});
+
+test("a town whose name has a word like Bazar, in the AI's spelling and in that of our lists, stands once", () => {
+  const names = { country: "India", state: "", district: "", tehsil: "", local: "", local_hi: "नौडीहा बाजार", tehsil_hi: "नौडीहा बाजार", district_hi: "पलामू", state_hi: "झारखंड" };
+  const at = IN("jh", "palamu", "nawadiha-bazar", "nawadiha-bazar");
+  assert.equal(where("Naudiha Bazar, Palamu, Jharkhand", "नौडीहा बाजार, पलामू, झारखंड", names, at)[0], "Nawadiha Bazar (tehsil Nawadiha Bazar, district Palamu), Jharkhand, India");
+  assert.equal(where("Main Market, Nawadiha Bazar, Palamu", "मेन मार्केट, नौडीहा बाजार", names, at)[0], "Main Market, Nawadiha Bazar (tehsil Nawadiha Bazar, district Palamu), Jharkhand, India");
+});
+
 test("the AI's answer is only a capital, and its details name no town", () => {
   assert.deepEqual(shown("New Delhi", "नई दिल्ली", { state: UP }, IN("up")), ["New Delhi, Delhi, India", "नई दिल्ली, दिल्ली, भारत", "Uttar Pradesh", "उत्तर प्रदेश"]);
   assert.deepEqual(shown("Mumbai", "मुंबई", { state: UP }, IN("up")).slice(0, 2), ["Mumbai, Maharashtra, India", "मुंबई, महाराष्ट्र, भारत"]);

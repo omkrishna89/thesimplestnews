@@ -6,7 +6,7 @@
 //  - A single odd word that is nearly the same as a word of the article is replaced by the article's word (fixWords).
 import { sound } from "../../src/assets/js/place.js";
 import { isNotSaid } from "./answers.mjs";
-import { districtName } from "./places.mjs";
+import { districtName, learnedName } from "./places.mjs";
 
 // One word, without the differences that are no mistake: "ज़मीन" = "जमीन", "गाँव" = "गांव"
 export const fold = (w) => w.normalize("NFD").replace(/[\u093c\u200c\u200d]/g, "").replace(/\u0901/g, "\u0902").normalize("NFC");
@@ -299,7 +299,9 @@ export function settleNames(db, words) {
   for (const s of written) {
     for (const [k, key] of placesOf(s)) {
       const name = (s.a.place[k] = sureForm(s.a.place[k]));
-      ((votes[key] ||= {})[name] ||= []).push(s);
+      const [st, d, town] = key.split("/");
+      const vote = town ? learnedName(st, d, town, name) : name;
+      if (vote) ((votes[key] ||= {})[vote] ||= []).push(s);
     }
   }
   const seen = (name) => Math.min(...tokens(name).map((w) => words.seen.get(variant(fold(w))) || 0));

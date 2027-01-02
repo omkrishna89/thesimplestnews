@@ -240,7 +240,8 @@ changed. `districtAlias` holds other spellings and old names. A district shows u
 already saved are put right by themselves, and the old page address leads to the new page.
 
 **When a new district comes, or once or twice a year:**
-1. Add it to `districts` in `config/places.json` (and, under `moved`, the tehsils and towns it got from old districts).
+1. Add it to `districts` in `config/places.json` (and, under `moved`, the tehsils and towns it got from old districts). When `moved`
+   has changed, raise `PLACE_V` in `src/assets/js/app.js` by one: every phone then repairs its reader's saved place once more.
 2. Download the free lists and maps named at the top of `scripts/tools/geo.mjs` (about 500 MB, no account; not into this repository).
    Put the robot's database (branch `data`, file `db.json.gz`) into the folder `.data`: hundreds of Hindi names come from it.
 3. `node scripts/tools/geo.mjs <folder with the downloads>` (Node.js 22.15 or newer, about 6 GB of memory, 2 minutes).
