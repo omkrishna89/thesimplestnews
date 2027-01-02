@@ -163,10 +163,11 @@ The Worker only works for thesimplestnews.com.
    **Commit changes**, then run **Update news** once. Search something on the site: the other websites' headlines turn simple after a few seconds.
 
 The Worker asks **Cloudflare's own free AI** first (a free daily allowance of "neurons"), and Google's free **Gemma** only as a backup:
-- **Headlines:** Mistral Small 3.1 (about 1 second), then other models. One that needs more than 12 seconds, is busy or fails rests for
-  10 minutes and the next one is asked (at most 3).
-- **Paragraph and answers of a story:** Google's Gemma 4 26B on Cloudflare (good simple Hindi, about 45 neurons a story), then Mistral Small 3.1,
-  then SEA-LION. The page shows each part as soon as it is written. If nothing comes within 9 seconds, the next model is asked.
+- **Headlines and search words:** Google's Gemma 4 26B on Cloudflare (1 to 3 seconds for 10 headlines; about 1 neuron a headline), then
+  Mistral Small 3.1, then SEA-LION. Many headlines go in questions of 10, all at the same time. A model that needs more than 12 seconds,
+  is busy or fails rests for 10 minutes and the next one is asked (at most 3). (Until 2 January 2027 Mistral was the first: it changed the
+  meaning of about 18 of 100 headlines, Gemma 4 with the new rules of about 4.)
+- **Paragraph and answers of a story:** the same models (good simple Hindi, about 45 neurons a story). The page shows each part as soon as it is written. If nothing comes within 9 seconds, the next model is asked.
 
 To choose the models yourself, add plain-text variables in **Settings** → **Variables and Secrets**:
 `AI_MODEL` (Cloudflare's, e.g. `@cf/meta/llama-4-scout-17b-16e-instruct`) and `GEMMA_MODEL` (Google's) — several separated by commas.

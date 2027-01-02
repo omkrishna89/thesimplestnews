@@ -118,7 +118,7 @@ ${credits}
 <li>Google का एक और AI ज़्यादातर नए सार मूल खबर से दोबारा मिलाता है। जो बात मूल खबर से अलग मिले, वह ठीक की जाती है।</li>
 <li>हर खबर के साथ उसका स्रोत और मूल खबर का लिंक होता है।</li>
 </ol>
-<p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Mistral या Google का Gemma) आसान शब्दों में लिखता है, और खबर खोलने पर उसका छोटा पैराग्राफ़ और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
+<p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Google का Gemma या Mistral) आसान शब्दों में लिखता है, और खबर खोलने पर उसका छोटा पैराग्राफ़ और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
 <h2>सच्चाई और निष्पक्षता</h2>
 <p>हम अपनी राय नहीं जोड़ते, और वो बात नहीं लिखते जो मूल खबर में नहीं है। राजनीति में हम किसी का पक्ष नहीं लेते। एक ही खबर कई वेबसाइटें छापें, तो हम उसे एक ही बार दिखाते हैं — ज़्यादातर सबसे नई वेबसाइट के हिसाब से, और उन सबके लिंक के साथ। दूसरी वेबसाइट से लिए गए जवाब के साथ उसका नाम होता है। मिलती-जुलती खबरें हमारा रोबोट ढूंढता है। उनमें से किन खबरों में एक ही बात है, यह Google Gemini (AI) तय करता है।</p>
 <h2>गलती सुधार</h2>
@@ -141,7 +141,7 @@ ${credits}
 <li>Another AI model from Google compares most new summaries with the original article once more. Details that differ from it are corrected.</li>
 <li>Every story shows its source and links to the original article.</li>
 </ol>
-<p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Mistral or Google's Gemma) also writes the headlines of other websites' stories in simple words, and a short paragraph and the answers when you open one; the original headline and the full story are on that website.</p>
+<p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Google's Gemma or Mistral) also writes the headlines of other websites' stories in simple words, and a short paragraph and the answers when you open one; the original headline and the full story are on that website.</p>
 <h2>Accuracy and fairness</h2>
 <p>We add no opinions and nothing that the original story does not say. We don't take sides in politics. When several websites report the same news, we show it only once — mostly as the newest of them tells it, with the links of all. An answer that comes from another website has its name next to it. Our robot finds the stories that are alike, and Google Gemini (AI) decides which of them tell the same news.</p>
 <h2>Corrections</h2>
