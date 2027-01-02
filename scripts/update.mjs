@@ -33,7 +33,7 @@ import { AI_HOURS } from "../src/assets/js/ui.js";
 
 const args = new Set(process.argv.slice(2));
 const site = config("site.json");
-const FEEDS = config("sources.json").feeds;
+const FEEDS = config(process.env.SOURCES_FILE || "sources.json").feeds; // (other feeds for testing)
 const STATE_NAMES = config("places.json").states;
 const NEW_MS = 48 * 3600e3; // stories older than this are not added
 const AI_MAX_AGE = AI_HOURS * 3600e3; // older stories are not sent to Gemini any more (they show without a summary)
@@ -97,19 +97,44 @@ function addStory(feed, item) {
   return story;
 }
 
+// The server of Dainik Bhaskar refuses about 7 of 10 requests since 27 December 2026 (HTTP 403), each one by chance: not more
+// often after a refusal, nor when several feeds are asked for at once. Until 2 January 2027 a feed that failed waited longer
+// and longer (up to 6 hours), and newer stories pushed most of the others out of the feeds before the robot saw them: 440 of
+// Bhaskar's stories came a day instead of 2,100. Now a feed that answered during the last day is asked again in the next run,
+// and when it has been silent for more than an hour, twice in a run. Played with the stories of 21 to 27 December and a server
+// that answers 1 of 4 requests: 89 of 100 stories come (24 with the old rule), with 700 requests a day (95 with the old rule,
+// 530 when every request is answered)
+const DAY = 24 * 3600e3;
+const SILENT = 70 * 60e3; // (an hour and a little more: no run is exactly on time)
+const FEED_PAUSE_MS = Number(process.env.FEED_PAUSE_MS || 3000); // before every second request
+const AGAIN_MS = 12 * FEED_PAUSE_MS; // the last one begins after so long and takes at most 20 seconds: less than a minute more a run
+
+// The feeds of one server, spread over the whole reading: Dainik Bhaskar's stand one after the other in config/sources.json,
+// and 10 requests went to its server at the same moment
+function spread(feeds) {
+  const servers = new Map();
+  for (const f of feeds) {
+    const { host } = new URL(f.url);
+    (servers.get(host) || servers.set(host, []).get(host)).push(f);
+  }
+  const place = new Map([...servers.values()].flatMap((fs) => fs.map((f, i) => [f, (i + 0.5) / fs.length])));
+  return [...feeds].sort((a, b) => place.get(a) - place.get(b));
+}
+
 async function readFeeds() {
+  for (const st of Object.values(db.feeds)) if (st.newest) st.ok ??= now; // (when a feed answered last is known since 2 January 2027)
   const due = FEEDS.filter((f) => {
     const st = db.feeds[f.id];
     if (!st?.last) return true;
-    const every = (f.every || 30) * 60e3;
-    // a feed that keeps failing is tried less often (up to once in 6 hours)
-    const backoff = Math.min(6 * 3600e3, every * 2 ** Math.min(st.fail || 0, 4));
-    return now - st.last >= (st.fail ? backoff : every) - 5 * 60e3;
+    const every = f.every || 30; // minutes
+    // a feed that didn't answer for a day is tried less and less often (up to once in 6 hours)
+    const wait = !st.fail ? every : now - st.ok < DAY ? 30 : Math.min(6 * 60, every * 2 ** Math.min(st.fail, 4));
+    return now - st.last >= (wait - 5) * 60e3;
   });
   log(`[feeds] ${due.length} of ${FEEDS.length} feeds are due`);
   let added = 0;
-  let failed = 0;
-  await pool(due, 12, async (feed) => {
+  const failed = (feeds) => feeds.filter((f) => db.feeds[f.id].fail);
+  const read = async (feed) => {
     const st = (db.feeds[feed.id] ||= {});
     st.last = now;
     try {
@@ -120,6 +145,7 @@ async function readFeeds() {
       const res = await get(feed.url, { timeout: 20000, headers });
       if (res.status === 304) {
         st.fail = 0;
+        st.ok = now;
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -130,15 +156,29 @@ async function readFeeds() {
       for (const item of items) if (addStory(feed, item)) n++;
       added += n;
       st.fail = 0;
+      st.ok = now;
       st.items = items.length;
       st.newest = Math.max(...items.map((i) => i.published).filter(Number.isFinite), st.newest || 0);
     } catch (err) {
-      failed++;
       st.fail = (st.fail || 0) + 1;
       st.err = String(err.message || err).slice(0, 120);
     }
-  });
-  log(`[feeds] ${added} new stories, ${failed} feeds failed`);
+  };
+  await pool(spread(due), 12, read);
+
+  // once more, one after the other, the one that has been silent for the longest time first
+  const silence = (f) => now - db.feeds[f.id].ok;
+  const silent = failed(due).filter((f) => silence(f) > SILENT && silence(f) < DAY).sort((a, b) => silence(b) - silence(a));
+  const until = Date.now() + AGAIN_MS;
+  const again = [];
+  for (const feed of silent) {
+    await sleep(FEED_PAUSE_MS);
+    if (Date.now() > until) break;
+    again.push(feed);
+    await read(feed);
+  }
+  if (again.length) log(`[feeds] ${again.length} feeds asked once more, ${again.length - failed(again).length} answered`);
+  log(`[feeds] ${added} new stories, ${failed(due).length} feeds failed`);
 }
 
 // ---------- nearly the same title ----------
@@ -336,7 +376,8 @@ async function sortNew(maxRequests, geminiOff = false) {
   const stories = fresh.filter((s) => !s.sg).sort((a, b) => b.p - a.p);
   const topics = (db.trends?.list || []).filter((t) => !t.g);
   const items = [
-    ...topics.map((t) => ({ t, text: `Trending Google search in India: "${t.t}". Its news: ${t.news.map((n) => n.h).join(" | ")}` })),
+    // (not "its news": Google shows headlines for every word. "Tamil" came with three about a drought, and was sorted into Farming)
+    ...topics.map((t) => ({ t, text: `Trending Google search in India: "${t.t}". Google's headlines for it: ${t.news.map((n) => n.h).join(" | ")}` })),
     ...stories.map((s) => ({ s, text: `${s.t}${s.x ? ` — ${clip(s.x, 300)}` : ""}` })),
   ];
   if (!items.length || (maxRequests <= 0 && !geminiOff)) return 0;

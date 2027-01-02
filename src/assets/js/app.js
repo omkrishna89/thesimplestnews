@@ -390,7 +390,7 @@ function order(items) {
 function arrange(items) {
   // a district with little news: its own stories first, then its state's
   if (list.fill) return [...order(items.filter(ofDistrict)), ...order(items.filter((it) => !ofDistrict(it)))];
-  const ext = extItems();
+  const ext = extItems(items);
   if (!searching() || !list.rank) return order([...items, ...ext]);
   const by = new Map();
   for (const it of items) {
@@ -1444,21 +1444,33 @@ async function outside(again = false) {
   ox.state = "fail";
   drawOx();
 }
-// Other websites' news as list items (search only, World and Country tabs: it has no state or district)
+// Other websites' news as list items (search only, World and Country tabs: it has no state or district). items: our own
+// stories in the list. When the news of a topic's link is on our site, our story is shown, not the link
 const extId = (u) => `x${[...u].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
-function extItems() {
+function extItems(items) {
   if (!searching() || PLACE_TABS.has(list.tab)) return [];
   const ours = new Set(list.loaded.map((it) => it.u).filter(Boolean)); // already on our site, with its answers
-  const now = Math.round(Date.now() / 1000);
+  const shown = new Set(items.map((it) => it.i));
+  // Google doesn't say when a topic's news came out. Where we know it, it was 1 to 69 hours ago, and half of the news was more
+  // than 12 hours old. So news without a time stands below our stories of the last 12 hours, and above the older ones
+  const unknown = Math.round(Date.now() / 1000) - 12 * 3600;
+  const times = new Map(ox.items.map((n) => [n.u, n.t])); // (GDELT may know the time of a topic's link)
   const seen = new Set();
   const out = [];
-  for (const n of [...(ox.trend?.news || []).map((n) => ({ ...n, tr: 1 })), ...ox.items]) {
-    if (!n.u || seen.has(n.u) || ours.has(n.u)) continue;
+  for (const n of [...(ox.trend?.news || []).map((n) => ({ t: times.get(n.u), ...n, tr: 1 })), ...ox.items]) {
+    if (!n.u || seen.has(n.u)) continue;
     seen.add(n.u);
-    const t = n.t || now; // Google Trends' news is about now
-    if (!dayWanted(istDay(t * 1000))) continue;
+    const own = n.our?.[lang];
+    if (own ? shown.has(own.i) : ours.has(n.u)) continue;
+    const t = (own || n).t || 0;
+    if (t ? !dayWanted(istDay(t * 1000)) : list.day !== "all") continue;
+    if (own) {
+      shown.add(own.i);
+      out.push(own);
+      continue;
+    }
     const s = simpleOf(n.h); // the headline in simple words (the website's own one is the tooltip)
-    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t, t0: n.t || 0, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
+    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t: t || unknown, t0: t, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
   }
   return out;
 }

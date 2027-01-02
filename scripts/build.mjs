@@ -17,7 +17,7 @@ import { areasOf, filledAnswers, groupsOf, otherPapers } from "./lib/join.mjs";
 import { dayFiles } from "./lib/old-files.mjs";
 import { addOldDays } from "./lib/old-site.mjs";
 import { daysOf } from "./lib/old-store.mjs";
-import { display } from "./lib/trends.mjs";
+import { siteTopics } from "./lib/trends.mjs";
 import { groupsFromWords, wordTest } from "./lib/words.mjs";
 
 const OUT = path.resolve(ROOT, process.env.OUT_DIR || "_site");
@@ -278,6 +278,7 @@ const newWords = (it, text) => {
   return it.named.join(" ").split(/\s+/).filter(isNew).map(small).join(" ");
 };
 index.days.search = [...new Set(items.map((it) => it.day))].sort().reverse();
+const searched = { hi: [], en: [] }; // all of them (for the Trending topics)
 for (const day of index.days.search) {
   const ofDay = items.filter((it) => it.day === day);
   for (const lang of ["hi", "en"]) {
@@ -294,12 +295,15 @@ for (const day of index.days.search) {
         return { ...v, ...(it.ok ? {} : { u }), s };
       });
     writeJSON(`data/${lang}/search/${day}.json`, out);
+    searched[lang].push(...out);
   }
 }
 writeJSON("data/index.json", index);
 // "Trending" (Google Trends India): the topics of the last hours that Gemini sorted into the site's groups, and their news links
-const trends = (db.trends?.list || []).filter((t) => now - t.p < 12 * 3600e3 && t.g?.some((g) => SLUGS.has(g))).map(({ q, n, news }) => ({ q, t: display(q, news.map((x) => x.h)), n, news }));
+const sorted = (db.trends?.list || []).filter((t) => now - t.p < 12 * 3600e3 && t.g?.some((g) => SLUGS.has(g)));
+const trends = siteTopics(sorted, db.stories, searched);
 writeJSON("data/trends.json", trends);
+log(`[build] Trending: ${trends.length} topics, ${sorted.length - trends.length} left out (too few stories of ours)`);
 writeJSON("data/districts.json", districtsForBrowser()); // for the start of every page and for assets/js/place.js
 if (OLD_PAGES) writeJSON("data/places.json", placesForBrowser(db.names)); // (15 times bigger: only for pages opened before districts.json came)
 writeJSON("data/stocks.json", config("stocks.json")?.list || []); // names for the Stocks box
