@@ -405,8 +405,10 @@ export function itemHTML(item, lang, ctx) {
   const coming = done || item.web || !young(item, ctx.now) ? "" : `<span class="badge">${L.coming}</span>`;
   const place = item.pn ? `<span class="it__place">${esc(item.pn)}</span>` : "";
   const also = item.n ? `<span class="it__also">${esc(L.alsoN(item.n))}</span>` : "";
+  // (t0: 0 = nobody knows when this news from the internet came out)
+  const time = item.t0 === 0 ? "" : ` · <time datetime="${new Date(item.t * 1000).toISOString()}">${esc(ago(item.t, lang, ctx.now))}</time>`;
   return `<article class="it" data-id="${item.i}"${item.web ? " data-web" : ""}>
 <a class="it__link" href="${esc(href)}"${ext} data-id="${item.i}"${item.ho ? ` title="${esc(item.ho)}"` : ""}>${img}<span class="it__body"><span class="it__h">${big}${esc(item.h)}</span>
-<span class="it__meta">${esc(item.src)} · <time datetime="${new Date(item.t * 1000).toISOString()}">${esc(ago(item.t, lang, ctx.now))}</time>${place ? ` · ${place}` : ""}${also ? ` · ${also}` : ""} ${coming}</span></span></a>
+<span class="it__meta">${esc(item.src)}${time}${place ? ` · ${place}` : ""}${also ? ` · ${also}` : ""} ${coming}</span></span></a>
 </article>`;
 }

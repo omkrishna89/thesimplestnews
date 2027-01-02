@@ -15,15 +15,7 @@ test("the website builds and has the key pages", () => {
   const story = (id, extra) => ({ id, u: `https://news.example/${id}`, src: "f", pub: { en: "Amar Ujala", hi: "अमर उजाला" }, l: "hi", t: `Title ${id}`, img: "", p: now - 3600e3, f: now, lv: "district", st: "up", d: "barabanki", pr: 4, s: "new", tr: 0, loc: { c: "in", s: "up", d: "barabanki" }, sc: "district", ...extra });
   const db = {
     v: 1, seen: {}, feeds: {}, names: { "up/barabanki": "बाराबंकी" }, metals: null,
-    trends: {
-      at: now,
-      list: [
-        { q: "cockroach janta party", t: "Cockroach Janta Party", n: 5000, p: now - 3600e3, g: ["politics"], news: [{ h: "CJP backs rally", u: "https://news.example/cjp", src: "The Hindu" }] },
-        { q: "old topic", t: "Old topic", n: 9000, p: now - 20 * 3600e3, g: ["politics"], news: [] },
-        { q: "hardik pandya", t: "Hardik Pandya", n: 9000, p: now - 3600e3, g: [], news: [] }, // cricket: not one of the site's groups
-        { q: "not sorted yet", t: "Not sorted yet", n: 9000, p: now - 3600e3, news: [] },
-      ],
-    },
+    trends: null,
     stories: [
       story("aaa111", { s: "ok", a: { hi: { h: "हिंदी शीर्षक", q: nine("जवाब", "जैदपुर") }, en: { h: "English headline", q: nine("answer", "Zaidpur") }, g: ["politics"], imp: 8, scope: "country", place: { country: "India", state: "Uttar Pradesh", district: "Barabanki", local: "Zaidpur", local_hi: "जैदपुर" }, at: now - 60e3 }, loc: { c: "in", s: "up", d: "barabanki", l: "zaidpur" }, sc: "country" }),
       story("bbb222", { sg: ["business"] }), // Gemini sorted its headline into Business
@@ -167,13 +159,7 @@ test("the website builds and has the key pages", () => {
     assert.doesNotMatch(html, /class="vids|class="panel metals/, `no trailers or gold box on ${page}`);
     assert.match(html, /<aside class="side"><div class="ad ad--empty ad--side" data-ad="side" hidden><\/div><\/aside>/, `only the ad spot on the right of ${page}`);
   }
-  // "Trending" (Google Trends) on Home: a tap searches our news; the topic's own news links are in data/trends.json
-  assert.match(home, /data-trend="cockroach janta party"/);
-  assert.match(home, /href="\/thesimplestnews\/\?q=cockroach%20janta%20party"/);
-  assert.doesNotMatch(home, /Old topic/, "topics older than 12 hours are left out");
-  assert.doesNotMatch(home, /Hardik Pandya|Not sorted yet/, "only topics Gemini sorted into the site's groups");
-  assert.doesNotMatch(read("business/index.html"), /data-trends/, "only on Home");
-  assert.deepEqual(JSON.parse(read("data/trends.json")).map((t) => t.q), ["cockroach janta party"]);
+  assert.doesNotMatch(home, /data-trends/, "no Trending row without topics");
   // app.js loads its other files with their versions, so a phone never mixes new and old files
   const app = read("assets/js/app.js");
   assert.match(app, /from "\.\/search\.js\?v=[0-9a-f]{10}"/);
@@ -183,6 +169,46 @@ test("the website builds and has the key pages", () => {
   assert.equal(ui.exec(read("assets/js/panel.js"))[0], ui.exec(app)[0], "the same address in all of them, so ui.js is loaded once");
   assert.match(app, /import\("\.\/place\.js\?v=[0-9a-f]{10}"/, "loaded only when it is needed");
   assert.equal(ui.exec(read("assets/js/place.js"))[0], ui.exec(app)[0]);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("Trending on Home: only topics that find our stories, and our own story for a news link that belongs to it", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-"));
+  const now = Date.now();
+  const ago = (hours) => now - hours * 3600e3;
+  const side = (h) => ({ h, q: Array.from({ length: 15 }, () => h) });
+  const story = (id, hours, more) => ({ id, u: `https://news.example/${id}`, src: "f", pub: { en: "Mint", hi: "मिंट" }, l: "en", t: `Title ${id}`, img: "", p: ago(hours), f: now, lv: "country", pr: 4, s: "ok", tr: 0, loc: { c: "in" }, sc: "country", a: { hi: side(`कॉकरोच जनता पार्टी ${id}`), en: side(`Cockroach Janta Party ${id}`), g: ["politics"], imp: 5, scope: "country", place: { country: "India" }, at: now }, ...more });
+  const stories = [story("aaa", 1), story("bbb", 30, { also: [{ u: "https://hindu.example/cjp", pub: { en: "The Hindu", hi: "द हिंदू" }, p: ago(40) }] }), story("ccc", 60), story("ddd", 50, { s: "skip", a: undefined })];
+  const topic = (q, more) => ({ q, t: q, n: 5000, p: ago(1), g: ["politics"], news: [{ h: `News about ${q}`, u: "https://news.example/new", src: "The Wire" }], ...more });
+  const links = [{ h: "CJP backs rally", u: "https://hindu.example/cjp", src: "The Hindu" }, { h: "Title ddd", u: "https://news.example/ddd", src: "Mint" }, { h: "CJP today", u: "https://wire.example/1", src: "The Wire" }];
+  const list = [
+    topic("cockroach janta party", { news: links }),
+    topic("aot"), // (a game: none of our stories is about it)
+    topic("janta party", { p: ago(20) }), // (too old)
+    topic("cockroach party", { g: [] }), // (Gemini: none of the site's groups)
+    topic("cockroach janta", { g: undefined }), // (not sorted yet)
+  ];
+  fs.mkdirSync(path.join(tmp, "data"));
+  fs.writeFileSync(path.join(tmp, "data", "db.json.gz"), zlib.gzipSync(JSON.stringify({ v: 1, seen: {}, feeds: {}, names: {}, metals: null, trends: { at: now, list }, stories })));
+  const out = path.join(tmp, "site");
+  execFileSync(process.execPath, ["scripts/build.mjs"], { env: { ...process.env, DATA_DIR: path.join(tmp, "data"), OUT_DIR: out, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), PATH_PREFIX: "/thesimplestnews", SITE_URL: "https://omkrishna89.github.io", INDEXNOW_OUT: path.join(tmp, "i.json") }, stdio: "pipe" });
+  const read = (p) => fs.readFileSync(path.join(out, p), "utf8");
+  const home = read("index.html");
+  // a tap searches our news
+  assert.deepEqual([...home.matchAll(/data-trend="([^"]+)"/g)].map((m) => m[1]), ["cockroach janta party"], "of the last 12 hours, sorted by Gemini into the site's groups, with stories of ours");
+  assert.match(home, /href="\/thesimplestnews\/\?q=cockroach%20janta%20party"/);
+  assert.doesNotMatch(read("business/index.html"), /data-trends/, "only on Home");
+  // … and shows the topic's news links
+  const [{ q, t, n, news }, ...more] = JSON.parse(read("data/trends.json"));
+  assert.deepEqual([q, t, n, more], ["cockroach janta party", "Cockroach Janta Party", 5000, []]);
+  const seconds = (hours) => Math.round(ago(hours) / 1000);
+  assert.deepEqual(news.map(({ our, ...link }) => link), [{ ...links[0], t: seconds(40) }, { ...links[1], t: seconds(50) }, links[2]], "with its time, if the robot knows the link");
+  const { days } = JSON.parse(read("data/index.json"));
+  for (const l of ["hi", "en"]) {
+    const { s, ...inSearch } = days.search.flatMap((d) => JSON.parse(read(`data/${l}/search/${d}.json`))).find((it) => it.i === "bbb");
+    assert.deepEqual(news[0].our[l], inSearch, "the story as the search shows it, without the words to search in");
+  }
+  assert.deepEqual(news.slice(1).map((x) => x.our), [undefined, undefined]);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 

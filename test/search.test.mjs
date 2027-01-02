@@ -100,3 +100,12 @@ test("an old story the AI never wrote doesn't say 'summary coming soon'", () => 
   assert.match(itemHTML(it(2), "en", ctx), /Short summary coming soon/);
   assert.doesNotMatch(itemHTML(it(40), "en", ctx), /coming soon/);
 });
+
+test("news from the internet: its time, or only the newspaper's name when nobody knows when it came out", () => {
+  const now = Date.now();
+  const t = Math.round(now / 1000) - 12 * 3600;
+  const line = (more) => itemHTML({ web: 1, i: "x1", h: "Headline", u: "https://news.example/x", src: "AajTak", t, g: ["_web"], p: [], ...more }, "en", { base: "", proxy: "", now, icon: () => "" }).match(/<span class="it__meta">(.*?)<\/span>/s)[1].trim();
+  assert.equal(line({ t0: 0 }), "AajTak");
+  assert.match(line({ t0: t }), /^AajTak · <time datetime="[^"]+">12h ago<\/time>$/);
+  assert.match(line({ web: undefined }), /^AajTak · <time /, "a story of ours");
+});
