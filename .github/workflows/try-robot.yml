@@ -24,16 +24,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --import ./scripts/try-limit.mjs scripts/update.mjs
+      - run: node --import ./scripts/try-limit.mjs scripts/update.mjs --no-fetch
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           RUN_EVENT: workflow_dispatch
           GEMINI_PER_RUN: "18" # (stories; and the 6 that are written again)
           REWRITE_URL: "http://127.0.0.1:9/" # (Cloudflare's free part stays for the real robot and the readers)
-      # (the same kind of file as the public branch "data": our texts, the newspapers' headlines and links)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: try-robot
-          path: .data/*.json.gz
-          include-hidden-files: true
-          retention-days: 1
+      - run: node scripts/try-show.mjs .data/before.json.gz .data/db.json.gz
