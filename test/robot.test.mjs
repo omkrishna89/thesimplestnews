@@ -260,7 +260,8 @@ test("another newspaper tells a story that is on the website: it is written, the
   assert.match(out, /\[join\] 1 reports compared .*; 2 groups .*\(2 requests to gemini-3\.1-flash-lite\): 1 tell the same news as another one\n/);
   const run1 = db.runLog.at(-1);
   assert.deepEqual([run1.wrote, run1.joined, run1.joinReq, run1.joinWait, run1.joinErr], [1, 1, 2, undefined, undefined]);
-  assert.deepEqual([Object.values(db.aiUsage)[0]["gemini-3.1-flash-lite"].req, Object.values(db.aiUsage)[0]["gemini-flash-lite-latest"].req], [2, 1]);
+  // (the model with its own limit: two answers about the pair, and the second reading of the new story)
+  assert.deepEqual([Object.values(db.aiUsage)[0]["gemini-3.1-flash-lite"].req, proofs, Object.values(db.aiUsage)[0]["gemini-flash-lite-latest"].req], [3, [["Title of bank2"]], 1]);
   // nothing is left to do
   const again = await run();
   assert.deepEqual([asked.length, judged.length, story(again.db, "bank1").pub.en], [0, 0, "NDTV"], again.out);

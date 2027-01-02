@@ -45,6 +45,11 @@ const meta = (doc, ...names) => {
   return "";
 };
 
+// A website that lets only people in says so in a few words: that is no article ("Checking your browser. This is a one-time
+// security check.", ThePrint, half of its pages on 2 January 2027)
+const WALL = /checking your browser|security check|enable (?:java ?script|cookies)|access (?:is )?denied|verify (?:that )?you are (?:a )?human|captcha/i;
+const isWall = (text) => text.length < 400 && WALL.test(text);
+
 // Returns { ok, text, image, title, reason }. headline: the one of the news feed; a text about something else is not used
 export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) {
   if (!(await allowedByRobots(url))) return { ok: false, reason: "robots" };
@@ -59,7 +64,8 @@ export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) 
 
   let doc;
   try {
-    ({ document: doc } = parseHTML(res.text));
+    // (a space behind each block: "…Lok Sabha battle?With seven states" are two paragraphs)
+    ({ document: doc } = parseHTML(res.text.replace(/<\/(?:p|h[1-6]|li|div|td|th|blockquote|figcaption|section)>|<br\s*\/?>/gi, "$& ")));
   } catch (err) {
     return { ok: false, reason: `parse: ${err.message}` };
   }
@@ -69,6 +75,7 @@ export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) 
 
   const image = meta(doc, "og:image", "twitter:image", "og:image:url");
   const title = meta(doc, "og:title", "twitter:title");
+  const data = [...doc.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent); // (Readability takes all scripts out of the page)
   let text = "";
   try {
     const parsed = new Readability(doc, { charThreshold: 200 }).parse();
@@ -76,13 +83,14 @@ export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) 
   } catch {
     text = "";
   }
+  if (isWall(text)) text = "";
   const isOurs = (t) => !headline || isAbout(headline, t);
   if (text.length < 200 || !isOurs(text)) {
     // Some sites keep the article in JSON-LD
-    for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    for (const json of data) {
       try {
-        const data = JSON.parse(s.textContent);
-        const list = Array.isArray(data) ? data : data["@graph"] || [data];
+        const x = JSON.parse(json);
+        const list = Array.isArray(x) ? x : x["@graph"] || [x];
         const art = list.find((d) => d && d.articleBody && isOurs(plain(d.articleBody)));
         if (art) {
           text = plain(art.articleBody);

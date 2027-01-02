@@ -5,7 +5,7 @@
 // The site shows only news in its groups (config/groups.json); "other" = none of them.
 import { hindiDates, inHindi, isNotSaid, NOT_SAID, QUESTIONS, WHEN, withDate } from "./answers.mjs";
 import { plainWords } from "./plain-words.mjs";
-import { proofSchema, proofText, readProof } from "./proof.mjs";
+import { PROOF_SCHEMA, proofText, readProof } from "./proof.mjs";
 import { EXAMPLE_GROUP, KINDS, REPLY, RULES, groupsText, readGroups } from "./same.mjs";
 import { TZ, config, log, sleep } from "./util.mjs";
 
@@ -869,7 +869,7 @@ export const proofBody = (stories, variant = 0) => ({
   generationConfig: {
     maxOutputTokens: 65000,
     ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
-    ...(variant === 0 ? { responseSchema: proofSchema() } : {}),
+    ...(variant === 0 ? { responseSchema: PROOF_SCHEMA } : {}),
     thinkingConfig: { thinkingLevel: PROOF_THINK },
   },
 });

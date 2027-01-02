@@ -6,6 +6,7 @@
 import { amounts } from "./amounts.mjs";
 import { isNotSaid, QUESTIONS } from "./answers.mjs";
 import { putWords } from "./corrections.mjs";
+import { officesIn } from "./offices.mjs";
 import { sound } from "../../src/assets/js/place.js";
 
 const LANGS = { en: "English", hi: "Hindi" };
@@ -13,6 +14,8 @@ const KINDS = ["number", "day", "name", "office", "place", "who", "headline", "i
 const plain = (text) => String(text ?? "").replaceAll("**", "").replace(/\s+/g, " ").trim();
 
 export const PROOF_RULES = `You are the proofreader of a news website. For every story you get the newspaper's ARTICLE and OUR TEXT about it, which a writer made from it in English and in Hindi, in simple words. Compare OUR TEXT with the ARTICLE, statement by statement, in both languages, and list the mistakes. Look first at every amount and its unit (1 lakh लाख = 100,000; 1 million मिलियन = 10 लाख; 1 crore करोड़ = 10 million; 1 billion = 1 अरब = 100 करोड़; "44 MT" of ore or grain = 44 million tonnes = 4.4 करोड़ टन), then at the days and dates, then at every name and office, then at who did what to whom, and then at the headline.
+
+The line CHECK names numbers and names of our text that a program did not find in the article. Look at each of them first: it can be a mistake, or the same thing in another unit, in words or in another spelling.
 
 Only the article counts. It is always right, also when you remember something else: offices, parties, prices and laws have changed since you learned them. Never correct our text from your own knowledge.
 
@@ -26,8 +29,8 @@ A mistake is a statement in our text that the article contradicts, or that stand
 
 These are no mistakes: simpler or shorter words; something left out; a rounded number ("₹1,214 crore" for 1,214.33 crore); the same amount in other units ("15 lakh" for 1.5 million); another spelling of a name; a short explanation in brackets; a date that follows from the day of the article ("on Tuesday" in an article of Thursday 31 December is 29 December). Our text may not be as exact as the article, but it must not be wrong. When you are not sure, it is no mistake. Most stories have none.
 
-Answer for EVERY story: "n" (its number), "fits" (false only when our text is about another event than the article), "checked" and "mistakes" (mostly []).
-"checked": before you look for mistakes, go through our text and copy every amount, date, name with its office, and place, in both languages, and the headline's claim, each with the article's words for it: "ours = article's" when they say the same, "ours ≠ article's" when not, "ours ≠ nothing" when the article doesn't have it. Short, at most 14. For each mistake, once for English and once for Hindi when both texts have it:
+Answer for EVERY story: "n" (its number), "fits" (false only when our text is about another event than the article) and "mistakes" (mostly []).
+For each mistake, once for English and once for Hindi when both texts have it:
 - "lang": "en" or "hi";
 - "ours": the wrong words of our text, copied exactly, as few as possible (1 to 8 words), but so many that they mean only this: with an office always the name, too ("minister Arun Rao", not "minister");
 - "article": the words of the article that show what is right, copied exactly (3 to 20 words), or "" when the article says nothing about it;
@@ -47,6 +50,7 @@ OUR TEXT (Hindi)
 headline: रतनवन को जून तक मिलेंगी 120 इलेक्ट्रिक बसें
 text: उपमुख्यमंत्री तरुलता बिजलानी ने कहा कि शहर में जून तक 120 इलेक्ट्रिक बसें आएंगी। इस पर करीब 18 करोड़ रुपये खर्च होंगे।
 when: मंगलवार, 3 मार्च
+CHECK: 18 करोड़
 
 === STORY 2
 Published: Thursday 5 March 2026
@@ -62,7 +66,6 @@ const ANSWER = {
     {
       n: 1,
       fits: true,
-      checked: ["Ratanvan gets 120 buses ≠ will get 120 electric buses by June", "Deputy Chief Minister Tarulata Bijlani ≠ Chief Minister Tarulata Bijlani", "उपमुख्यमंत्री तरुलता बिजलानी ≠ Chief Minister Tarulata Bijlani", "₹1.8 crore = Rs 1.84 crore", "18 करोड़ रुपये ≠ Rs 1.84 crore", "Tuesday, 3 March = on Tuesday"],
       mistakes: [
         { lang: "en", ours: "Ratanvan gets 120 electric buses", article: "the city will get 120 electric buses by June", right: "Ratanvan to get 120 electric buses", kind: "headline" },
         { lang: "en", ours: "Deputy Chief Minister Tarulata Bijlani", article: "Chief Minister Tarulata Bijlani said on Tuesday", right: "Chief Minister Tarulata Bijlani", kind: "office" },
@@ -70,33 +73,30 @@ const ANSWER = {
         { lang: "hi", ours: "करीब 18 करोड़ रुपये खर्च होंगे", article: "The project is estimated at Rs 1.84 crore", right: "करीब 1.84 करोड़ रुपये खर्च होंगे", kind: "number" },
       ],
     },
-    { n: 2, fits: true, checked: ["Two fake bank officers caught = बैंक अधिकारी बनकर ठगी करने वाले दो लोगों को गिरफ्तार किया", "Tejvan = तेजवन", "14 mobile phones = 14 मोबाइल फोन", "14 मोबाइल = 14 मोबाइल फोन"], mistakes: [] },
+    { n: 2, fits: true, mistakes: [] },
   ],
 };
-// (only for the test with the real Gemini: the same question without the list)
-const isChecked = () => process.env.GEMINI_PROOF_CHECKED !== "0";
-const withoutList = (t) => t.replace(', "checked" and "mistakes" (mostly []).', ' and "mistakes" (mostly []).').replace(/\n"checked": before[^\n]*/, "").replace(/"checked":\[[^\]]*\],/g, "");
 
 const DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" });
 function ours(v, l) {
   const answers = QUESTIONS.flatMap((k, i) => (isNotSaid(v.q[i]) ? [] : [`${k}: ${plain(v.q[i])}`]));
   return [`OUR TEXT (${LANGS[l]})`, `headline: ${plain(v.h)}`, ...(v.p?.length ? [`text: ${v.p.map(([, text]) => plain(text)).join(" ")}`] : []), ...answers].join("\n");
 }
+const hint = (words) => (words.length ? `\nCHECK: ${words.slice(0, 12).join("; ")}` : "");
 // stories: [{ title, text, published, hi, en }]
 const INTRO = `${PROOF_RULES}\nReply with JSON only. An example (it is not a part of the question):\n\n${EXAMPLE}\n\nIts answer: ${JSON.stringify(ANSWER)}\n\n`;
 export const proofText = (stories) =>
-  `${isChecked() ? INTRO : withoutList(INTRO)}Now the real stories, ${stories.length} of them:\n\n` +
-  stories.map((s, i) => `=== STORY ${i + 1}\nPublished: ${DAY.format(s.published)}\nARTICLE: ${plain(s.title)}. ${plain(s.text)}\n${ours(s.en, "en")}\n${ours(s.hi, "hi")}`).join("\n\n");
+  `${INTRO}Now the real stories, ${stories.length} of them:\n\n` +
+  stories.map((s, i) => `=== STORY ${i + 1}\nPublished: ${DAY.format(s.published)}\nARTICLE: ${plain(s.title)}. ${plain(s.text)}\n${ours(s.en, "en")}\n${ours(s.hi, "hi")}${hint(notFound(s))}`).join("\n\n");
 
 const text = { type: "STRING" };
 const object = (properties) => ({ type: "OBJECT", properties, required: Object.keys(properties), propertyOrdering: Object.keys(properties) });
-export const proofSchema = () => object({
+export const PROOF_SCHEMA = object({
   texts: {
     type: "ARRAY",
     items: object({
       n: { type: "INTEGER" },
       fits: { type: "BOOLEAN" },
-      ...(isChecked() ? { checked: { type: "ARRAY", items: text } } : {}),
       mistakes: { type: "ARRAY", items: object({ lang: { type: "STRING", enum: Object.keys(LANGS) }, ours: text, article: text, right: text, kind: { type: "STRING", enum: KINDS } }) },
     }),
   },
@@ -106,7 +106,14 @@ export const proofSchema = () => object({
 const letters = (t) => plain(t).toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 const digits = (t) => plain(t).replace(/[०-९]/g, (d) => d.charCodeAt(0) - 0x966);
 const numbersIn = (t) => (digits(t).replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) || []).map(Number);
-const namesIn = (t) => plain(t).match(/(?<![.!?।] |^)\p{Lu}[\p{L}'’-]{2,}/gu) || [];
+// (words with a capital letter that are no names of their own: an English text about a Hindi article has them, too)
+const TITLES = new Set(
+  ("Chief Deputy Prime Vice Former Union State Minister President Governor Secretary Commissioner Collector Magistrate Justice Judge Speaker Mayor Chairman Director Officer Inspector Superintendent Doctor " +
+    "Home Finance Health Education Agriculture Defence Railway External Affairs Lok Sabha Rajya Assembly Parliament High Supreme Court Police Station Central Government Party Leader Opposition District Block " +
+    "North South East West New Old University College School Hospital Bank Board Commission Corporation Council Committee Department Ministry Scheme " +
+    "January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday").split(" "),
+);
+const namesIn = (t) => (plain(t).match(/(?<![.!?।] |^)\p{Lu}[\p{L}'’-]{2,}/gu) || []).filter((w) => !TITLES.has(w));
 const isDeva = (t) => /[\u0900-\u097f]/.test(t);
 const near = (a, b) => Math.abs(a - b) <= 0.01 * Math.max(a, b); // ("7.45 million" for 74,49,957)
 // The numbers of a text by what they are worth: { amounts: of "7.45 million", "60 से 70 लाख" and "₹5,000", small: the others,
@@ -133,7 +140,47 @@ const inIndianUnits = (t) =>
     const say = (v) => Number((v / size).toPrecision(6)).toLocaleString("en-IN", { maximumFractionDigits: 3 });
     return `${first ? say(a) + to : ""}${say(b)} ${word}`;
   });
+// "former SDM" → "SDM" is right only when the article nowhere says that somebody is no longer in office
+const FORMER = /(?<![\p{L}\p{M}])(?:former|ex|erstwhile|then|late|पूर्व|तत्कालीन|निवर्तमान|भूतपूर्व|रिटायर्ड|सेवानिवृत्त|retired)(?![\p{L}\p{M}])/iu;
 const SMALL = new Set("a an the of in on at to for and or one some his her its their एक कुछ के का की को से ने में पर और वाले वाली वाला".split(" "));
+
+// The numbers and the people of our text that the article doesn't have: the proofreader looks at them first
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर";
+const DATES = new RegExp(`\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})(?:,?\\s+\\d{4})?|(?:${MONTH})\\s+\\d{1,2}(?:,?\\s+\\d{4})?|\\b20\\d\\d\\b|\\d{1,2}:\\d{2}`, "g");
+const PERSON = /(?<![\p{L}\p{M}])\p{Lu}[\p{L}.'’-]+(?: \p{Lu}[\p{L}.'’-]+){1,3}/gu;
+const SAID_IN_WORDS = 12; // ("दो लोग", "three people": a small number often stands there in words)
+export function notFound(s) {
+  const source = `${s.title} ${s.text}`;
+  const there = worth(source);
+  const values = [...there.amounts, ...there.small];
+  const text = letters(source);
+  const heard = new Set(text.split(" ").map(sound));
+  const isThere = (w) => text.includes(letters(w)) || heard.has(sound(w));
+  const found = [];
+  for (const v of [s.en, s.hi]) {
+    for (const t of [v.h, ...(v.p || []).map(([, x]) => x), ...v.q].map((x) => digits(x).replace(DATES, " "))) {
+      let rest = t;
+      for (const x of amounts(t)) {
+        if (!values.some((y) => near(x.v, y))) found.push(x.as.trim());
+        rest = rest.replace(x.as, " ");
+      }
+      for (const m of rest.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+        const n = Number(m[0].replaceAll(",", ""));
+        if (n > SAID_IN_WORDS && !values.includes(n)) found.push(m[0]);
+      }
+      if (v === s.en) for (const [name] of t.matchAll(PERSON)) if (name.split(" ").every((w) => !TITLES.has(w) && w.length > 2 && !isThere(w))) found.push(name);
+    }
+  }
+  return [...new Set(found)];
+}
+
+// Is the new office of a person the one that the article gives, in whichever language ("CM सम्राट चौधरी")? And not ours, too
+function officeFits(from, to, source) {
+  const [was, is, there] = [from, to, source].map(officesIn);
+  const isSame = (a, b) => (a[0] === b[0] && Boolean(a[1] && b[1]) && (a[1].startsWith(b[1]) || b[1].startsWith(a[1]))); // ("Vishnu Deo" = "विष्णु देव")
+  const isIn = (x) => x.who && there.some((y) => y.office === x.office && isSame(y.who.split(" "), x.who.split(" ")));
+  return is.length > 0 && is.every(isIn) && !was.some(isIn);
+}
 
 // Why a correction is not used, or "" when it may be. story: { title, text, … }, v: our text in its language
 export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
@@ -149,7 +196,11 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   const text = letters(source);
   const heard = new Set(text.split(" ").map(sound));
   const isThere = (w) => text.includes(w) || heard.has(sound(w));
-  if (!article || !text.includes(letters(article))) {
+  // (the article's words are sometimes given in the other language: "25.24 lakh" for "25.24 लाख", "Chief Minister …" for "CM …")
+  const quoted = worth(article);
+  const byValue = kind === "number" && quoted.amounts.length + quoted.small.length > 0 && [...quoted.amounts, ...quoted.small].every((x) => [...there.amounts, ...there.small].some((y) => near(x, y)));
+  const byOffice = kind === "office" && officeFits(from, to, source);
+  if (kind === "invented" || !((article && text.includes(letters(article))) || byValue || byOffice)) {
     // An invented detail has no words of the article as its proof. It may go when nothing new comes in its place, and when the
     // article doesn't have what goes: "Sushila Verma, a 68-year-old woman" → "a woman"
     const words = (t) => letters(t).split(" ").filter((w) => w && !SMALL.has(w));
@@ -160,6 +211,7 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
     if (kind !== "invented" || words(to).some((w) => !words(from).includes(w)) || known || !(strange.length || others.length)) return "the proof is not in the article";
   }
   if (isDeva(to) !== (lang === "hi") && /\p{L}/u.test(to)) return "the wrong language";
+  if (kind === "office" && FORMER.test(from) && !FORMER.test(to) && FORMER.test(source)) return "the article has a former office, too";
   if (to.length > 2 * from.length + 40) return "too long";
   // one word that stands here for several ("minister" → "chief minister")
   const times = own.join("\n").toLowerCase().split(from.toLowerCase()).length - 1;
@@ -175,14 +227,21 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   return "";
 }
 
+// Hindi texts get Hindi units, and a bracket goes as a whole: "(₹72 करोड़ से ज्यादा)"
+function ready(m, v) {
+  const right = m.lang === "hi" ? inIndianUnits(m.right) : m.right;
+  const bracket = `(${plain(m.ours)})`;
+  return { ...m, right, ...(!plain(right) && [v.h, ...(v.p || []).map(([, t]) => t), ...v.q].some((t) => plain(t).includes(bracket)) ? { ours: bracket } : {}) };
+}
+
 // list: the answer's "texts". Returns for each story { fits, mistakes: [{ lang, ours, article, right, kind, why }] }, or null (no
 // answer about it)
 export const readProof = (list, stories) =>
   stories.map((s, i) => {
     const a = list.find((x) => Number(x?.n) === i + 1);
     if (!a) return null;
-    const mistakes = (Array.isArray(a.mistakes) ? a.mistakes : []).filter((m) => m && LANGS[m.lang]).map((m) => (m.lang === "hi" ? { ...m, right: inIndianUnits(m.right) } : m)).map((m) => ({ ...m, why: whyNot(m, s, s[m.lang]) }));
-    return { fits: a.fits !== false, mistakes, ...(a.checked ? { checked: a.checked } : {}) };
+    const mistakes = (Array.isArray(a.mistakes) ? a.mistakes : []).filter((m) => m && LANGS[m.lang]).map((m) => ready(m, s[m.lang])).map((m) => ({ ...m, why: whyNot(m, s, s[m.lang]) }));
+    return { fits: a.fits !== false, mistakes };
   });
 
 // Puts the right words into a text { hi, en }. Returns the changes: [["Deputy Chief Minister", "Chief Minister"], …]

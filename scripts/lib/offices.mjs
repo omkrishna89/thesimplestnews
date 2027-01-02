@@ -60,6 +60,9 @@ const offices = (text, l) =>
     return { office: `${g.former ? "former " : ""}${g.deputy ? "deputy " : ""}${office}`, who: g.name ? personOf(g.name, l) : "", at: m.index, length: m[0].length, g };
   });
 
+// … in any text: [{ office: "deputy cm", who }]
+export const officesIn = (text) => LANGS.flatMap((l) => offices(plain(text), l)).map(({ office, who }) => ({ office, who }));
+
 // What the newspapers wrote: person -> [{ office, at (time), paper }], once for each text
 export function learnOffices(stories) {
   const learned = new Map();

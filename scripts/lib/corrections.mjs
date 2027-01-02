@@ -22,13 +22,15 @@ const MARK = "(?:\\*\\*)?";
 const LETTER = "[\\p{L}\\p{M}\\p{N}]";
 const literal = (words) => [...words].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&")).join(MARK);
 function changer([from, to]) {
-  const [wrong, right] = [from, to].map((t) => t.replaceAll("**", ""));
+  // (NFC: "ज़" is one letter in some texts, and ज with a dot in others)
+  const [wrong, right] = [from, to].map((t) => t.replaceAll("**", "").normalize("NFC"));
   const isLetter = (c) => new RegExp(LETTER, "u").test(c);
   const whole = (isLetter([...wrong][0]) ? `(?<!${LETTER})` : "") + literal(wrong) + (isLetter([...wrong].at(-1)) ? `(?!${LETTER})` : ""); // (never a part of a word)
   // (the right words can contain the wrong ones, and the robot comes here with every run: "Yadav" -> "Akhilesh Yadav")
   const re = new RegExp(right.includes(wrong) ? `(?<done>${literal(right)})|${whole}` : whole, "gu");
-  const isBold = (before) => before.split("**").length % 2 === 0;
-  return (text) => {
+  const isBold = (part) => part.split("**").length % 2 === 0;
+  return (before) => {
+    const text = before.normalize("NFC");
     let out = "";
     let at = 0;
     for (const m of text.matchAll(re)) {
@@ -39,7 +41,7 @@ function changer([from, to]) {
       out += text.slice(at, m.index) + (to.includes("**") ? (a ? "**" : "") + to + (b ? "**" : "") : to + (a === b ? "" : "**"));
       at = end;
     }
-    return at ? (out + text.slice(at)).replaceAll("****", "") : text;
+    return at ? (out + text.slice(at)).replaceAll("****", "") : before;
   };
 }
 // … in one text { h, p, q }: [[wrong, right], …]

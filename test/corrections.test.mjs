@@ -87,3 +87,9 @@ test("corrections: the site's own file is valid", () => {
   const used = new Set([...remove, ...notes.keys(), ...changes.keys(), ...again.keys()]);
   for (const c of list) assert.ok(used.has(storyId(c.story)) && c.date, `this line does nothing: ${JSON.stringify(c)}`);
 });
+
+test("a letter with a dot is found in both of its spellings", () => {
+  const s = { id: "936382456c67", a: { en: { h: "", p: [], q: [] }, hi: { h: "", p: [["क्या हुआ", "\u095bमीन के **का\u0917\u093c\u095b** मिले"]], q: [] } } }; // (ज़, ग़: one letter, or two)
+  assert.equal(changeTexts(s, new Map([[s.id, [["\u091c\u093cमीन के का\u095a\u091c\u093c", "खेत के कागज"]]]])), true);
+  assert.equal(s.a.hi.p[0][1].replaceAll("**", ""), "खेत के कागज मिले");
+});

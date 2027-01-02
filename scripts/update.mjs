@@ -526,7 +526,8 @@ async function writeStories(maxRequests, geminiOff = false) {
     await pool(batch, 8, async (s) => {
       if (s._text) return; // already read (the same stories again after Gemini was busy)
       const art = await readArticle(s.u, { headline: s.t }).catch((e) => ({ ok: false, reason: e.message }));
-      s._text = art.ok ? art.text : [s.t, s.x].filter(Boolean).join(". ");
+      const feed = [s.t, s.x].filter(Boolean).join(". ");
+      s._text = !art.ok ? feed : art.text.length < (s.x || "").length ? `${feed} ${art.text}` : art.text; // (some pages have fewer words than the feed)
       if (!s.img && art.image) s.img = art.image;
       s.rd = art.ok ? 1 : 0;
     });
@@ -690,7 +691,7 @@ async function writeStories(maxRequests, geminiOff = false) {
 // The model that compares the newspapers' reports (gemini.judges) also reads every new story once more, next to its article,
 // while the next stories are being written. Its own free limit is enough for both; the question about the same news comes
 // first. A story that it can't read (too busy, no time, limit) stays as it is.
-const PROOF_BATCH = 12;
+const PROOF_BATCH = 9; // (of 36 stories with a mistake it found 14 when it got 16 stories at a time, and 18 when it got 9)
 const PROOF_BUSY = 2; // after so many failures the rest of this run is not read a second time
 const unread = [];
 let reading = Promise.resolve();
