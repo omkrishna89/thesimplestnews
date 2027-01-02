@@ -97,7 +97,7 @@ Write each headline below again as a short, simple ${en ? "English" : "Hindi"} h
 - names, numbers and places exactly right, and what a number is about: "₹15,000 help for a first job", not only "15,000"
 - parties and offices: ${en ? '"Left" = the Left parties, "Centre" = the Indian government' : '"Left" = वाम दल, "Centre" = केंद्र सरकार, "Congress" in news about the USA = अमेरिकी संसद'}
 - a headline with several pieces of news: only the first one
-- add nothing that the headline does not say; no opinions, no clickbait, no "BREAKING"
+- add nothing that the headline does not say, also no office or state that you remember: ${en ? '"Vijayan" stays "Vijayan"' : '"Vijayan" = विजयन, not केरल के मुख्यमंत्री'}; no opinions, no clickbait, no "BREAKING"
 - no quote marks, no emojis, no website names, no full stop at the end
 - a headline that is already short and simple, or that you don't understand: the same words again${en ? "" : ", in Hindi"}
 Answer with ONLY a JSON array of exactly ${items.length} strings, in the same order as the headlines. Nothing else.
