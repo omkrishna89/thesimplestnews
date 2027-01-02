@@ -120,19 +120,21 @@ const namesIn = (t) => (plain(t).match(/(?<![.!?।] |^)\p{Lu}[\p{L}'’-]{2,}/g
 const isDeva = (t) => /[\u0900-\u097f]/.test(t);
 const near = (a, b) => Math.abs(a - b) <= 0.01 * Math.max(a, b); // ("7.45 million" for 74,49,957)
 // The numbers of a text by what they are worth: { amounts: of "7.45 million", "60 से 70 लाख" and "₹5,000", small: the others,
-// rest: the words without them }
+// rest: the words without them, all: every number that can be meant ("15,000 और 25,000 करोड़": 15,000 crore or just 15,000) }
 function worth(t) {
   const s = digits(t);
   let [rest, end] = ["", 0];
   const big = [];
-  for (const x of amounts(s).sort((p, q) => p.at - q.at || q.as.length - p.as.length)) {
+  const list = amounts(s);
+  for (const x of [...list].sort((p, q) => p.at - q.at || q.as.length - p.as.length)) {
     if (x.at < end) continue; // ("1 लाख 20 हजार": its two parts)
     rest += `${s.slice(end, x.at)} # `;
     end = x.at + x.as.length;
     big.push(x.v);
   }
   rest += s.slice(end);
-  return { amounts: big, small: numbersIn(rest), rest: letters(rest.replace(/[₹$€£]|\bRs\.?/g, " ")) };
+  const small = numbersIn(rest);
+  return { amounts: big, small, rest: letters(rest.replace(/[₹$€£]|\bRs\.?/g, " ")), all: [...list.map((x) => x.v), ...small] };
 }
 // "6 से 7 मिलियन साल" → "60 से 70 लाख साल", "900 मिलियन डॉलर" → "90 करोड़ डॉलर"
 const INDIAN = { "मिलियन": 1e6, "बिलियन": 1e9, "ट्रिलियन": 1e12 };
@@ -155,8 +157,7 @@ const SAID_IN_WORDS = 12; // ("दो लोग", "three people": a small number
 const PLACES = new Set([...Object.values(STATES).map((s) => s.en), ...Object.keys(config("countries.json").hi)]); // ("Uttar Pradesh": our text names the state for a reader far away)
 export function notFound(s) {
   const source = `${s.title} ${s.text}`;
-  const there = worth(source);
-  const values = [...there.amounts, ...there.small];
+  const values = worth(source).all;
   const text = letters(source);
   const heard = new Set(text.split(" ").map(sound));
   const isThere = (w) => text.includes(letters(w)) || heard.has(sound(w));
@@ -164,8 +165,9 @@ export function notFound(s) {
   for (const v of [s.en, s.hi]) {
     for (const t of [v.h, ...(v.p || []).map(([, x]) => x), ...v.q.filter((_, i) => i !== WHERE)].map((x) => digits(x).replace(DATES, " "))) {
       let rest = t;
-      for (const x of amounts(t)) {
-        if (!values.some((y) => near(x.v, y))) found.push(x.as.trim());
+      const list = amounts(t).filter((x) => !x.part);
+      for (const x of list) {
+        if (!list.some((y) => y.at === x.at && values.some((v) => near(y.v, v)))) found.push(x.as.trim());
         rest = rest.replace(x.as, " ");
       }
       for (const m of rest.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
@@ -204,7 +206,7 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   const isThere = (w) => text.includes(w) || heard.has(sound(w));
   // (the article's words are sometimes given in the other language: "25.24 lakh" for "25.24 लाख", "Chief Minister …" for "CM …")
   const quoted = worth(article);
-  const byValue = kind === "number" && quoted.amounts.length + quoted.small.length > 0 && [...quoted.amounts, ...quoted.small].every((x) => [...there.amounts, ...there.small].some((y) => near(x, y)));
+  const byValue = kind === "number" && quoted.amounts.length + quoted.small.length > 0 && [...quoted.amounts, ...quoted.small].every((x) => there.all.some((y) => near(x, y)));
   const byOffice = kind === "office" && officeFits(from, to, source);
   if (kind === "invented" || !((article && text.includes(letters(article))) || byValue || byOffice)) {
     // An invented detail has no words of the article as its proof. It may go when nothing new comes in its place, and when the
@@ -212,8 +214,8 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
     const words = (t) => letters(t).split(" ").filter((w) => w && !SMALL.has(w));
     const gone = words(from).filter((w) => !words(to).includes(w));
     const strange = gone.filter((w) => /\p{L}/u.test(w) && !isThere(w));
-    const others = [...said.amounts, ...said.small].filter((n) => ![...now.amounts, ...now.small, ...there.amounts, ...there.small].some((x) => near(n, x)));
-    const known = [...said.amounts, ...said.small].some((n) => ![...now.amounts, ...now.small].includes(n) && [...there.amounts, ...there.small].some((x) => near(n, x)));
+    const others = [...said.amounts, ...said.small].filter((n) => ![...now.all, ...there.all].some((x) => near(n, x)));
+    const known = [...said.amounts, ...said.small].some((n) => !now.all.includes(n) && there.all.some((x) => near(n, x)));
     if (kind !== "invented" || words(to).some((w) => !words(from).includes(w)) || known || !(strange.length || others.length)) return "the proof is not in the article";
   }
   if (isDeva(to) !== (lang === "hi") && /\p{L}/u.test(to)) return "the wrong language";
@@ -222,11 +224,8 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   // one word that stands here for several ("minister" → "chief minister")
   const times = own.join("\n").toLowerCase().split(from.toLowerCase()).length - 1;
   if (times > 1 && !/[\s\d]/.test(from) && !/^\p{Lu}/u.test(from) && ["office", "who", "name"].includes(kind)) return "it could mean several";
-  // every new amount is worth as much as one of the article, or as one that we have already; the other numbers stand there.
-  // (What "44.07 MT" is worth, only our other text says: "44.07 million". So "44 लाख टन" may become "440 लाख टन")
-  const twin = story[lang === "hi" ? "en" : "hi"];
-  const told = amounts(digits([twin.h, ...(twin.p || []).map(([, t]) => t), ...twin.q].map(plain).join(" . "))).filter((x) => there.small.includes(numbersIn(x.as)[0]));
-  const values = [...there.amounts, ...there.small, ...said.amounts, ...told.map((x) => x.v)];
+  // every new amount is worth as much as one of the article, or as one that we have already; the other numbers stand there
+  const values = [...there.all, ...said.amounts];
   if (now.amounts.some((x) => !values.some((y) => near(x, y)))) return "an amount that is not in the article";
   const known = new Set([...numbersIn(source), ...numbersIn(from)]);
   if (kind !== "day" && now.small.some((n) => !known.has(n))) return "a number that is not in the article";

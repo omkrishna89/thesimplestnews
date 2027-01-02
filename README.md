@@ -317,7 +317,11 @@ The borders are only good for finding a district's name: never draw them as a ma
   in `db.runLog`: `broken`, `words`.
 - **Wrong amounts:** in about 1 of 100 stories with big amounts Gemini makes one of them 10 or 100 times too big or too small in one of
   the two languages ("30 लाख" became "30 million"). The robot compares both versions, sentence by sentence, with the article
-  (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right. In `db.runLog`: `amounts`.
+  (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right (or when two others agree:
+  the same amount in brackets, another sentence, the price of the currency). A currency that got lost in Hindi comes back ("4 करोड़ का
+  फंड" for a "$40M fund"), and rupees that Gemini worked out itself with an old dollar price are taken away ("100 अरब डॉलर (करीब 8.3 लाख
+  करोड़ रुपये)": 83 rupees for a dollar that costs more than 90). What nothing can decide ("7 करोड़" in Hindi and "7 million" in
+  English) is written once more. In `db.runLog`: `amounts`.
 - **Wrong details:** Gemini writes 12 stories at once. Sometimes it takes a name, an office, a number or a place that is not in the
   article, and very rarely it exchanges the texts of two stories. Four checks look for that:
   1. *Is the page about the headline?* Some pages have only "Checking your browser" or the text of another video. Then the robot takes
