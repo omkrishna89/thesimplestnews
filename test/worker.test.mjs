@@ -157,11 +157,34 @@ test("Worker: Cloudflare's own AI writes first (when the Worker has the AI bindi
   const r = await run(post({ lang: "en", items: ["Gold prices surge to record high amid global uncertainty", "Petrol, diesel prices cut by Rs 2 per litre"] }), { ...env, AI });
   assert.equal(r.status, 200);
   assert.deepEqual(r.data.items, ["Gold price rises", "Petrol cheaper"]);
-  assert.equal(r.data.model, "@cf/mistralai/mistral-small-3.1-24b-instruct", "the fastest one, with good Hindi");
+  assert.equal(r.data.model, "@cf/google/gemma-4-26b-a4b-it", "the one that writes the stories, too");
   assert.equal(AI.asked[0].input.messages[0].role, "user");
   assert.match(AI.asked[0].input.messages[0].content, /1\. Gold prices surge to record high/);
   const page = await run(new Request("https://simple.example.workers.dev/"), { ...env, AI });
-  assert.match(page.data, /Cloudflare AI \(first\): on — models, in order: @cf\/mistralai\/mistral-small-3\.1-24b-instruct/);
+  assert.match(page.data, /Cloudflare AI \(first\): on — models, in order: @cf\/google\/gemma-4-26b-a4b-it, @cf\/mistralai\//);
+});
+
+test("Worker: many headlines go in questions of 10, all at the same time; when one gets no answer, the others show", async () => {
+  noGoogle();
+  const heads = Array.from({ length: 24 }, (_, i) => `The long headline number ${i + 1} of many`);
+  let open = 0;
+  let most = 0;
+  const answer = (fails) => async (model, { messages: [{ content }] }) => {
+    most = Math.max(most, ++open);
+    await new Promise((done) => setTimeout(done, 10));
+    open--;
+    const list = [...content.matchAll(/^\d+\. The long headline number (\d+) of many$/gm)].map((m) => `Short ${m[1]}`);
+    if (fails(list)) throw new Error("busy");
+    return { response: JSON.stringify(list) };
+  };
+  const first = cloudflare(answer((list) => list.includes("Short 11")));
+  const r = await run(post({ lang: "en", items: heads }), { AI: first });
+  assert.deepEqual([r.status, r.data.items], [200, heads.map((_, i) => (i >= 10 && i < 20 ? null : `Short ${i + 1}`))]);
+  assert.equal(most, 3);
+  // the next reader: only those without an answer are asked about once more
+  const next = cloudflare(answer(() => false));
+  const again = await run(post({ lang: "en", items: heads }), { AI: next });
+  assert.deepEqual([next.asked.length, again.data.items], [1, heads.map((_, i) => `Short ${i + 1}`)]);
 });
 
 test("Worker: a Cloudflare model that is gone is skipped; an answer already read as a list is fine", async () => {
@@ -363,13 +386,13 @@ test("Worker: small slips in the AI's answer are put right", async () => {
   const { QUESTIONS } = await import("../scripts/lib/answers.mjs");
   const site = "https://slips.example.com";
   internet({ [`${site}/robots.txt`]: "", [`${site}/a`]: ARTICLE, [`${site}/b`]: ARTICLE });
-  const points = [{ label: "What happened", text: "**What happened:** The **Sonapur **government will give *40,000* farmers a pump." }];
-  const o = { points, h: "x y z", what: "He used the word 'traitor'", who: '"Meena Devi"', which: "'Digital arrest' scam", how_many: 39, how_old: 24, whom: "NA", whose: "Not applicable", why: "Not available." };
+  const points = [{ label: "What happened", text: "**What happened:** The **Ratanvan **government will give *40,000* farmers a pump." }];
+  const o = { points, h: "x y z", what: "He used the word 'traitor'", who: '"Tarulata Bijlani"', which: "'Digital arrest' scam", how_many: 39, how_old: 24, whom: "NA", whose: "Not applicable", why: "Not available." };
   const ask = async (page, text, lang = "en") => run(post({ mode: "story", v: 2, lang, url: `${site}/${page}`, title: "Two held" }), { ...env, AI: cloudflare(() => ({ response: text })) });
   const { story } = (await ask("a", `Here is the JSON object {"points", "h", ...} you asked for:\n${JSON.stringify(o)}\nI hope {this} helps.`)).data;
   const at = (k) => story.q[QUESTIONS.indexOf(k)];
-  assert.deepEqual(story.p, [["What happened", "The **Sonapur** government will give 40,000 farmers a pump."]]);
-  assert.deepEqual([at("what"), at("who"), at("which")], ["He used the word 'traitor'", "Meena Devi", "'Digital arrest' scam"]);
+  assert.deepEqual(story.p, [["What happened", "The **Ratanvan** government will give 40,000 farmers a pump."]]);
+  assert.deepEqual([at("what"), at("who"), at("which")], ["He used the word 'traitor'", "Tarulata Bijlani", "'Digital arrest' scam"]);
   assert.deepEqual([at("how_many"), at("how_old")], ["39", "24"]);
   assert.deepEqual([at("whom"), at("whose"), at("why")], ["Not mentioned", "Not mentioned", "Not mentioned"]);
   // labels: a number that belongs to it stays, one in the wrong language gets a neutral one; ages and lengths of time
@@ -386,7 +409,7 @@ test("Worker: small slips in the AI's answer are put right", async () => {
   assert.deepEqual(c.p, [["क्या हुआ", "सरकार 25 दिसंबर से **₹5 करोड़** देगी।"]]);
   assert.deepEqual([c.q[QUESTIONS.indexOf("when")], c.q[QUESTIONS.indexOf("how_much")]], ["शुक्रवार, 25 दिसंबर", "₹5 करोड़"]);
   // Hindi was asked for, but the answers came in English: not used, the next model is asked
-  const hi = await ask("b", JSON.stringify({ ...o, points: [{ label: "क्या हुआ", text: "सरकार 40,000 किसानों को पंप देगी।" }], h: "किसानों को पंप", why: "to help the farmers", how: "by filling a form online", where: "in the state of Sonapur" }), "hi");
+  const hi = await ask("b", JSON.stringify({ ...o, points: [{ label: "क्या हुआ", text: "सरकार 40,000 किसानों को पंप देगी।" }], h: "किसानों को पंप", why: "to help the farmers", how: "by filling a form online", where: "in the state of Ratanvan" }), "hi");
   assert.equal(hi.status, 502);
 });
 
@@ -511,7 +534,7 @@ test("Worker: a Hindi search becomes the English words of news headlines", async
   const AI = cloudflare(() => ({ response: "English: Cockroach Janta Party\n" }));
   const r = await run(post({ mode: "query", q: "कॉकरोच जनता पार्टी" }), { ...env, AI });
   assert.equal(r.status, 200);
-  assert.equal(r.data.q, "Cockroach Janta Party");
+  assert.deepEqual([r.data.q, r.data.model], ["Cockroach Janta Party", "@cf/google/gemma-4-26b-a4b-it"]);
   const bad = await run(post({ mode: "query", q: "कुछ और" }), { ...env, AI: cloudflare(() => ({ response: "कुछ और" })) });
   assert.equal(bad.status, 502, "an answer in Hindi letters is no English search");
 });
