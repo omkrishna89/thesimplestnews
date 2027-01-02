@@ -328,7 +328,10 @@ export function placeName({ a, loc: filed = {} }, lang, { names, countries }) {
   const { place, loc } = shownPlace(given, filed, a?.en?.q?.[WHERE] || "");
   const p = partsOf({ place, loc, lang, states: STATES, names, countries });
   if (p.world) return p.country;
-  const list = townAndDistrict(loc.l && p.place, loc.d && p.district);
+  const [town, district] = [loc.l && p.place, loc.d && p.district];
+  // two spellings of one name, which the other language writes alike: "Salumbar, Salumber" (सलूम्बर), "अनाकापल्ली, अनकापल्ली" (Anakapalli)
+  const once = town && [["local", "district"], ["local_hi", "district_hi"]].some(([x, y]) => same(place[x], place[y])) && near(joined(town), joined(district));
+  const list = once ? [town] : townAndDistrict(town, district);
   // only the state is known, or the AI gave the state as the town: "Patna, Bihar"
   const wide = !list.length || ((given.local || given.local_hi) && !place.local && !place.local_hi);
   return [...list, wide && STATES[filed.s]?.[lang]].filter(Boolean).join(", ");

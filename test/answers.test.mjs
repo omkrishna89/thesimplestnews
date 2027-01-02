@@ -349,6 +349,17 @@ test("names that the AI gave only in Hindi, and districts of today", () => {
   // the tehsil is one of the new district, or not: Rampur Bushahar stays in Shimla
   assert.equal(shown("Deeg", "डीग", { local: "Deeg/डीग", tehsil: "Nagar/नगर", district: "Bharatpur/भरतपुर", state: RJ }, IN("rj", "deeg", "nagar", "deeg"))[0], "Deeg (tehsil Nagar, district Deeg), Rajasthan, India");
   assert.equal(shown("Ani", "आनी", { local: "Ani/आनी", tehsil: "Rampur Bushahar/रामपुर बुशहर", district: "Shimla/शिमला", state: "Himachal Pradesh/हिमाचल प्रदेश" }, IN("hp", "kullu", "rampur-bushahar", "ani"))[0], "Ani (district Kullu), Himachal Pradesh, India");
+  const balotra = { local: "/बालोतरा", district: "/बाड़मेर", state: "/राजस्थान" };
+  assert.deepEqual(shown("Barmer and Balotra", "बाड़मेर और बालोतरा", balotra, IN("rj", "balotra", "", "balotra")), ["Barmer and Balotra, India", "बाड़मेर और बालोतरा, भारत", "Balotra", "बालोतरा"]);
+  // a slip in the district's English name: the lists know the Hindi one (but not मेरठ नगर)
+  assert.deepEqual(shown("Lucknow", "लखनऊ", { local: "Lucknow/लखनऊ", district: "Lucknow Nagar/लखनऊ", state: UP }, IN("up", "lucknow", "", "lucknow")), ["Lucknow (district Lucknow), Uttar Pradesh, India", "लखनऊ (ज़िला लखनऊ), उत्तर प्रदेश, भारत", "Lucknow", "लखनऊ"]);
+  const korvay = { local: "Korvay/कोरवाय", tehsil: "Saja/साजा", district: "Bemetra/बेमेतरा", state: "Chhattisgarh/छत्तीसगढ़" };
+  for (const loc of [IN("cg"), IN("cg", "bemetara", "saja", "korvay")]) assert.equal(shown("Korvay, Bemetra, Chhattisgarh", "कोरवाय, बेमेतरा, छत्तीसगढ़", korvay, loc)[0], "Korvay (tehsil Saja, district Bemetara), Chhattisgarh, India");
+  assert.equal(shown("Rajasthan", "राजस्थान", { local: "Jaipur/जयपुर", district: "जयपुर/जयपुर", state: RJ }, IN("rj", "jaipur", "", "jaipur"))[2], "Jaipur");
+  assert.equal(shown("Meerut", "मेरठ", { local: "Meerut/मेरठ", district: "Meerut Nagar/मेरठ नगर", state: UP }, IN("up", "meerut", "", "meerut"))[0], "Meerut (district Meerut Nagar), Uttar Pradesh, India");
+  // (Baikunthpur is the head town of Koriya. The AI's answer names it, so this Raipur is a village and not the capital)
+  const raipur = { local: "Raipur/रायपुर", district: "Baikunthpur/कोरिया", state: "Chhattisgarh/छत्तीसगढ़" };
+  assert.equal(shown("Raipur, Baikunthpur, Chhattisgarh", "रायपुर, बैकुंठपुर, छत्तीसगढ़", raipur, IN("cg", "koriya", "", "raipur"))[0], "Raipur (district Koriya), Chhattisgarh, India");
   // इरोड is the town Erode, no road
   const palladam = { local: "Palladam/पल्लादम", district: "Coimbatore/कोयंबटूर", state: "Tamil Nadu/तमिलनाडु" };
   assert.equal(shown("Tamil Nadu (Palladam, Somanur, Avinashi, Erode)", "तमिलनाडु (पल्लादम, सोमनूर, अविनाशी, इरोड)", palladam, IN("tn", "tiruppur", "", "palladam"))[1], "पल्लादम (ज़िला तिरुप्पुर), तमिलनाडु, भारत");
@@ -359,6 +370,13 @@ test("the small place under a headline", () => {
   assert.deepEqual(small({ local: "Pachore/पचोर", district: "Rajgarh/राजगढ़", state: "Madhya Pradesh/मध्य प्रदेश" }, IN("mp", "rajgarh", "", "pachore")), ["Pachore, Rajgarh", "पचोर, राजगढ़"]);
   assert.deepEqual(small({ state: UP }, IN("up")), ["Uttar Pradesh", "उत्तर प्रदेश"]);
   assert.deepEqual(small({}, IN()), ["", ""]);
+  // one name in two spellings, which the other language writes alike, stands once. Azmatgarh in the district Azamgarh is a town of its own
+  assert.deepEqual(small({ local: "/सलूम्बर", district: "Salumber/सलूंबर", state: RJ }, IN("rj", "salumber", "", "salumbar")), ["Salumbar", "सलूम्बर"]);
+  assert.deepEqual(small({ local: "Anakapalli/अनाकापल्ली", district: "Visakhapatnam/विशाखापत्तनम", state: "Andhra Pradesh/आंध्र प्रदेश" }, IN("ap", "anakapalli", "", "anakapalli")), ["Anakapalli", "अनाकापल्ली"]);
+  assert.deepEqual(small({ local: "Azmatgarh/अजमतगढ़", tehsil: "Azmatgarh/अजमतगढ़", district: "Azamgarh/आजमगढ़", state: UP }, IN("up", "azamgarh", "azmatgarh", "azmatgarh")), ["Azmatgarh, Azamgarh", "अजमतगढ़, आजमगढ़"]);
+  // … and Vanasthali is no other spelling of Tonk. Nothing is said about a district that is in no list
+  assert.deepEqual(small({ local: "Vanasthali/टोंक", tehsil: "Tonk/टोंक", district: "Tonk/टोंक", state: RJ }, IN("rj", "tonk", "tonk", "vanasthali")), ["Vanasthali, Tonk", "टोंक"]);
+  assert.deepEqual(small({ local: "Mumbai Nagar/मुंबई नगर", district: "Mumbai Nagar/मुंबई नगर", state: "Maharashtra/महाराष्ट्र" }, IN("mh")), ["Maharashtra", "महाराष्ट्र"]);
   // abroad: the country, in both languages
   assert.deepEqual(small({ country: "United States/संयुक्त राज्य अमेरिका", local: "New York/न्यूयॉर्क" }, { c: "world" }), ["United States", "अमेरिका"]);
   assert.deepEqual(small({ country: "India and Bangladesh/भारत और बांग्लादेश" }, { c: "world" }), ["India and Bangladesh", "भारत और बांग्लादेश"]);

@@ -209,7 +209,8 @@ export function shownPlace(saved = {}, filed = {}, where = "") {
   const set = (k, en, hi) => Object.assign(place, { [k]: en, [`${k}_hi`]: hi });
 
   // a town that is in a new district now (Makrana: not Nagaur, but Didwana-Kuchaman)
-  const said = [place.district, place.district_hi].map((name) => districtsIn(loc.s, name)[0]).find(Boolean);
+  const [inEn, inHi] = [place.district, place.district_hi].map((name) => districtsIn(loc.s, name)[0]);
+  const said = inEn || inHi;
   if (said && said !== loc.d && DISTRICTS[loc.s]?.[loc.d]) set("district", districtName(loc.s, loc.d, "en"), districtName(loc.s, loc.d, "hi"));
   // "Hisar (tehsil Hansi)": Hansi is a district of its own now; and Ani, which is in Kullu, has no tehsil of the district Shimla
   const tehsil = place.tehsil || place.tehsil_hi;
@@ -234,6 +235,8 @@ export function shownPlace(saved = {}, filed = {}, where = "") {
     loc.s = home;
     const known = placesNamed(home, town).find((p) => p.hi) || {};
     set("local", place.local || known.en, place.local_hi || known.hi);
+  } else if (inHi && (!inEn || /[ऀ-ॿ]/.test(place.district))) {
+    place.district = districtName(loc.s, loc.d || inHi, "en"); // a slip in the English name only: "Lucknow Nagar/लखनऊ", "Supoul/सुपौल", "जयपुर/जयपुर"
   }
   for (const [k, d] of [["local", loc.d], ["tehsil", loc.d], ["district", ""]]) {
     const hi = place[`${k}_hi`];
