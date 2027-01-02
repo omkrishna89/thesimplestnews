@@ -145,7 +145,7 @@ test("words that are surely misspelt", () => {
   };
   for (const [wrong, right] of Object.entries(want)) assert.equal(sureForm(wrong), right.normalize("NFC"));
   // right words, and a village that begins like a wrong one
-  for (const s of ["फलदार पेड़ों का रोपण", "आईआईटी रोपड़", "मंहगापुर गांव", "कुरान की आयत", "वे पहुंचेंगी", "अजय बजाज", "मिस्त्री और कारीगर"]) assert.equal(sureForm(s), s.normalize("NFC"));
+  for (const s of ["फलदार पेड़ों का रोपण", "आईआईटी रोपड़", "मंहगापुर गांव", "कुरान की आयत", "वे पहुंचेंगी", "अजय बजाज", "मिस्त्री और कारीगर", "मार्केंटाइल लॉ"]) assert.equal(sureForm(s), s.normalize("NFC"));
   // … and the site's own names of places, companies, newspapers and groups
   for (const file of ["places", "stocks", "sources", "groups", "countries", "words"]) {
     const own = fs.readFileSync(new URL(`../config/${file}.json`, import.meta.url), "utf8");

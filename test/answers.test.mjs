@@ -183,7 +183,7 @@ const story = (day, answers, { h = ["", ""], ...more } = {}) => {
   const side = (i, l) => ({ h: h[i], q: QUESTIONS.map((name) => answers[name]?.[i] || NOT_SAID[l]) });
   return { p: noon(day), a: { en: side(0, "en"), hi: side(1, "hi") }, ...more };
 };
-const shown = (s, name) => [s.a.en.q[q(name)], s.a.hi.q[q(name)]];
+const answersTo = (s, name) => [s.a.en.q[q(name)], s.a.hi.q[q(name)]];
 const NOTHING = [NOT_SAID.en, NOT_SAID.hi];
 
 test("'When?': a weekday that doesn't belong to its date is left out, in every form", () => {
@@ -254,7 +254,7 @@ test("'When?': both numbers of a span stand before the month", () => {
   ]) {
     const s = story("2027-01-02", { when: [broken, "3 से 4 तक"] });
     assert.ok(repairAnswers(s));
-    assert.deepEqual(shown(s, "when"), [whole, "3 से 4 तक"]);
+    assert.deepEqual(answersTo(s, "when"), [whole, "3 से 4 तक"]);
   }
 });
 
@@ -433,7 +433,7 @@ test("a saved story is put right once, with the answers that other newspapers fi
     return [s, changed];
   };
   const [both, changed] = repaired("2026-12-29", { when: ["Monday, 29 December", "सोमवार, 29 दिसंबर"], how_far: ["45 HP", "45 एचपी"], how_much: ["₹6 lakh", "6 लाख रुपये"] });
-  assert.deepEqual([changed, shown(both, "when"), shown(both, "how_far"), shown(both, "how_much")], [true, ["29 December", "29 दिसंबर"], NOTHING, ["₹6 lakh", "6 लाख रुपये"]]);
+  assert.deepEqual([changed, answersTo(both, "when"), answersTo(both, "how_far"), answersTo(both, "how_much")], [true, ["29 December", "29 दिसंबर"], NOTHING, ["₹6 lakh", "6 लाख रुपये"]]);
   assert.equal(repaired("2026-12-29", { when: ["31 December", "बुधवार, 31 दिसंबर"] })[1], true, "one language is enough");
   // the older days keep the year and a weekday without a date: both are right
   const old = { when: ["25 December 2026", "शुक्रवार को"], how_long: ["Two days", "दो दिन"] };
@@ -441,11 +441,11 @@ test("a saved story is put right once, with the answers that other newspapers fi
   // a story from before the last 6 questions were asked has 9 answers
   const nine = story("2026-12-24", { when: ["Wednesday, 24 December", "बुधवार, 24 दिसंबर"] });
   for (const l of ["en", "hi"]) nine.a[l].q.length = 9;
-  assert.deepEqual([repairAnswers(nine), shown(nine, "when"), nine.a.en.q.length, nine.a.hi.q.length], [true, ["24 December", "24 दिसंबर"], 9, 9]);
+  assert.deepEqual([repairAnswers(nine), answersTo(nine, "when"), nine.a.en.q.length, nine.a.hi.q.length], [true, ["24 December", "24 दिसंबर"], 9, 9]);
   // filled in: of the wrong kind, with a wrong weekday, and one that the story doesn't need any more
   const [filled, more] = repaired("2026-12-27", { how_old: ["79 years old", "79 साल"] }, fill({ how_many: ["Contracts worth Rs 12 crore", "12 करोड़ रुपये के ठेके"], when: ["Saturday, 27 December", "शनिवार, 27 दिसंबर"], how_old: ["60 years old", "60 साल"], how_much: ["₹6 crore", "₹6 करोड़"] }));
   assert.deepEqual([more, filled.fill], [true, fill({ when: ["27 December", "27 दिसंबर"], how_much: ["₹6 crore", "₹6 करोड़"] }).fill]);
-  assert.deepEqual(shown(filled, "how_many"), NOTHING);
+  assert.deepEqual(answersTo(filled, "how_many"), NOTHING);
   const [onlyPhoto] = repaired("2026-12-27", {}, fill({ how_far: ["45 HP", "45 एचपी"] }, photo));
   assert.deepEqual(onlyPhoto.fill, { img: photo });
   assert.equal("fill" in repaired("2026-12-27", {}, fill({ how_far: ["45 HP", "45 एचपी"] }))[0], false);

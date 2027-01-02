@@ -205,8 +205,8 @@ export function fixSmall(a) {
 
 // Did the AI's answer stop in the middle of a sentence? "… calling these allegations an example of the Left party's": that
 // happens where a quotation mark had to follow. Such a story is better written again. Asked behind fixSmall, it is so in 6 of
-// 26,600 stories; all other sentences of the paragraphs end with a full stop, "?", "!" or a quotation mark
-export const isCut = (a) => [a?.hi, a?.en].some((x) => x?.p?.some(([, s]) => !/[.।?!…"'”’][)\]"'”’*]*$/.test(s)));
+// 26,600 stories: all other sentences of the paragraphs have an end sign
+export const isCut = (a) => [a?.hi, a?.en].some((x) => x?.p?.some(([, s]) => /[\p{L}\p{M}\p{N},]\**$/u.test(s)));
 
 const ASK = { what: "What?", who: "Who?", whom: "Whom?", whose: "Whose?", where: "Where?", when: "When?", why: "Why?", which: "Which?", how: "How?", how_many: "How many?", how_much: "How much?", how_long: "How long?", how_often: "How often?", how_far: "How far?", how_old: "How old?" };
 

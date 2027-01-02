@@ -102,7 +102,7 @@ const QUESTION_RULES = {
   who: "the people, party, company or office that did it",
   whom: "the people it was done to, or who gain or lose by it",
   whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "the teacher\'s money", "Tata Steel\'s lease" (never just a topic like "government policy" or "the stock market")',
-  when: 'the day in "day_said", always with its date and without the year: "Tuesday, 22 December", never just "on Tuesday". Work the date out with the calendar: "today" is the day in the line "Published", "on Tuesday" the last Tuesday before it. When it is only the day on which something was announced or said, write that: "announced on Tuesday, 22 December". "" when "day_said" is ""',
+  when: 'the day in "day_said", always with its date and without the year: "Tuesday, 22 December", never just "on Tuesday". Work the date out with the calendar: "today" is the day in the line "Published", "on Tuesday" the last Tuesday before it. When the headline names a day ("from 10 January"), it is that day. When it is only the day on which something was announced or said, write that: "announced on Tuesday, 22 December". "" when "day_said" is ""',
   why: "the reason",
   which: 'the exact name of the scheme, law, party, company, product or office; in Hindi this name too is in Hindi letters: "भारतीय जनता पार्टी (BJP)", "दिल्ली फायर सर्विस"',
   where: 'the place in a few words (several places: name them all, "Bihar and Jharkhand"); the website itself adds tehsil, district, state and country',

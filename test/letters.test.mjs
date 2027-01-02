@@ -267,8 +267,9 @@ test("an answer of the AI that stopped in the middle of a sentence", () => {
   const cut = (lang, ...p) => isCut(story({}, {}, { [lang]: { p: p.map((s) => ["", s]) } }));
   assert.ok(cut("en", "The **Congress** hit back, calling these allegations an example of the Left party's"));
   assert.ok(cut("en", "The harmful tool, named", "Hackers have been testing the code."));
+  for (const s of ["The harmful tool is called **FraudGPT**", "The index fell to 25,274", "He met the leaders of the SP,"]) assert.ok(cut("en", s), s);
   assert.ok(cut("hi", "उन्होंने अपने उस बयान को पूरी तरह से", "सबने माफी मांगी।"));
-  const whole = ["He called it **\"totally dumb\"**.", "He asked: \"Who was it?\"", "He said: 'We will win'", "Is it safe?", "It rained (for hours.)", "It is in **Delhi.**", "And then…", "Stop!"];
+  const whole = ["He called it **\"totally dumb\"**.", "He asked: \"Who was it?\"", "He said: 'We will win'", "Is it safe?", "It rained (for hours.)", "He won again (for the third time)", "It is in **Delhi.**", "And then…", "Stop!"];
   assert.ok(!cut("en", ...whole));
   assert.ok(!cut("hi", "उन्होंने इसे 'राजनीतिक दिवालियापन' बताया है।", "नेता बोले, “हम जीतेंगे”"));
   // a sentence that was begun and then written whole: the piece goes
