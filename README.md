@@ -307,9 +307,11 @@ The borders are only good for finding a district's name: never draw them as a ma
   of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
 - **Small slips** need no AI: the robot takes parts of a web page's code, stray and doubled words out of every new story, writes "₹100"
   instead of "Rs 100" and the right "a" or "an", and puts words right that are always wrong ("जागरुक", "सउदी"; the list is in
-  `scripts/lib/spelling.mjs`). Together with the repairs of amounts and of answers that don't fit their question ("When?": "Monday, 30
-  December" when it was a Wednesday) they are in `scripts/lib/repair.mjs`. Stories that are saved already, and the older days, get these
-  repairs once; after an improvement, a higher `TEXT_CHECK` in that file lets the robot look through all of them once more.
+  `scripts/lib/spelling.mjs`). Together with the repairs of amounts and of answers that don't fit their question (`scripts/lib/answers.mjs`)
+  they are in `scripts/lib/repair.mjs`. Stories that are saved already, and the older days, get these repairs once; after an
+  improvement, a higher `TEXT_CHECK` in that file lets the robot look through all of them once more.
+- **The day in "When?"** needs no AI either: "Monday, 30 December" loses its weekday when that day was a Wednesday, and when the headline
+  names a coming day ("to protest on 19 Jan"), that day is the answer, not the one on which it was announced.
 - **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
   The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
   (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the

@@ -408,6 +408,19 @@ test("the answers of both languages are put right together", () => {
   const h = ["Xiaomi to launch REDMI A8 Pro 5G in India on Jan 11", "भारत में 11 जनवरी को आएगा सस्ता रेडमी 5G फोन"];
   assert.deepEqual(right({}, { h }), { when: ["Monday, 11 January", "सोमवार, 11 जनवरी"] });
   assert.deepEqual(right({ when: ["Tuesday, 29 December"] }, { h }), { when: ["Tuesday, 29 December", NOT_SAID.hi] });
+  // … or when it names only the day on which the coming one was announced, in both languages
+  const protest = ["Tribal groups to protest on 19 Jan", "चतरा में आदिवासी संगठनों का 19 जनवरी को प्रदर्शन"];
+  const when = (answers, heads = protest, day = "2026-12-29") => right({ when: answers }, { h: heads }, day).when;
+  const [its, said] = [["Tuesday, 19 January", "मंगलवार, 19 जनवरी"], ["Monday, 28 December", "सोमवार, 28 दिसंबर"]];
+  for (const x of [said, ["Announced on Tuesday, 29 December", "29 दिसंबर को"], ["On 21 December 2026.", "21 दिसंबर 2026।"]]) assert.deepEqual(when(x), its, x[0]);
+  for (const x of [its, ["Monday, 18 January", "सोमवार, 18 जनवरी"], ["Meeting held on Monday, 28 December", "सोमवार, 28 दिसंबर"], ["Monday, 28 December", "सोमवार, 28 दिसंबर (बैठक)"], ["28 December to 19 January", "28 दिसंबर से 19 जनवरी"]]) assert.deepEqual(when(x), x, x[0]);
+  assert.deepEqual(when(said, ["Delhi census starts Jan 10 with caste count", "दिल्ली में 10 जनवरी से जनगणना"]), ["From Sunday, 10 January", "रविवार, 10 जनवरी से"]);
+  for (const heads of [
+    ["SpiceJet extends flight suspension until January 21", "स्पाइसजेट की उड़ानें 21 जनवरी तक रद्द"], // the decision is the news
+    ["Tata Trusts given Jan 15 deadline to settle", "टाटा ट्रस्ट्स को 15 जनवरी तक विवाद सुलझाने की चेतावनी"],
+    ["Rajasthan to hold complaint camps, clear 20,000 jobs", "राजस्थान में 7 जनवरी से समाधान शिविर"], // (one headline alone names the day)
+    ["PM Modi to give letters on Dec 29", "PM मोदी 29 दिसंबर को बांटेंगे नियुक्ति पत्र"], // the day itself was there already
+  ]) assert.deepEqual(when(said, heads), said, heads[0]);
   // one language alone (the other side of Gemini's reply was broken)
   const alone = (answers) => {
     const a = { hi: null, en: story("2026-12-29", answers, { h }).a.en };

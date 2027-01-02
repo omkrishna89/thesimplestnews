@@ -655,6 +655,14 @@ test("the second reading puts an amount right in one language: the other languag
   const { db, out } = await run({ ...database(), stories: [...database().stories.slice(0, 60), news("money", { t: title })] });
   assert.deepEqual([story(db, "money").a.hi.p[0][1], story(db, "money").a.en.p[0][1]], ["तालाब को 30 लाख रुपये मिले।", "The pond got ₹30 lakh."], out);
   assert.match(out, /\[proof\] 2 facts as in the article: ₹3 lakh → ₹30 lakh \(money\), 3 लाख → 30 लाख \(money\)/);
+  // the right amount stands only in the article, not in the newspaper's headline
+  const plain = "तालाब के लिए पैसा मिला";
+  PAGES["/only"] = `${plain}। सरकार ने 30 लाख रुपये दिए`;
+  texts.set(plain, texts.get(title));
+  proof = (t) => (t === plain ? [{ lang: "en", ours: "₹3 lakh", article: "सरकार ने 30 लाख रुपये दिए", right: "₹30 lakh", kind: "number" }] : []);
+  const more = await run({ ...database(), stories: [...database().stories.slice(0, 60), news("only", { t: plain })] });
+  delete PAGES["/only"];
+  assert.deepEqual([story(more.db, "only").a.hi.p[0][1], story(more.db, "only").a.en.p[0][1]], ["तालाब को 30 लाख रुपये मिले।", "The pond got ₹30 lakh."], more.out);
   texts.clear();
   proof = () => [];
 });

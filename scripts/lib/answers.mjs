@@ -142,7 +142,8 @@ export function withDate(answer, lang, published, what = "") {
 // update deadline extended to Dec 31" on 1 January), no day behind a comma, which belonged to a second matter in 6 of 9 stories
 // ("आरा में राजद जिलाध्यक्ष का स्वागत, 10 जनवरी को सम्मेलन"), and nothing that is only claimed or put off ("NCP (SP) to join NDA
 // on January 5, claims Congress leader"). Nor prices, markets and the weather: there the day in "When?" decides which reports
-// tell the same news (isDaily in same.mjs). Right in all 69 stories it fills
+// tell the same news (isDaily in same.mjs). Right in all 69 stories it fills.
+// coming: both headlines say that something happens "on" or "from" a day that was still to come when the story came out
 const DATES = new RegExp(DATE, "g");
 const NOT_SURE = /rumou?r|claim|postpone/i;
 const DAILY = /\b(?:prices?|rates?|gold|silver|bullion|petrol|diesel|crude|oil|lpg|sensex|nifty|markets?|mandi|shares|stocks|rupee|bitcoin|vegetables?|onions?|tomato(?:es)?|wheat|jute|weather|cold ?waves?|fog|rains?|rainfall|snowfall|temperatures?|heat ?waves?|aqi|air quality|horoscope)\b/i;
@@ -160,8 +161,15 @@ export function headlineDay(heads, published) {
   const [before, after] = AROUND_DAY[kind === "until" && /\bby ¤/i.test(en) ? "by" : kind];
   const year = dates.some((d) => d !== noYear(d)) && days[0].getUTCFullYear();
   const name = (lang) => dayName(days[0], lang) + (year && year !== istDate(published).getUTCFullYear() ? ` ${year}` : "");
-  return { hi: name("hi") + after, en: before + name("en") };
+  const coming = (kind === "on" || kind === "from") && [hi, en].every((h) => h.includes("¤")) && days[0] > istDate(published);
+  return { hi: name("hi") + after, en: before + name("en"), coming };
 }
+// The answer is one date and nothing else, and not one that was still to come: the day on which something was announced
+const ONE_DATE = new RegExp(`^(?:(?:announced )?on )?(?:(?:${DAY_RE.source}),? )?(${DATE})(?: को)?[.।]?$`, "i");
+const isPast = (answer, published) => {
+  const [, date] = ONE_DATE.exec(answer) || [];
+  return !!date && daysOf(date, published).every((d) => d <= istDate(published));
+};
 
 // ---------- Does an answer answer its question? ----------
 // Now and then the AI writes something of another kind than the question asks for: "How far? 45 HP", "How many? ₹10,000",
@@ -269,8 +277,10 @@ export function rightAnswers(a, published) {
   QUESTIONS.forEach((_, i) => fails(i) && put(i, NOT_SAID));
   const plain = (x) => bare(x).replace(/[.।]$/, "");
   if (said(HOW_OLD) && sides.every(({ q }) => plain(q[HOW_OLD]) === plain(q[HOW_LONG]))) put(HOW_OLD, NOT_SAID); // ("30 years" for both: a length of time)
-  const day = !said(WHEN) && headlineDay({ hi: a.hi?.h, en: a.en?.h }, published);
-  if (day) put(WHEN, day);
+  // "Tribal groups to protest on 19 Jan" is no news of "Sunday, 27 December", the day on which they said so. (With "until" it is:
+  // "SpiceJet extends flight suspension until 21 January")
+  const day = headlineDay({ hi: a.hi?.h, en: a.en?.h }, published);
+  if (day && (!said(WHEN) || (day.coming && sides.every(({ q }) => isPast(q[WHEN], published))))) put(WHEN, day);
 }
 
 // The same for a saved story, and for the answers that other newspapers filled in (fillGaps in join.mjs): one goes when it doesn't
