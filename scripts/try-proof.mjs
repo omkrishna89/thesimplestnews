@@ -45,6 +45,7 @@ if (fs.existsSync(new URL("./try-heads.json", import.meta.url)) && also("heads")
   const [MISTRAL, GEMMA] = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/google/gemma-4-26b-a4b-it"];
   const tens = Array.from({ length: Math.ceil(heads.length / 10) }, (_, i) => heads.slice(i * 10, (i + 1) * 10));
   let used = 0;
+  const now = whole.find((p) => p.job === "heads").runs || [0, 1, 2];
   const say = async (name, text, model, max) => {
     const t0 = Date.now();
     const r = await workerAI(text, max, { models: [model] }).catch((e) => ({ error: e.message }));
@@ -52,11 +53,11 @@ if (fs.existsSync(new URL("./try-heads.json", import.meta.url)) && also("heads")
     console.log(`H:${JSON.stringify({ ...name, ms: Date.now() - t0, out: r.text ?? r.error, usage: r.usage })}`);
   };
   for (const lang of ["hi", "en"]) {
-    for (const [i, text] of old[lang].entries()) await say({ run: 0, lang, from: i * 25 }, text, MISTRAL, 2000);
+    if (now.includes(0)) for (const [i, text] of old[lang].entries()) await say({ run: 0, lang, from: i * 25 }, text, MISTRAL, 2000);
     await Promise.all(tens.map((part, i) => say({ run: 1, lang, from: i * 10 }, prompt(lang, part), GEMMA, 1024)));
   }
-  await Promise.all(old.hi10.map((text, i) => say({ run: 2, lang: "hi", from: i * 10 }, text, GEMMA, 1024)));
-  for (const [i, q] of queries.entries()) await Promise.all([say({ run: 0, q }, old.q[i], MISTRAL, 64), say({ run: 1, q }, queryPrompt(q), GEMMA, 64)]);
+  if (now.includes(2)) await Promise.all(old.hi10.map((text, i) => say({ run: 2, lang: "hi", from: i * 10 }, text, GEMMA, 1024)));
+  for (const [i, q] of queries.entries()) await Promise.all([now.includes(0) && say({ run: 0, q }, old.q[i], MISTRAL, 64), say({ run: 1, q }, queryPrompt(q), GEMMA, 64)]);
   console.log(`Cloudflare's AI: about ${Math.round(used)} neurons`);
 }
 
@@ -77,6 +78,7 @@ if (data.pages && also("pages")) {
 
 const sets = { K: data.K, R: data.R, K2: (data.K2 || []).map((id) => data.K.find((s) => s.id === id)) };
 const used = new Set(plan.flatMap((p) => (p.set === "sort" ? [] : sets[p.set].slice(p.from || 0, p.to || 999))));
+if (also("hints")) for (const s of [...data.K, ...data.R]) used.add(s);
 await pool([...used], 8, async (s) => {
   const art = await readArticle(s.u).catch((e) => ({ ok: false, reason: e.message }));
   s.text = clip(art.ok ? art.text : [s.t, s.x].filter(Boolean).join(". "), 6000);

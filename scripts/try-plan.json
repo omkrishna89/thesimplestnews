@@ -1,6 +1,9 @@
 {
-  "maxTries": 0,
+  "maxTries": 6,
   "plan": [
-    { "job": "heads" }
+    { "job": "heads", "runs": [1] },
+    { "job": "hints" },
+    { "job": "proof", "set": "K2", "model": "gemini-3.1-flash-lite", "think": "high", "size": 9 },
+    { "job": "proof", "set": "R", "from": 0, "to": 18, "model": "gemini-3.1-flash-lite", "think": "high", "size": 9 }
   ]
 }
