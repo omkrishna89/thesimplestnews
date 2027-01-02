@@ -1,7 +1,7 @@
 // The Simplest News — the "On other news websites" headlines in the shortest, simplest words.
 //
 // A free Cloudflare Worker (workers.dev). When a reader searches, the website sends the other websites' headlines
-// here, and Google's free Gemma model writes each one again: at most 8 words in English, 10 in Hindi.
+// here, and Google's free Gemma model writes each one again: about 8 words in English, 10 in Hindi.
 // Gemma has its own free limit (about 14,400 requests a day), so the website's Gemini limit is not touched.
 //
 // Setup (once, all free): README, Step 10.
@@ -12,7 +12,8 @@
 // Optional plain-text variables: AI_MODEL = Cloudflare models to use, in order (e.g. @cf/mistralai/mistral-small-3.1-24b-instruct).
 // GEMMA_MODEL = Google models to use, in order (e.g. gemma-4-26b-a4b-it,gemma-3-27b-it).
 // Empty = the Worker lists Google's Gemma models itself: the fast new ones first.
-// A model that is busy, fails or takes more than 12 seconds rests for 10 minutes, and the next one is asked.
+// A model that is busy, fails or takes more than 12 seconds rests for 10 minutes, and the next one is asked. (For headlines
+// and search words: after 7 seconds, and a late model rests only after its second late answer in a row.)
 //
 // Three jobs (POST, JSON):
 //   {"lang": "en" | "hi", "items": ["headline", ...]}  -> {"items": ["simple headline" | null, ...]}  (at most 40)
@@ -35,15 +36,18 @@ const MAX_LEN = 220; // characters in one headline sent
 const MAX_BODY = 64000;
 const DAY = 86400e3;
 const TRY_MS = 12000; // one model gets 12 seconds; then the next one is asked
+const SHORT_MS = 7000; // … and 7 seconds for ten headlines or some search words: normally that takes 1 to 3, and a reader is waiting
 const TOTAL_MS = 22000; // all of them together about 22 seconds (the website waits 25)
 const REST_MS = 10 * 60e3; // a busy, failing or slow model rests 10 minutes
 const FIRST_MS = 9000; // a story that is shown while it is written: its first word must come in 9 seconds
-const MAX_TRIES = 3; // models asked for one request at most (each try uses the free limit)
+const MAX_TRIES = 3; // models asked for one question at most (each try uses the free limit; 30 headlines are 3 questions)
+const PART = 10; // headlines in one question to the AI: quicker than 30 at once, and it mixes up less
 const WORDS = { en: 8, hi: 10 }; // what Gemma is asked for
 const MOST = { en: 12, hi: 15 }; // longer answers are thrown away
 
 const memo = new Map(); // "lang|headline" -> simple headline (kept while this copy of the Worker runs)
 const resting = new Map(); // model -> until when it is not asked
+const late = new Map(); // model of Cloudflare -> how many short questions in a row it did not answer in time
 let known = { list: [], at: 0 }; // Google's Gemma models, best first (read again every day)
 
 const okOrigin = (o) => SITES.includes(o) || LOCAL.test(o || "");
@@ -81,15 +85,24 @@ async function models(env, fresh = false) {
 }
 
 // ---------- what Gemma is asked ----------
+// (The rules name what went wrong. On 2 January 2027, with the rules until then, Mistral changed the meaning of 18 of 100
+// headlines, or broke the sentence: "Left leaders condemn ban on Reporter TV" became "leaders on the left side supported
+// Reporter TV", and "Are banks open or closed on January 1?" became "Banks closed January 1". Gemma with these rules: 4 of 100)
 function prompt(lang, items) {
   const en = lang !== "hi";
+  const most = WORDS[en ? "en" : "hi"];
   return `You make news headlines short and simple for "The Simplest News", an Indian news website read on phones.
-Write each headline below again as the shortest, simplest ${en ? "English" : "Hindi"} headline:
-- at most ${WORDS[en ? "en" : "hi"]} words, in very simple everyday words that a 10-year-old understands
+Write each headline below again as a short, simple ${en ? "English" : "Hindi"} headline that says the same:
+- at most ${most} words (${most + 2} if it would be wrong or unclear otherwise), very simple everyday words that a 10-year-old understands
 - ${en ? "plain simple English" : "simple spoken Hindi in Devanagari letters (common English words like IPL, UPI, GST, AI are fine)"}; a headline in another language: write it in ${en ? "English" : "Hindi"}
-- keep the main fact: who did what, with the names, numbers and places right
-- add nothing that the headline does not say; no opinions, no clickbait, no "BREAKING"
+- a correct sentence that can be understood alone: who does what. ${en ? "" : "Keep the verb and the small words (ने, को, के, से, पर, में). "}Never turn it round: who says, asks or attacks, and who is told, asked or attacked, stay the same${en ? "" : ' (somebody\'s words: "… ने … से कहा: …")'}
+- what is only planned, demanded, possible or asked stays so (${en ? '"prepares to …", "may …", "wants …", "will … ?"' : '"… की तैयारी", "… हो सकता है", "… की मांग", "क्या … ?"'}): don't write that it has happened. And what the headline calls a fact stays one: no "${en ? "may" : "सकता है"}" of your own
+- names, numbers and places exactly right, and what a number is about: "₹15,000 help for a first job", not only "15,000"
+- parties and offices: ${en ? '"Left" = the Left parties, "Centre" = the Indian government' : '"Left" = वाम दल, "Centre" = केंद्र सरकार, "Congress" in news about the USA = अमेरिकी संसद'}
+- a headline with several pieces of news: only the first one
+- add nothing that the headline does not say, also no office or state that you remember: ${en ? '"Vijayan" stays "Vijayan"' : '"Vijayan" = विजयन, not केरल के मुख्यमंत्री'}; no opinions, no clickbait, no "BREAKING"
 - no quote marks, no emojis, no website names, no full stop at the end
+- a headline that is already short and simple, or that you don't understand: the same words again${en ? "" : ", in Hindi"}
 Answer with ONLY a JSON array of exactly ${items.length} strings, in the same order as the headlines. Nothing else.
 
 Headlines:
@@ -140,10 +153,10 @@ function readList(text, n, lang) {
 
 // ---------- Cloudflare's own AI (Workers AI): asked first when the Worker has the "AI" binding ----------
 // Free: a daily allowance of "neurons" (a few hundred requests). Models that Cloudflare has removed, or that this
-// account may not use, are skipped. Measured on 17 Nov 2026: Mistral Small 3.1 answered in 0.6–1.8 s, in good English
-// and Hindi; Llama 4 Scout in 2–5 s, but its Hindi could not be used; Gemma 3 12B: "not allowed" for this account.
+// account may not use, are skipped. These ones sort headlines for the robot. Measured on 17 Nov 2026: Mistral Small 3.1
+// answered in 0.6–1.8 s; Llama 4 Scout in 2–5 s, but its Hindi could not be used; Gemma 3 12B: "not allowed" for this account.
 const AI_MODELS = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/google/gemma-3-12b-it"];
-// Stories (points and answers) are asked from these first. Measured on 25 Dec 2026 with real stories: Gemma 4 26B writes
+// What readers see (stories, headlines, English search words) is asked from these first. Measured on 25 Dec 2026 with real stories: Gemma 4 26B writes
 // the simplest and most natural Hindi and English, in 4–11 s, for a third of Mistral's part of the free allowance
 // (without its "thinking", which would use up the whole answer); SEA-LION (Gemma 3 for Asian languages) is as good in
 // Hindi as Mistral.
@@ -252,10 +265,12 @@ function inTime(run, ms) {
 
 // One model after the other: Cloudflare's AI first, then Google's Gemma, the best first. A model that is busy,
 // fails or is slow rests 10 minutes and the next one is asked; a model that doesn't exist doesn't count as a try.
+// opts.short: a question about headlines or search words. Of 25 such questions Gemma 4 answered 23 in 1 to 3 seconds and
+// two in 15 (2 January 2027): it rests only after the second late answer in a row, or all readers would lose the best model
 // read(answer) turns a model's answer into the result, or null when it can't be used (then the next model is asked).
 async function ask(env, text, read, maxTokens = 1024, opts = {}) {
   const start = Date.now();
-  const tryMs = opts.tryMs || Number(env.TRY_MS) || TRY_MS;
+  const tryMs = opts.tryMs || Number(env.TRY_MS) || (opts.short ? SHORT_MS : TRY_MS);
   const totalMs = opts.totalMs || Number(env.TOTAL_MS) || TOTAL_MS;
   const rest = (name, ms = REST_MS) => resting.set(name, Date.now() + ms);
   const helpers = async function* () {
@@ -293,7 +308,8 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
     } catch (e) {
       tried.push({ m: h.name, ms: Date.now() - t0, e: String(e.message || e).slice(0, 100) });
       failed = Object.assign(new Error(e.status === 504 ? `${h.name}: ${e.message}` : String(e.message || e)), { status: e.status || 502 });
-      rest(h.name, e.status === 404 ? DAY : REST_MS);
+      late.set(h.name, opts.short && isCF(h) && e.status === 504 ? (late.get(h.name) || 0) + 1 : 0);
+      if (late.get(h.name) !== 1) rest(h.name, e.status === 404 ? DAY : REST_MS);
       if (e.usedUp) {
         usedUp = true;
         for (const x of all) if (isCF(x)) rest(x.name);
@@ -301,6 +317,7 @@ async function ask(env, text, read, maxTokens = 1024, opts = {}) {
       continue;
     }
     tries++;
+    late.delete(h.name);
     const value = read(out);
     if (value) {
       resting.delete(h.name);
@@ -490,8 +507,8 @@ const QUESTION_RULES = {
   what: "what happened",
   who: "the people, party, company or office that did it",
   whom: "the people it was done to, or who gain or lose by it",
-  whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "Sushila\'s money" (never just a topic)',
-  when: 'the day in "day_said", with its date if the calendar shows it: "Tuesday, 22 December". "" when "day_said" is ""',
+  whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "the widow\'s money" (never just a topic)',
+  when: 'the day in "day_said", with its date if the calendar shows it: "Tuesday, 22 December". When the headline names a day ("from 10 January"), it is that day. "" when "day_said" is ""',
   why: "the reason",
   which: "the exact name of the scheme, law, party, company, product or office",
   where: 'the place in a few words (several places: name them all, "Bihar and Jharkhand")',
@@ -504,28 +521,28 @@ const QUESTION_RULES = {
   how_old: 'the age of a person or a thing: "24 years old", "a 100-year-old bridge"',
 };
 // One invented article with its complete answer: it shows the style, and the exact shape of the answer
-const EXAMPLE_ARTICLE = `Headline: Sonapur cabinet clears 40,000 solar irrigation pumps at 90% subsidy
+const EXAMPLE_ARTICLE = `Headline: Ratanvan cabinet clears 40,000 solar irrigation pumps at 90% subsidy
 Article:
-The Sonapur cabinet on Wednesday accorded approval to the installation of 40,000 solar-powered irrigation pumps under its Solar Pump Scheme with a view to ending cultivators' dependence on diesel. The unit cost is ₹2.04 lakh, of which the beneficiary will remit ₹20,400, the remainder being borne by the exchequer. Priority will be accorded to cultivators holding less than five acres; the application window closes on 31 March. Leader of Opposition Meena Devi alleged that merely 6,000 of the 25,000 pumps sanctioned last year have been installed.`;
+The Ratanvan cabinet on Wednesday accorded approval to the installation of 40,000 solar-powered irrigation pumps under its Solar Pump Scheme with a view to ending cultivators' dependence on diesel. The unit cost is ₹2.04 lakh, of which the beneficiary will remit ₹20,400, the remainder being borne by the exchequer. Priority will be accorded to cultivators holding less than five acres; the application window closes on 31 March. Leader of Opposition Tarulata Bijlani alleged that merely 6,000 of the 25,000 pumps sanctioned last year have been installed.`;
 const EXAMPLE_ANSWER = {
   en: {
     easy: ["accorded approval = said yes", "cultivator = farmer", "beneficiary = the farmer who gets one", "remit = pay", "exchequer = the government"],
     day_said: "on Wednesday",
     points: [
-      { text: "The **Sonapur** government will put in **40,000 solar pumps** to water the fields, so that farmers no longer need diesel.", label: "What happened" },
+      { text: "The **Ratanvan** government will put in **40,000 solar pumps** to water the fields, so that farmers no longer need diesel.", label: "What happened" },
       { text: "A pump costs about ₹2 lakh, but the farmer pays only **₹20,000**, because the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
       { text: "Farmers with less than 5 acres of land come first, and the last day to apply is **31 March**.", label: "Who gets a pump first" },
-      { text: "But opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
+      { text: "But opposition leader **Tarulata Bijlani** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
     ],
     h: "Farmers to get 40,000 cheap solar pumps",
     what: "Farmers will get solar pumps at a low price",
-    who: "The Sonapur government",
+    who: "The Ratanvan government",
     whom: "Farmers, those with less than 5 acres first",
-    whose: "The Sonapur government's scheme",
+    whose: "The Ratanvan government's scheme",
     when: "Approved on Wednesday",
     why: "So that farmers no longer have to buy diesel",
     which: "Solar Pump Scheme",
-    where: "Sonapur",
+    where: "Ratanvan",
     how: "The farmer applies and pays a tenth of the price",
     how_many: "40,000 pumps",
     how_much: "₹20,000 for a pump that costs ₹2 lakh",
@@ -538,20 +555,20 @@ const EXAMPLE_ANSWER = {
     easy: ["accorded approval = मंज़ूरी दी", "cultivator = किसान", "beneficiary = जिसे पंप मिलेगा", "remit = देना", "exchequer = सरकार"],
     day_said: "on Wednesday",
     points: [
-      { text: "**सोनापुर** सरकार खेत सींचने के लिए **40,000 सोलर पंप** लगवाएगी, ताकि किसानों को डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
+      { text: "**रतनवन** सरकार खेत सींचने के लिए **40,000 सोलर पंप** लगवाएगी, ताकि किसानों को डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
       { text: "एक पंप करीब 2 लाख रुपये का है, लेकिन किसान को सिर्फ **20,000 रुपये** देने होंगे, क्योंकि बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
       { text: "पहले उन किसानों की बारी आएगी जिनके पास 5 एकड़ से कम ज़मीन है, और फॉर्म **31 मार्च** तक भरे जा सकते हैं।", label: "पंप पहले किसे मिलेगा" },
-      { text: "पर विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
+      { text: "पर विपक्ष की नेता **तरुलता बिजलानी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
     ],
     h: "किसानों को मिलेंगे 40,000 सस्ते सोलर पंप",
     what: "किसानों को कम दाम में सोलर पंप मिलेंगे",
-    who: "सोनापुर सरकार",
+    who: "रतनवन सरकार",
     whom: "किसान, पहले 5 एकड़ से कम ज़मीन वाले",
-    whose: "सोनापुर सरकार की योजना",
+    whose: "रतनवन सरकार की योजना",
     when: "बुधवार को मंज़ूरी मिली",
     why: "ताकि किसानों को डीज़ल न खरीदना पड़े",
     which: "सोलर पंप योजना",
-    where: "सोनापुर",
+    where: "रतनवन",
     how: "किसान फॉर्म भरेगा और दसवां हिस्सा देगा",
     how_many: "40,000 पंप",
     how_much: "2 लाख रुपये का पंप 20,000 रुपये में",
@@ -673,13 +690,29 @@ function inHindi(s) {
     .replace(/\b(?:Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day\b/g, (d) => WEEKDAY_NAMES.hi[WEEKDAY_NAMES.en.indexOf(d)])
     .replace(/(\d)\s*(crores?|cr|lakhs?|billion|percent|km|kg)\b\.?/gi, (_, d, u) => `${d} ${UNITS_HI[u.toLowerCase()]}`);
 }
-function withDate(s, lang, published) {
+function withDate(s, lang, published, own = "") {
   const L = lang === "hi" ? "hi" : "en";
   if (!published) return s;
   const ist = (ms) => new Date(ms + 5.5 * 3600e3);
   const out = ist(published);
   const month = MONTH_NAMES[L].find((m) => s.includes(m));
-  if (month) return s.replace(new RegExp(`(\\d ${month}),? ${out.getUTCFullYear()}(?!\\d)`), "$1");
+  // "Wednesday, 31 December" -> "31 December" when that day was a Thursday: the AI knows last year's calendar best. (The day
+  // of that name which is nearest to the one on which the story came out)
+  const near = (d, m) => [-1, 0, 1].map((y) => Date.UTC(out.getUTCFullYear() + y, m, d)).sort((a, b) => Math.abs(a - published) - Math.abs(b - published))[0];
+  const DATED = new RegExp(`(${WEEKDAY_NAMES[L].join("|")}),? (\\d{1,2} (${MONTH_NAMES[L].join("|")}))(?!,? \\d{4})`, "g");
+  // The article names this weekday and no date: then the date is the AI's own sum, and the day is counted again: the last day
+  // of that name or one of the next two, whichever is nearest to the AI's date
+  const named = ["en", "hi"].flatMap((l) => WEEKDAY_NAMES[l].flatMap((d, i) => (own.toLowerCase().includes(d.toLowerCase()) ? [i] : [])));
+  const rightDays = (t) => t.replace(DATED, (all, w, date, m) => {
+    const sum = near(parseInt(date), MONTH_NAMES[L].indexOf(m));
+    const no = WEEKDAY_NAMES[L].indexOf(w);
+    if (new Date(sum).getUTCDay() === no) return all;
+    if (named.join() !== `${no}` || /\d/.test(own)) return date;
+    const last = published - ((out.getUTCDay() - no + 7) % 7) * 86400e3;
+    const d = [0, 7, 14].map((n) => ist(last + n * 86400e3)).sort((a, b) => Math.abs(a - sum) - Math.abs(b - sum))[0];
+    return `${w}, ${d.getUTCDate()} ${MONTH_NAMES[L][d.getUTCMonth()]}`;
+  });
+  if (month) return rightDays(s.replace(new RegExp(`(\\d ${month}),? ${out.getUTCFullYear()}(?!\\d)`), "$1"));
   const day = WEEKDAY_NAMES[L].findIndex((d) => s.includes(d) && !s.includes(`${d}s`));
   const back = (out.getUTCDay() - day + 7) % 7;
   if (day < 0 || back > 1 || /every|each|हर |प्रत्येक/i.test(s)) return s; // (only today and yesterday are sure)
@@ -755,7 +788,7 @@ function checked(o, lang, published = 0, part = false, most = 4) {
   // the article does not tell the day (or only the website's stamp does): then "When?" is not answered
   const when = QUESTIONS.indexOf("when");
   if (typeof o.day_said === "string" && (!o.day_said.trim() || /\b(?:published|updated|posted|IST)\b|अपडेट|प्रकाशित/i.test(o.day_said))) q[when] = NOT;
-  else if (q[when] !== NOT) q[when] = withDate(q[when], lang, published);
+  else if (q[when] !== NOT) q[when] = withDate(q[when], lang, published, String(o.day_said ?? ""));
   // an age belongs under "How old?", not "How long?"
   const long = QUESTIONS.indexOf("how_long");
   const old = QUESTIONS.indexOf("how_old");
@@ -850,22 +883,22 @@ async function writeStory(env, { lang, v2, title, page, published, key, began, o
 // ---------- a search typed in Hindi letters: the English words news headlines use ----------
 function readEnglish(text) {
   for (const raw of String(text || "").split("\n")) {
-    const s = raw.replace(/^\s*(english|search|answer)\s*:\s*/i, "").replace(/^["'`*]+|["'`*.]+$/g, "").trim();
+    const s = raw.replace(/^\s*(english|search|answer)\s*:\s*/i, "").replace(/^["'`*]+|["'`*.?!]+$/g, "").trim();
     if (s && s.length <= 80 && /^[\p{Script=Latin}\d\s'&.,-]+$/u.test(s) && /\p{Script=Latin}/u.test(s)) return s;
   }
   return null;
 }
+const queryPrompt = (q) => `Turn this Indian news search, typed in Hindi, into the few English words that Indian English newspapers use for its topic (वेतन आयोग = pay commission, किसान सम्मान निधि = PM Kisan). Never a question, and no short forms of two letters: "महंगाई भत्ता कब बढ़ेगा" = dearness allowance hike. Write names of people, places, parties and companies in their usual English spelling. Answer with ONLY the English words (at most 6), nothing else.
+
+Search: ${q}`;
 async function query(env, body) {
   const q = String(body?.q || "").replace(/\s+/g, " ").trim().slice(0, 100);
   if (!q) return { status: 400, data: { error: "send the search words" } };
   const key = `query|${q}`;
   if (memo.has(key)) return { status: 200, data: { q: memo.get(key), model: "memory" } };
   if (!env.AI?.run && !env.GEMINI_API_KEY) return { status: 500, data: { error: "the Worker has neither the AI binding nor the GEMINI_API_KEY secret" } };
-  const text = `Turn this Indian news search, typed in Hindi, into the English words that English news headlines would use. Write names of people, places, parties and companies in their usual English spelling. Answer with ONLY the English words (at most 8 words), nothing else.
-
-Search: ${q}`;
   try {
-    const r = await ask(env, text, readEnglish, 64);
+    const r = await ask(env, queryPrompt(q), readEnglish, 64, { models: storyModels(env), short: true });
     if (!r.value) return { status: 502, data: { error: "the answer could not be read", tried: r.tried } };
     memo.set(key, r.value);
     return { status: 200, data: { q: r.value, model: r.model, tried: r.tried } };
@@ -934,28 +967,29 @@ async function rewrite(request, env, origin = "") {
   const todo = [...new Set(heads.filter((h, i) => h && out[i] === null && !memo.has(key(h))))];
   if (todo.length) {
     if (!env.AI?.run && !env.GEMINI_API_KEY) return { status: 500, data: { error: "the Worker has neither the AI binding nor the GEMINI_API_KEY secret" } };
-    let got;
-    let model;
-    let tried;
-    try {
-      let value;
-      ({ value, model, tried } = await ask(env, prompt(lang, todo), (out) => {
-        const list = readList(out, todo.length, lang);
+    const parts = Array.from({ length: Math.ceil(todo.length / PART) }, (_, i) => todo.slice(i * PART, (i + 1) * PART));
+    const write = (part) =>
+      ask(env, prompt(lang, part), (text) => {
+        const list = readList(text, part.length, lang);
         return list.some(Boolean) ? list : null;
-      }));
-      got = value || todo.map(() => null);
-    } catch (e) {
-      return { status: e.status === 429 ? 429 : e.status === 504 ? 504 : 502, data: { error: String(e.message || e), items: out, tried: e.tried } };
+      }, 1024, { models: storyModels(env), short: true });
+    const answers = await Promise.all(parts.map((part) => write(part).catch((error) => ({ error }))));
+    const tried = answers.flatMap((a) => a.tried || a.error?.tried || []);
+    if (answers.every((a) => a.error)) {
+      const { status, message } = answers[0].error;
+      return { status: [429, 504].includes(status) ? status : 502, data: { error: message, items: out, tried } };
     }
     // a headline Gemma could not write is not asked again (unless its whole answer was unreadable)
-    const readable = got.some(Boolean);
-    todo.forEach((h, i) => {
-      if (got[i] === null && !readable) return;
-      if (memo.size > 5000) memo.delete(memo.keys().next().value); // the oldest first
-      memo.set(key(h), got[i]);
-    });
-    heads.forEach((h, i) => (out[i] = memo.get(key(h)) ?? null));
-    return { status: 200, data: { items: out, model, tried } };
+    answers.forEach(({ value }, n) =>
+      value?.forEach((simple, i) => {
+        if (memo.size > 5000) memo.delete(memo.keys().next().value); // the oldest first
+        memo.set(key(parts[n][i]), simple);
+      }),
+    );
+    // null: no AI can write this one. false: nobody answered, and the page asks for it once more in a minute
+    const again = new Set(answers.flatMap((a, n) => (a.error ? parts[n] : [])));
+    heads.forEach((h, i) => (out[i] = memo.get(key(h)) ?? (again.has(h) ? false : null)));
+    return { status: 200, data: { items: out, model: answers.find((a) => a.model)?.model, tried } };
   }
   return { status: 200, data: { items: out, model: "memory" } };
 }
@@ -963,7 +997,7 @@ async function rewrite(request, env, origin = "") {
 async function status(env) {
   const now = Date.now();
   const show = (list) => list.map((m) => (resting.get(m) > now ? `${m} (resting)` : m)).join(", ");
-  const ai = env.AI?.run ? `on — models, in order: ${show(aiModels(env))}` : 'off (add a "Workers AI" binding named AI: Settings > Bindings)';
+  const ai = env.AI?.run ? `on — models, in order: ${show(storyModels(env))}` : 'off (add a "Workers AI" binding named AI: Settings > Bindings)';
   let gemma = "off (no GEMINI_API_KEY secret)";
   if (env.GEMINI_API_KEY) {
     try {

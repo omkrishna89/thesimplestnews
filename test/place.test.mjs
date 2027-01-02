@@ -9,7 +9,7 @@ import zlib from "node:zlib";
 import { mock, test } from "node:test";
 import { districtsForBrowser } from "../scripts/lib/places.mjs";
 import { byPin, districts, findMe, fixLoc, placeAt, places, states, suggest } from "../src/assets/js/place.js";
-import { slug } from "../src/assets/js/ui.js";
+import { districtKey, slug } from "../src/assets/js/ui.js";
 
 const GEO = fileURLToPath(new URL("../src/assets/geo/", import.meta.url));
 const P = districtsForBrowser();
@@ -328,6 +328,22 @@ test("place: a place saved earlier is put right, and stays as it is when nothing
   for (const ok of [saved("rj", "jaipur"), saved("rj", ""), old("", "Some Village"), (await suggest("sanganer"))[0].loc, { c: "world" }, null, undefined]) assert.equal(await fixLoc(ok), ok);
 });
 
+test("place: a town that the site only guesses is in today's district, too, with its names", async () => {
+  const app = fs.readFileSync("src/assets/js/app.js", "utf8");
+  const code = app.slice(app.indexOf('const clean = (n = "")'), app.indexOf("// place.js: names, PIN codes and maps."));
+  const guess = async (town, district, state, module = { fixLoc }) => {
+    const kept = {};
+    const answer = { countryCode: "IN", principalSubdivision: state, city: town, localityInfo: { administrative: [{ adminLevel: 5, name: `${district} District` }] } };
+    const world = { slug, districtKey, store: { set: (k, v) => (kept[k] = v) }, placesData: async () => P, placeModule: async () => module, fetch: async () => Response.json(answer), DAY: 86400e3 };
+    await new Function(...Object.keys(world), `let own = null, loc = null, guess = null; const guessDays = () => (Date.now() - (guess?.at || 0)) / DAY;\n${code}\nreturn guessFromInternet();`)(...Object.values(world));
+    const { s, d, l, approx, names } = kept.locGuess;
+    return [`${s}/${d}/${l}`, approx, names.d, names.hi?.d, names.hi?.l];
+  };
+  assert.deepEqual(await guess("Makrana", "Nagaur", "Rajasthan"), ["rj/didwana-kuchaman/makrana", true, "Didwana-Kuchaman", "डीडवाना-कुचामन", "मकराना"]);
+  assert.deepEqual(await guess("Merta", "Nagaur", "Rajasthan"), ["rj/nagaur/merta", true, "Nagaur", undefined, undefined]);
+  assert.deepEqual(await guess("Makrana", "Nagaur", "Rajasthan", null), ["rj/nagaur/makrana", true, "Nagaur", undefined, undefined], "(place.js could not be loaded: the next day again)");
+});
+
 // ---------- the build ----------
 test("place: the built site has the small list, versions for the data files, and the old addresses of districts", async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-place-"));
@@ -355,7 +371,7 @@ test("place: the built site has the small list, versions for the data files, and
     }
     // the small file for the start of every page
     assert.deepEqual(JSON.parse(read("data/districts.json")), JSON.parse(JSON.stringify(P)));
-    assert.ok(zlib.gzipSync(read("data/districts.json"), { level: 9 }).length < 17000, "small enough for the start of every page");
+    assert.ok(zlib.gzipSync(read("data/districts.json"), { level: 9 }).length < 18000, "small enough for the start of every page");
 
     // the module finds its files next to itself, with their versions
     dataFile = path.join(out, "data", "districts.json");

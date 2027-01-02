@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { test } from "node:test";
 import { dayFiles, sharedFiles } from "../scripts/lib/old-files.mjs";
+import { usedFiles } from "../scripts/lib/old-site.mjs";
 import { gunzip } from "../src/assets/js/gunzip.js";
 import { ROWS, STORIES, numberOf, pack, unpack } from "../src/assets/js/old.js";
 import { parseQuery, rank } from "../src/assets/js/search.js";
@@ -49,6 +50,10 @@ async function publish(days) {
   return old;
 }
 const read = async (steps, lang) => (await Promise.all((await steps).map((step) => step(lang)))).flat();
+
+test("the finished older days are made once more when a list of towns has changed", () => {
+  assert.ok(usedFiles().some((f) => f.endsWith("src/assets/geo/names/state-up.json")), "scripts/lib/places.mjs takes names from it");
+});
 
 test("numbers in growing order as a short text", () => {
   for (const list of [[], [0], [0, 1, 2], [3, 8, 9, 40, 208050012]]) assert.deepEqual(unpack(pack(list)), list);

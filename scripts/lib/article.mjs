@@ -4,6 +4,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import robotsParser from "robots-parser";
+import { isAbout } from "./mixed.mjs";
 import { BOT_NAME, clip, get, plain } from "./util.mjs";
 
 const robotsCache = new Map();
@@ -44,8 +45,13 @@ const meta = (doc, ...names) => {
   return "";
 };
 
-// Returns { ok, text, image, title, reason }
-export async function readArticle(url, { maxChars = 6000 } = {}) {
+// A website that lets only people in says so in a few words: that is no article ("Checking your browser. This is a one-time
+// security check.", ThePrint, half of its pages on 2 January 2027)
+const WALL = /checking your browser|security check|enable (?:java ?script|cookies)|access (?:is )?denied|verify (?:that )?you are (?:a )?human|captcha/i;
+const isWall = (text) => text.length < 400 && WALL.test(text);
+
+// Returns { ok, text, image, title, reason }. headline: the one of the news feed; a text about something else is not used
+export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) {
   if (!(await allowedByRobots(url))) return { ok: false, reason: "robots" };
   let res;
   try {
@@ -58,7 +64,8 @@ export async function readArticle(url, { maxChars = 6000 } = {}) {
 
   let doc;
   try {
-    ({ document: doc } = parseHTML(res.text));
+    // (a space behind each block: "…Lok Sabha battle?With seven states" are two paragraphs)
+    ({ document: doc } = parseHTML(res.text.replace(/<\/(?:p|h[1-6]|li|div|td|th|blockquote|figcaption|section)>|<br\s*\/?>/gi, "$& ")));
   } catch (err) {
     return { ok: false, reason: `parse: ${err.message}` };
   }
@@ -68,6 +75,7 @@ export async function readArticle(url, { maxChars = 6000 } = {}) {
 
   const image = meta(doc, "og:image", "twitter:image", "og:image:url");
   const title = meta(doc, "og:title", "twitter:title");
+  const data = [...doc.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent); // (Readability takes all scripts out of the page)
   let text = "";
   try {
     const parsed = new Readability(doc, { charThreshold: 200 }).parse();
@@ -75,13 +83,15 @@ export async function readArticle(url, { maxChars = 6000 } = {}) {
   } catch {
     text = "";
   }
-  if (text.length < 200) {
+  if (isWall(text)) text = "";
+  const isOurs = (t) => isAbout(headline, t);
+  if (text.length < 200 || !isOurs(text)) {
     // Some sites keep the article in JSON-LD
-    for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    for (const json of data) {
       try {
-        const data = JSON.parse(s.textContent);
-        const list = Array.isArray(data) ? data : data["@graph"] || [data];
-        const art = list.find((d) => d && d.articleBody);
+        const x = JSON.parse(json);
+        const list = Array.isArray(x) ? x : x["@graph"] || [x];
+        const art = list.find((d) => d && d.articleBody && isOurs(plain(d.articleBody)));
         if (art) {
           text = plain(art.articleBody);
           break;
@@ -89,9 +99,9 @@ export async function readArticle(url, { maxChars = 6000 } = {}) {
       } catch {}
     }
   }
-  if (text.length < 200) text = plain(meta(doc, "og:description", "description")) || text;
+  if (text.length < 200 || !isOurs(text)) text = plain(meta(doc, "og:description", "description")) || text;
   // ad labels that some sites leave inside the article text
   text = text.replace(/(^|\s)(विज्ञापन|Advertisement|ADVERTISEMENT|Also Read|यह भी पढ़ें)(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
-  if (!text) return { ok: false, reason: "no text", image, title };
+  if (!text || !isOurs(text)) return { ok: false, reason: text ? "a text about something else" : "no text", image, title };
   return { ok: true, text: clip(text, maxChars), image: /^https?:\/\//.test(image) ? image : "", title };
 }

@@ -11,10 +11,11 @@ import { after, test } from "node:test";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tsn-old-"));
 const REPO = path.join(tmp, "repo");
 Object.assign(process.env, { OLD_REPO: REPO, OLD_DIR: path.join(tmp, "old"), OLD_CACHE: path.join(tmp, "cache"), DATA_DIR: path.join(tmp, "data"), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1", GITHUB_OUTPUT: "" });
-const { fetchDays, forgetDays, localDays, look, push, readList, save, shiftDay } = await import("../scripts/lib/old-store.mjs");
+const { fetchDays, forgetDays, localDays, look, push, readDay, readList, save, shiftDay } = await import("../scripts/lib/old-store.mjs");
 const { addOldDays } = await import("../scripts/lib/old-site.mjs");
 const { dayFiles } = await import("../scripts/lib/old-files.mjs");
 const { loadDB } = await import("../scripts/lib/db.mjs");
+const { readCorrections } = await import("../scripts/lib/corrections.mjs");
 const { ROOT, hash } = await import("../scripts/lib/util.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -184,6 +185,67 @@ test("corrections reach the saved days: a removed story is gone, all others and 
   assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["b12"], ["b13"]]);
 });
 
+test("the editor's words, and stories that wait for a new text, reach a day when it is saved, and the saved days later", async () => {
+  github();
+  await run();
+  const fixes = (...list) => readCorrections({ list });
+  save(dbOf(news(9)), fixes({ story: "a13", change: { Pond: "Lake" } }, { story: "b13", again: true }));
+  const headlines = () => dayOn("2026-03-13").stories.map((s) => s.a.en.h);
+  assert.deepEqual([headlines(), idsOn("2026-03-12")], [["Lake a13"], ["a12", "b12"]]);
+  await run();
+  save(dbOf(news(7)), fixes({ story: "a13", change: { Lake: "River" } }));
+  assert.deepEqual(headlines(), ["River a13"]);
+  await run();
+  save(dbOf(news(7)), fixes({ story: "a13", change: { Lake: "River" } }, { story: "b12", again: true }));
+  assert.deepEqual([headlines(), idsOn("2026-03-12")], [["River a13"], ["a12"]]);
+  // the same on the website, before the saved days have it
+  const db = dbOf(news(7));
+  site(db.stories);
+  for (const [fix, found] of [[fixes({ story: "a13", change: { River: "Canal" } }), "Canal a13"], [fixes({ story: "a12", change: { Pond: "Well" } }, { story: "a13", again: true }), "Well a12"]]) {
+    site(db.stories, fix);
+    assert.ok(everything().includes(found), found);
+  }
+  site(db.stories, fixes({ story: "a12", change: { Pond: "Well" } }));
+  assert.ok(everything().includes("River a13"), "(it waits no longer)");
+});
+
+test("days that were saved before the repairs without AI get them once (scripts/lib/repair.mjs)", async () => {
+  github();
+  await run();
+  save(dbOf(news(9)));
+  const { days } = await run();
+  assert.equal(dayOn("2026-03-13").texts, 1);
+  // the state as the version before these repairs wrote it
+  const before = dayOn("2026-03-13");
+  delete before.texts;
+  const slips = before.stories[0].a;
+  // (the newspaper's headline is not saved with a day: here the bracket tells which amount is right)
+  Object.assign(slips.en, { h: "Rs 500 for a pond", p: [["Who came", "**55 million women** (55 lakh) came."], ["What happened", "A **pond** was sold. water"]] });
+  Object.assign(slips.hi, { h: "तालाब के लिए 500 रुपये", p: [["कौन आया", "**55 लाख महिलाएं** आईं।"], ["क्या हुआ", "**तालाब** से से बिका।"]] });
+  const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: hub, input: zlib.gzipSync(JSON.stringify(before)), encoding: "utf8" }).trim();
+  const tree = execFileSync("git", ["mktree"], { cwd: hub, input: `100644 blob ${days["2026-03-12"]}\t2026-03-12.json.gz\n100644 blob ${blob}\t2026-03-13.json.gz\n`, encoding: "utf8" }).trim();
+  const fix = hash([...["config/places.json", "scripts/lib/places.mjs"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")), "hindi 1"].join("\n"), 16);
+  git(hub, "update-ref", "refs/heads/old", git(hub, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", "-m", "Older days", "-m", `fix: ${fix}`, tree));
+  await run();
+  save(dbOf(news(7)));
+  const { a } = dayOn("2026-03-13").stories[0];
+  assert.deepEqual([a.en.h, a.en.p.map((x) => x[1]), a.hi.p[1][1], dayOn("2026-03-13").texts], ["₹500 for a pond", ["**55 lakh women** came.", "A **pond** was sold."], "**तालाब** से बिका।", 1]);
+  assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["a12", "b12"], ["a13", "b13"]]);
+  const after = branch();
+  await run();
+  save(dbOf(news(7)));
+  assert.equal(branch(), after, "and only once");
+  // what the editor puts right later is never changed by them: not in a saved day, and not when a day is saved
+  const own = dayOn("2026-03-13");
+  own.stories[0].a.en.h = "Rs 7 for a pond";
+  fs.writeFileSync(path.join(process.env.OLD_DIR, "2026-03-13.json.gz"), zlib.gzipSync(JSON.stringify(own)));
+  assert.equal(readDay("2026-03-13").stories[0].a.en.h, "Rs 7 for a pond");
+  const later = { ...dbOf(news(8, "2026-03-21")), textCheck: 1 };
+  later.stories.find((s) => s.id === "a14").a.en.h = "Rs 8 for a pond";
+  save(later);
+  assert.equal(dayOn("2026-03-14").stories.find((s) => s.id === "a14").a.en.h, "Rs 8 for a pond");
+});
+
 // Stories with broken Hindi, 3 in each answer, and a week of news that has enough different words to notice them
 const BROKEN = ["रहल गांधी पर बरसे रहात कादरी, टिप्णी की आलोचन", "मगध विश्वविद्यलय में शिक्शकों की कर्कशला", "सङृन डरलत ने सतनी की तीन वशूली संचलकों"];
 const broken = (day, answers = 1) => Array(answers).fill(BROKEN).flat().map((h, i) => story(`${day}bad${i}`, `2026-03-${day}`, { a: { hi: { h, q: [h] }, en: { h: "Pond", q: ["A pond"] }, g: ["politics"], imp: 5, scope: "district", place: {}, at: 1770000000000 + 100000 * day + 400 * Math.floor(i / 3) + i } }));
@@ -269,7 +331,10 @@ test("a story from several newspapers: the saved day keeps its answers, links an
   github();
   await run();
   const more = { fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: { en: "NDTV", hi: "एनडीटीवी" } } } }, aka: ["former1", "former2"], p0: 5, ck: 1 };
-  save(dbOf([...news(8), story("many", "2026-03-13", more), story("other", "2026-03-13")]));
+  const many = story("many", "2026-03-13", more);
+  many.a.hi.q[14] = "जानकारी नहीं"; // (only what the story itself doesn't tell is filled in)
+  many.a.en.q[14] = "Not mentioned";
+  save(dbOf([...news(8), many, story("other", "2026-03-13")]));
   const kept = dayOn("2026-03-13").stories.find((s) => s.id === "many");
   assert.deepEqual([kept.fill, kept.aka, kept.also.length, kept.p0, kept.ck], [more.fill, more.aka, 1, undefined, undefined]);
   await run();
@@ -296,6 +361,20 @@ test("a news database that is there but broken stops the run; none at all is a n
   assert.throws(loadDB, /could not read/);
 });
 
+test("a story with a damaged text doesn't stop the run: it is written again, and the others stay", () => {
+  const list = ["good", "half", "hole", "part"].map((id) => story(id, "2026-03-15")).concat(["hidden", "plain"].map((id) => story(id, "2026-03-15", { s: "dup", dup: "good" })));
+  delete list[1].a.en.q;
+  list[2].a.hi.q[4] = null;
+  list[3].a.en.p = [null];
+  delete list[4].a.hi;
+  delete list[5].a; // (most hidden reports have no text of their own)
+  fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(process.env.DATA_DIR, "db.json.gz"), zlib.gzipSync(JSON.stringify(dbOf(list))));
+  const [good, ...others] = loadDB().stories;
+  assert.deepEqual(good.a, list[0].a);
+  assert.deepEqual(others.map((s) => [s.s, s.a, s.tr]), [...Array(3).fill(["new", undefined, 0]), ...Array(2).fill(["dup", undefined, 1])]);
+});
+
 // ---------- the older days on the website ----------
 const out = path.join(tmp, "site");
 let made = [];
@@ -306,11 +385,12 @@ const make = (day) => {
   const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, areas: [{ loc: s.loc, sc: s.sc }], others: s.also || [], heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, named: [], p: [s.loc.s || "", s.loc.d || "", "", ""], g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
   return dayFiles(items, { keysOf: () => ["in/all"], cap: (x) => x, stocksOf: () => [], notes: corrections });
 };
-const site = (stories, { remove = new Set(), notes = new Map(), room = 1e9 } = {}) => {
+const site = (stories, { room = 1e9, ...given } = {}) => {
+  const fix = { ...readCorrections(null), ...given };
   made = [];
-  corrections = notes;
+  corrections = fix.notes;
   fs.rmSync(out, { recursive: true, force: true });
-  return addOldDays({ out, stories, make, fix: { remove, notes }, room });
+  return addOldDays({ out, stories, make, fix, room });
 };
 const textOf = (f) => zlib.gunzipSync(fs.readFileSync(path.join(out, "old", f))).toString();
 const everything = () => fs.readdirSync(path.join(out, "old"), { recursive: true }).filter((f) => f.endsWith(".gz")).map(textOf).join("\n");
@@ -404,6 +484,17 @@ test("the website: a removed story is gone from the files, lists, words and link
   // the push failed: the removed story is not shown all the same
   await run();
   assert.ok(site(db.stories, { ...fix, remove: new Set(["a13", "a12"]) }).length === 2 && !everything().includes("a12"));
+
+  // other words for wrong ones; a story that should have been written again in time, but was not, is gone
+  const more = { ...fix, changes: new Map([["b13", [["Pond", "Big pond"]]], ["a12", [["nothing", "x"]]]]), again: new Map([["b12", "2 Jan 2027"]]) };
+  save(dbOf(news(7)), more);
+  assert.deepEqual(site(db.stories, more), ["2026-03-13", "2026-03-12"]);
+  assert.match(textOf("2026-03-13/s0.gz"), /Big pond b13/);
+  assert.ok(everything().includes("Pond a12") && !everything().includes("b12"));
+  const before = branch();
+  await run();
+  save(dbOf(news(7)), more);
+  assert.equal(branch(), before, "the same corrections again: nothing to do");
 });
 
 test("a saved day that cannot be fetched is left out, the others stay", async () => {

@@ -6,14 +6,15 @@
 //  - A single odd word that is nearly the same as a word of the article is replaced by the article's word (fixWords).
 import { sound } from "../../src/assets/js/place.js";
 import { isNotSaid } from "./answers.mjs";
-import { districtName } from "./places.mjs";
+import { districtName, learnedName } from "./places.mjs";
 
 // One word, without the differences that are no mistake: "ज़मीन" = "जमीन", "गाँव" = "गांव"
 export const fold = (w) => w.normalize("NFD").replace(/[\u093c\u200c\u200d]/g, "").replace(/\u0901/g, "\u0902").normalize("NFC");
 // … and "सेन्टर" = "सेंटर", "गयी" = "गई", "किये" = "किए", "कॉलेज" = "कालेज": other spellings of the same word
 const variant = (f) => f.replace(/[ङञणनम]्(?=[क-ह])/g, "ं").replace(/यी/g, "ई").replace(/ये/g, "ए").replace(/[ॅॉ]/g, "ा").replace(/ऑ/g, "आ");
-// Wrong letters with only one right form, in every word: the same sign twice ("चााईबासा"), and one sign typed as two
-// ("ताेगड़िया" = "तोगड़िया", "कृष्णाैया" = "कृष्णैया")
+// Wrong letters with only one right form, in every word: the same sign twice ("चााईबासा"), one sign typed as two
+// ("ताेगड़िया" = "तोगड़िया", "कृष्णाैया" = "कृष्णैया", "आॅर्डर" = "ऑर्डर"), and the dot of "ड़" and "ज़" in the wrong place ("गाडि़यों",
+// "आ़जम")
 const SURE = [
   [/([\u0901-\u0903\u093c\u093e-\u094d])\1+/g, "$1"],
   [/अा/g, "आ"],
@@ -23,8 +24,44 @@ const SURE = [
   [/ाै(?=या)/g, "ै"],
   [/ाै/g, "ौ"],
   [/ा[ॅॉ]/g, "ॉ"],
+  [/आ[ॅॉ]/g, "ऑ"],
+  [/एे/g, "ऐ"],
+  [/इि/g, "इ"],
+  [/^ि(?=स)/g, "इ"], // ("िससे गांव के लोगों को …")
+  [/([कखगजडढफ])([\u093e-\u094c])\u093c/g, "$1\u093c$2"],
+  [/([\u0904-\u0914\u093e-\u094d])\u093c/g, "$1"],
+  [/(?<=(?:^|: |मंत्री )\**)आधार अर्जुन/g, "आधव अर्जुन"], // (Tamil Nadu's minister Aadhav Arjuna)
 ];
-export const sureForm = (s) => SURE.reduce((x, [wrong, right]) => x.replace(wrong, right), String(s ?? ""));
+// Words that the AI misspelled in real stories and that can't be anything else: in 97,000 headlines and descriptions of the
+// newspapers they stand 0 to 4 times ("जागरुक" 11 times, "जागरूक" 531 times). A word that is right somewhere else has its
+// neighbour with it: "रोपण" is planting, "IIT रोपण" is Ropar.
+const WHOLE = `
+सउदी=सऊदी · दवाब=दबाव · रूपये=रुपये · रूपए=रुपए · व्याज=ब्याज · डिसंबर=दिसंबर · सराकरी=सरकारी · पाच=पांच · करोड़ो=करोड़ों · शिकायतो=शिकायतों · दुकाने=दुकानें · तयारी=तैयारी
+धिकारियों=अधिकारियों · ससद=संसद · लखनउ=लखनऊ · झंसी=झांसी · बारबंकी=बाराबंकी · चित्कूट=चित्रकूट · चित्तकूट=चित्रकूट · तिरुप्ति=तिरुपति · इस्लामबाद=इस्लामाबाद · फिजीपींस=फिलीपींस
+मिस्त्र=मिस्र · मंगलाुरू=मंगलुरु · ारत=भारत · अमरुवती=अमरावती · सोशस=सोशल · गरावट=गिरावट · बजज=बजाज · अकोर्ट=कोर्ट · धर्ती=धरती · डनाल्ड=डोनाल्ड · मंहगा=महंगा · मंहगी=महंगी · मंहगे=महंगे
+मंहगाई=महंगाई · समाजिक=सामाजिक · अपराधिक=आपराधिक · व्यासायिक=व्यावसायिक · व्यवसायिक=व्यावसायिक · संगठनिक=सांगठनिक · छोड़कार=छोड़कर · फांघकर=फांदकर · एफआईर=एफआईआर · हकिंग=हैकिंग
+निलंबत=निलंबित · ठगेने=ठगने · कटौति=कटौती · स्वय=स्वयं · यातयात=यातायात · ओपेनएआई=ओपनएआई · एथ्रोपिक=एंथ्रोपिक · इंथ्योरेंस=इंश्योरेंस · फक्टर=फैक्टर · नोकझोक=नोकझोंक · ददर्जनों=दर्जनों
+सफलतापर्वक=सफलतापूर्वक · स्वानिधि=स्वनिधि · संजीवीनी=संजीवनी · मनोनित=मनोनीत · समरस्ता=समरसता · युथ=यूथ · असदद्दीन=असदुद्दीन · जगगा=जग्गा · हिंमंता=हिमंता · सिद्दारमैया=सिद्धारमैया
+अच्चनाइूदु=अच्चन्नायडू · पूिला=पूला · बंजरग=बजरंग · कमीयुनिटी=कम्युनिटी · अंस्थाई=अस्थाई · हतियातन=एहतियातन · बाखड़ा=भाखड़ा · अपदस्त=अपदस्थ · इटरन्ल=इटरनल · स्पेववॉक=स्पेसवॉक
+फार्मिग=फार्मिंग · मछुरों=मछुआरों · पार्टर्स=पार्टनर्स · ऑस्ट्रेनियाई=ऑस्ट्रेलियाई · ऑस्ट्रेियाई=ऑस्ट्रेलियाई · कुकराच=कॉकरोच · ककरोच=कॉकरोच · आईर्डाई=इरडाई · डेरिवेटिड=डेरिवेटिव
+सब्सिडयरी=सब्सिडियरी · मिनिमोेल=मिनिमोल · सेंगाोट्टैयान=सेंगोट्टैयान · नबीुलिना=नबीउलिना · युिलीवर=यूनिलीवर · बचाो=बचाओ · काोष=का दोष · नौोदक=नोदक · ड्यूो=ड्यूओ · केोनेक्स=केओनेक्स
+बिलीॉन्गिंग=बिलॉन्गिंग · स्कुल=स्कूल · स्कुलों=स्कूलों · मार्केंट=मार्केट · इको्रैप=इकोरैप · जिका्रोन=जिकारोन · आिको=आइको · प्रोसि्यूमर्स=प्रोस्यूमर्स · मू्यांकन=मूल्यांकन · पूर्ोत्तर=पूर्वोत्तर
+ताльбеहट=तालबेहट · कॉकローチ=कॉकरोच · प्रेमचandran=प्रेमचंद्रन · साइčić=साइचिच
+ोत्तर मानसून=पूर्वोत्तर मानसून · नेंद्र मोदी=नरेंद्र मोदी · असोक गहलोत=अशोक गहलोत · एिस बैंक=एक्सिस बैंक · नॉन-बैकिंग=नॉन-बैंकिंग · मौस की सजा=मौत की सजा
+अमित स्याही=अमिट स्याही · बढ़ाई बिना टैक्स चीनी की आयत=बढ़ाया बिना टैक्स चीनी का आयात · उज्जवला योजना=उज्ज्वला योजना · लाखपति दीदी=लखपति दीदी · गोवा फॉर्मेंट पार्टी=गोवा फॉरवर्ड पार्टी
+IIT रोपण=IIT रोपड़ · आईआईटी रोपण=आईआईटी रोपड़ · अव्वल, रोपण चौथे=अव्वल, रोपड़ चौथे`;
+// … and the beginnings of such words: "पहुचे", "पहुचेंगी"
+const BEGIN = `
+पहुच=पहुंच · नरेद्र=नरेंद्र · पंतजलि=पतंजलि · पंतंजलि=पतंजलि · तइवान=ताइवान · अमेरीक=अमेरिक · कॉंग्रेस=कांग्रेस · कॅंग्रेस=कांग्रेस · नाइजेरिया=नाइजीरिया · बुज़र्ग=बुज़ुर्ग · बुजर्ग=बुजुर्ग
+अजालत=अदालत · अदलत=अदालत · पार्शद=पार्षद · राजनायिक=राजनयिक · राजयिक=राजनयिक · ऑललाइन=ऑनलाइन · विडियो=वीडियो · वेससाइट=वेबसाइट · वेकसाइट=वेबसाइट
+केमीकल=केमिकल · प्लसमेंट=प्लेसमेंट · ड्रॉफ्ट=ड्राफ्ट · एक्पर्ट=एक्सपर्ट · जप्त=जब्त · मुक्दम=मुकदम · मुकुदम=मुकदम · गडबड़=गड़बड़ · उडान=उड़ान · जागरुक=जागरूक · दंपत्ति=दंपति · आंकलन=आकलन
+प्रत्यार्पण=प्रत्यर्पण · गवर्रनर=गवर्नर · स्वंय=स्वयं · स्वछ=स्वच्छ · पेजयल=पेयजल · पर्लावरण=पर्यावरण · अधिसचूना=अधिसूचना · उपलव्धि=उपलब्धि · तसीलदार=तहसीलदार · जरूरततमंद=जरूरतमंद
+सहारणपुर=सहारनपुर · मल्लिकाअर्जुन=मल्लिकार्जुन · ब्रहमभट्ट=ब्रह्मभट्ट · महाठबंधन=महागठबंधन · मधुबक्खि=मधुमक्खि · गारंतिय=गारंटिय · जन्मतीथि=जन्मतिथि · ढंसने=धंसने · सतीेशन=सतीशन · बीिमा=बीमा`;
+const pairs = (list) => list.normalize("NFC").trim().split(/\n| · /).map((pair) => pair.split("="));
+export const RIGHT_FORMS = new Map([...pairs(WHOLE), ...pairs(BEGIN)]);
+const oneOfThem = (list) => pairs(list).map(([wrong]) => wrong).join("|");
+const MISSPELT = new RegExp(`(?<![\\u0900-\\u097f])(?:(?:${oneOfThem(WHOLE)})(?![\\u0900-\\u097f])|${oneOfThem(BEGIN)})`, "g");
+export const sureForm = (s) => SURE.reduce((x, [wrong, right]) => x.replace(wrong, right), String(s ?? "")).replace(MISSPELT, (w) => RIGHT_FORMS.get(w));
 const WORD = /[\u0900-\u0963\u200c\u200d]+/g;
 const hindiWords = (s) => String(s || "").normalize("NFC").match(WORD) || [];
 const textsOf = (side) => [side?.h, ...(side?.q || []), ...(side?.p || []).flat()].filter((x) => !isNotSaid(x));
@@ -262,12 +299,21 @@ export function settleNames(db, words) {
   for (const s of written) {
     for (const [k, key] of placesOf(s)) {
       const name = (s.a.place[k] = sureForm(s.a.place[k]));
-      ((votes[key] ||= {})[name] ||= []).push(s);
+      const [st, d, town] = key.split("/");
+      const vote = town ? learnedName(st, d, town, name) : name;
+      if (vote) ((votes[key] ||= {})[vote] ||= []).push(s);
     }
   }
   const seen = (name) => Math.min(...tokens(name).map((w) => words.seen.get(variant(fold(w))) || 0));
   const sure = new Map(); // place -> the name nearly everybody uses
   let names = 0;
+  // (a slip of the AI that was learned: ", खजुरिया", "पु पुन्हाना", "साैंख")
+  for (const [key, was] of Object.entries(db.names)) {
+    const name = sureForm(was).replace(/^[\s,]+|^(\S{1,2}) (?=\1)/g, "");
+    if (name === was) continue;
+    db.names[key] = name;
+    names++;
+  }
   for (const key of new Set([...Object.keys(db.names), ...Object.keys(votes)])) {
     const was = db.names[key];
     const [st, d, town] = key.split("/");

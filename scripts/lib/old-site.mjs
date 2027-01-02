@@ -21,9 +21,10 @@ function codeOf(file, seen = new Set()) {
   for (const [, f] of fs.readFileSync(file, "utf8").matchAll(/from "(\.[^"]+)"/g)) codeOf(path.resolve(path.dirname(file), f), seen);
   return seen;
 }
+const TOWNS = path.join(ROOT, "src/assets/geo/names"); // (state-up.json …: places.mjs takes the names of towns from them)
+export const usedFiles = () => [...codeOf(path.join(ROOT, "scripts/build.mjs")), ...["groups", "places", "countries", "stocks"].map((f) => path.join(ROOT, "config", `${f}.json`)), ...fs.readdirSync(TOWNS).filter((f) => f.startsWith("state-")).sort().map((f) => path.join(TOWNS, f))];
 function versionOf(fix) {
-  const used = [...codeOf(path.join(ROOT, "scripts/build.mjs")), ...["groups", "places", "countries", "stocks"].map((f) => path.join(ROOT, "config", `${f}.json`))];
-  return hash([JSON.stringify([[...fix.remove].sort(), [...fix.notes]]), ...used.map((f) => fs.readFileSync(f, "utf8"))].join("\n"), 8);
+  return hash([JSON.stringify([[...fix.remove].sort(), ...[fix.notes, fix.changes, fix.again].map((list) => [...list])]), ...usedFiles().map((f) => fs.readFileSync(f, "utf8"))].join("\n"), 8);
 }
 const sizeOf = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).reduce((n, e) => n + (e.isFile() ? fs.statSync(path.join(e.parentPath || e.path, e.name)).size : 0), 0);
 const sizesOf = () => {
@@ -80,7 +81,7 @@ export function addOldDays({ out, stories, make, fix, room }) {
   for (const [i, [day, name]] of fit.entries()) {
     if (missing.includes(day)) {
       try {
-        const { files, part } = make(readDay(day, fix.remove));
+        const { files, part } = make(readDay(day, fix));
         // (its size: with the day's part of the words and ids, which is about as big as they are)
         sizes[name] = writeAll(name, { ...files, [PART]: zlib.gzipSync(JSON.stringify(part)) });
         made++;

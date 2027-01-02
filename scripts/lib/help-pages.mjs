@@ -103,7 +103,7 @@ ${credits}
       slug: "editorial-policy",
       title: "Editorial Policy · संपादकीय नीति",
       hi: `<h1>संपादकीय नीति</h1>
-<p><i>आखिरी बदलाव: 26 दिसंबर 2026</i></p>
+<p><i>आखिरी बदलाव: 2 जनवरी 2027</i></p>
 <h2>हम कौन हैं</h2>
 <p><b>The Simplest News</b> (${site.domain})${name ? ` · <b>${titleHi}:</b> ${name}` : ""}। साइट पर छपने वाली हर खबर की ज़िम्मेदारी संपादक की है। संपर्क: ${mail}</p>
 <h2>हम क्या छापते हैं</h2>
@@ -115,17 +115,18 @@ ${credits}
 <li>हर 30 मिनट में हमारा रोबोट नई हेडलाइन इकट्ठा करता है।</li>
 <li>Google Gemini (AI) हर हेडलाइन को हमारे विषयों में बांटता है (Gemini व्यस्त हो तो Cloudflare के मुफ़्त AI); बाकी छोड़ दी जाती हैं।</li>
 <li>Gemini (व्यस्त हो तो ${backup}) मूल खबर पढ़कर सबसे छोटा शीर्षक, एक छोटा पैराग्राफ़ और 15 सवालों के छोटे जवाब (क्या, कौन, किसे, किसका, कब, क्यों, कौन-सा, कहां, कैसे, कितने, कितना, कितने समय तक, कितनी बार, कितनी दूर, कितना पुराना) हिंदी और अंग्रेज़ी में लिखता है — सिर्फ़ मूल खबर की बातों से। जो बात मूल खबर में नहीं है, वहां “जानकारी नहीं” लिखा होता है।</li>
+<li>Google का एक और AI ज़्यादातर नए सार मूल खबर से दोबारा मिलाता है। उसे जो गलतियां मिलती हैं, उनमें से ज़्यादातर ठीक कर दी जाती हैं।</li>
 <li>हर खबर के साथ उसका स्रोत और मूल खबर का लिंक होता है।</li>
 </ol>
-<p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Mistral या Google का Gemma) आसान शब्दों में लिखता है, और खबर खोलने पर उसका छोटा पैराग्राफ़ और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
+<p>छोटे सार AI लिखता है और वे अपने-आप छपते हैं: छपने से पहले कोई व्यक्ति हर सार नहीं जांचता। इसीलिए हर खबर के साथ मूल खबर का लिंक है। खोज के नतीजों में दूसरी वेबसाइटों की खबरों की हेडलाइन भी AI (Google का Gemma या Mistral) आसान शब्दों में लिखता है, और खबर खोलने पर उसका छोटा पैराग्राफ़ और जवाब भी; असली हेडलाइन और पूरी खबर उसी वेबसाइट पर है।</p>
 <h2>सच्चाई और निष्पक्षता</h2>
 <p>हम अपनी राय नहीं जोड़ते, और वो बात नहीं लिखते जो मूल खबर में नहीं है। राजनीति में हम किसी का पक्ष नहीं लेते। एक ही खबर कई वेबसाइटें छापें, तो हम उसे एक ही बार दिखाते हैं — ज़्यादातर सबसे नई वेबसाइट के हिसाब से, और उन सबके लिंक के साथ। दूसरी वेबसाइट से लिए गए जवाब के साथ उसका नाम होता है। मिलती-जुलती खबरें हमारा रोबोट ढूंढता है। उनमें से किन खबरों में एक ही बात है, यह Google Gemini (AI) तय करता है।</p>
 <h2>गलती सुधार</h2>
-<p>गलती दिखे तो खबर का लिंक ${mail} पर भेजें। हम 24 घंटे में जवाब देने की कोशिश करते हैं। गलत सार पर सबसे ऊपर तारीख के साथ <b>सुधार</b> लिखा जाता है; अगर खबर ही गलत हो, तो उसे हटा दिया जाता है।</p>
+<p>गलती दिखे तो खबर का लिंक ${mail} पर भेजें। हम 24 घंटे में जवाब देने की कोशिश करते हैं। छोटी गलती सीधे ठीक की जाती है; बड़ी गलती ठीक करने पर खबर के सबसे ऊपर तारीख के साथ <b>सुधार</b> लिखा जाता है। अगर पूरा सार ही गलत हो, तो उसे दोबारा लिखा या हटा दिया जाता है।</p>
 <h2>स्वतंत्रता</h2>
 <p>कोई हमें कोई खबर छापने, बदलने या छिपाने के लिए पैसे नहीं देता। विज्ञापन Google AdSense के होते हैं; उनसे यह तय नहीं होता कि कौन-सी खबर छपेगी।</p>`,
       en: `<h1>Editorial Policy</h1>
-<p><i>Last updated: 26 December 2026</i></p>
+<p><i>Last updated: 2 January 2027</i></p>
 <h2>Who we are</h2>
 <p><b>The Simplest News</b> (${site.domain})${name ? ` · <b>${titleEn}:</b> ${name}` : ""}. The editor is responsible for everything the site publishes. Contact: ${mail}</p>
 <h2>What we publish</h2>
@@ -137,13 +138,14 @@ ${credits}
 <li>Every 30 minutes our robot collects new headlines.</li>
 <li>Google Gemini (AI) sorts each headline into our topics (when Gemini is busy, free AI on Cloudflare does it); the rest is left out.</li>
 <li>Gemini (or ${backup}, when Gemini is busy) reads the original article and writes the shortest headline, one short paragraph and short answers to 15 questions (what, who, whom, whose, when, why, which, where, how, how many, how much, how long, how often, how far and how old) in Hindi and English — using only facts from the original. When the original does not say something, the answer is “Not mentioned”.</li>
+<li>Another AI model from Google compares most new summaries with the original article once more. Most of the mistakes that it finds are corrected.</li>
 <li>Every story shows its source and links to the original article.</li>
 </ol>
-<p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Mistral or Google's Gemma) also writes the headlines of other websites' stories in simple words, and a short paragraph and the answers when you open one; the original headline and the full story are on that website.</p>
+<p>The short versions are written by AI and published automatically: a person does not check each one before it appears. That is why every story links to the original. In search results, AI (Google's Gemma or Mistral) also writes the headlines of other websites' stories in simple words, and a short paragraph and the answers when you open one; the original headline and the full story are on that website.</p>
 <h2>Accuracy and fairness</h2>
 <p>We add no opinions and nothing that the original story does not say. We don't take sides in politics. When several websites report the same news, we show it only once — mostly as the newest of them tells it, with the links of all. An answer that comes from another website has its name next to it. Our robot finds the stories that are alike, and Google Gemini (AI) decides which of them tell the same news.</p>
 <h2>Corrections</h2>
-<p>Found a mistake? Send the story's link to ${mail}. We aim to reply within 24 hours. A wrong summary gets a dated <b>Correction</b> note at its top; a story that is wrong as a whole is removed.</p>
+<p>Found a mistake? Send the story's link to ${mail}. We aim to reply within 24 hours. Small mistakes are simply put right; an important correction gets a dated <b>Correction</b> note at the top of the story. A story that is wrong as a whole is written again or removed.</p>
 <h2>Independence</h2>
 <p>No one pays us to publish, change or hide a story. Ads come from Google AdSense and don't decide which stories appear.</p>`,
     },

@@ -10,7 +10,8 @@ const what = process.argv[2];
 if (what === "get") await look();
 else if (what === "save") {
   try {
-    save(loadDB(), loadCorrections());
+    const db = loadDB();
+    save(db, loadCorrections(db.followed));
   } catch (e) {
     log(`[old] not saved, the next run tries again: ${e.message}`);
     process.exitCode = 1;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QUESTIONS } from "../scripts/lib/answers.mjs";
 import { areasOf, filledAnswers, groupsOf, joinNews, otherPapers } from "../scripts/lib/join.mjs";
-import { AGREE, SURE, dayOf, finder, groupsText, howFitting, readGroups } from "../scripts/lib/same.mjs";
+import { AGREE, ANYWHERE, SURE, dayOf, finder, groupsText, howFitting, readGroups } from "../scripts/lib/same.mjs";
 import { hash } from "../scripts/lib/util.mjs";
 import { HOUR, NONE, PAPERS, reports } from "./fixtures/reports.mjs";
 
@@ -165,6 +165,22 @@ test("'Where?' is not filled in from a report about another country than the one
   assert.equal(await filled(USA, INDIA, before("mint", "how_old")), "Before", "(only 'Where?')");
 });
 
+test("an answer that doesn't answer its question is not filled in: the next newspaper's answer is, else the gap stays", async () => {
+  const [power, way] = [["45 एचपी", "45 HP"], ["594 किमी", "594 km"]];
+  const part = (id, paper, share, how_far) => report(id, paper, 3, "bank", { share, s: "dup", dup: "a", answers: { how_far } });
+  const entry = ([hi, en], paper) => ({ [q("how_far")]: { hi, en, pub: PAPERS[paper] } });
+  const filled = async (before, ...parts) => {
+    const db = database(report("a", "ndtv", 1, "bank", { fill: { q: before } }), ...parts);
+    await joinNews(db, { onSite: ids("a"), ask: nobody });
+    return get(db, "a").fill?.q;
+  };
+  assert.deepEqual(await filled({}, part("b", "mint", 0.95, power), part("c", "tv9", 0.9, way)), entry(way, "tv9"));
+  assert.equal(await filled({}, part("b", "mint", 0.95, power)), undefined);
+  // the same for what was filled in until now by a report that has left the database
+  const silentPart = part("b", "mint", 0.95);
+  assert.deepEqual([await filled(entry(power, "toi"), silentPart), await filled(entry(way, "toi"), silentPart)], [undefined, entry(way, "toi")]);
+});
+
 test("what a report has filled in goes when this report isn't like the shown one", async () => {
   const odd = report("d", "toi", 3, "bank", { s: "dup", dup: "a", share: 0.3, answers: { how_long: ["दो दिन", "Two days"] }, img: "https://toi.example/d.jpg" });
   const fill = { q: { [q("how_long")]: { hi: "दो दिन", en: "Two days", pub: PAPERS.toi } }, img: { u: odd.img, pub: PAPERS.toi } };
@@ -213,17 +229,52 @@ test("the names in another newspaper's text stay with its link: the search and t
   for (const x of ["एसके करहले", "SK Karhale and 2 others", "Tata Steel's", "Bank", "India", now.en.p[0][1].split("**")[1], now.hi.p[0][1].split("**")[1]]) assert.ok(now.w.includes(x), x);
   assert.doesNotMatch(now.w.join(), /Agra|Friday|जानकारी|Not mentioned/, "place and day are not names");
   assert.doesNotMatch((await names({ answers: { ...answers, who: [NONE.hi, NONE.en] } })).w.join(), /जानकारी|Not mentioned/);
-  const before = await names({ answers, points: false });
+  const before = await names({ answers, points: 0 });
   assert.ok(before.w.includes(before.hi.q[0]) && before.w.includes(before.en.q[0]), "a story in the old form has no bold words: its answer to What?");
 });
 
 test("a newer report in the old form (without the paragraph) or with unreadable Hindi does not replace the text", async () => {
-  const db = database(report("a", "mint", 9, "bank"), report("b", "ndtv", 6, "bank", { points: false }));
+  const db = database(report("a", "mint", 9, "bank"), report("b", "ndtv", 6, "bank", { points: 0 }));
   await joinNews(db, { ask: silent });
   assert.deepEqual([get(db, "a").pub.en, get(db, "a").also.map((r) => r.pub.en)], ["Mint", ["NDTV"]]);
   const bad = database(report("a", "mint", 9, "bank"), report("b", "ndtv", 6, "bank", { bad: 1 }));
   assert.equal((await joinNews(bad, { ask: nobody })).joined, 0, "(it is written again first)");
   assert.equal(get(bad, "b").ck, undefined);
+});
+
+test("nobody can read the Hindi of the shown report: another newspaper's text goes in front, and the link to this one stays", async () => {
+  // a is the newest, and it is shown with broken Hindi; b and c tell the same news
+  const make = (...goods) => {
+    const a = report("a", "toi", 1, "bank", { bad: 1, tr: 3, ck: 2 });
+    const parts = goods.map(([id, paper, ago]) => report(id, paper, ago, "bank", { s: "dup", dup: "a", ck: 2 }));
+    Object.assign(a, { p0: Math.min(...[a, ...parts].map((s) => s.p)), also: parts.map(({ u, pub, p }) => ({ u, pub, p })) });
+    return database(a, ...parts);
+  };
+  const [b, c] = [["b", "mint", 9], ["c", "ndtv", 5]];
+  const db = make(b, c);
+  const broken = structuredClone(get(db, "a"));
+  await joinNews(db, { onSite: ids("a"), ask: nobody });
+  const story = get(db, "a");
+  assert.deepEqual([nameOf(story), story.bad, story.tr, story.also.map(nameOf)], ["c", undefined, 1, ["a", "b"]], "the newest of those that can be read");
+  assert.deepEqual([get(db, "c").u, get(db, "c").bad, get(db, "c").dup], [broken.u, 1, "a"]);
+  // the search finds the story by this report, too, but not by letters that nobody can read
+  const { h, w } = story.also[0];
+  assert.deepEqual(h, { hi: broken.a.en.h, en: broken.a.en.h });
+  assert.ok(w.includes(broken.a.en.q[1]) && !w.includes(broken.a.hi.q[1]), w);
+  const before = structuredClone(db.stories);
+  await joinNews(db, { onSite: ids("a"), ask: nobody });
+  assert.deepEqual(db.stories, before);
+  // one other text is enough, and the next report finds the story by it
+  const next = make(b);
+  next.stories.push(report("n", "tv9", 0.5, "bank"));
+  await joinNews(next, { onSite: ids("a"), ask: allSame });
+  assert.deepEqual([get(next, "n").dup, nameOf(get(next, "a"))], ["a", "n"]);
+  // without one it stays (the robot writes it again), and so do the stories of the editor and the older days
+  const shown = async (x, more) => (await joinNews(x, { onSite: ids("a"), ask: nobody, ...more }), nameOf(get(x, "a")));
+  assert.deepEqual([await shown(make(b)), await shown(make()), await shown(make(b), { leave: ids("a") }), await shown(make(b), { gone: ids("a") })], ["b", "a", "a", "a"]);
+  const old = make(["b", "mint", 2]);
+  get(old, "a").p = NOW - 30 * HOUR;
+  assert.equal(await shown(old, { since: NOW - 24 * HOUR }), "a");
 });
 
 test("Gemini decides: only the same news is joined, the next step of the matter stays a story of its own", async () => {
@@ -277,6 +328,24 @@ test("the words are far apart: nobody is asked for their sake", async () => {
   for (const x of [like(a, b), like(a, c)]) assert.ok(x > 0 && x < AGREE, `${x}`);
   const count = await joinNews(database(a, b), { ask: nobody });
   assert.deepEqual([count.compared, count.waiting, count.joined, b.ck], [2, 0, 0, 2]);
+});
+
+test("the same news on the pages of two districts: Gemini is asked when only the places differ, and the words never join them alone", async () => {
+  // Amar Ujala, 2 January 2027: "FIR against VDO and fireman in disproportionate assets case" (Prayagraj) and, five minutes
+  // before, "Cases against VDO and firefighter for disproportionate assets" (Kaushambi): 0.41 alike, 0.88 without the places
+  const make = (share) => ["prayagraj", "kaushambi"].map((d, i) => report("ab"[i], "mint", 9 - i, "bank", { share, loc: { c: "in", s: "up", d }, sc: "district" }));
+  const run = async (share, ask) => {
+    const db = database(...make(share));
+    const { asked, sure, waiting } = await joinNews(db, { ask });
+    return [asked, sure, waiting, get(db, "b").s].join();
+  };
+  const [a, b] = make(0.65);
+  const { like } = finder(database(a, b).stories);
+  assert.ok(like(a, b) < AGREE && like(a, b, true) > ANYWHERE, `${like(a, b)}, ${like(a, b, true)}`);
+  assert.deepEqual([await run(0.65, allSame), await run(0.65, allNew)], ["2,0,0,dup", "2,0,0,ok"]);
+  assert.deepEqual([await run(0.65, silent), await run(0.65, async (groups) => groups.map(() => "words"))], ["0,0,2,ok", "1,0,0,ok"]);
+  // "Congress celebrates 141st foundation day" in Jamtara and in Jawali: 0.78 without the places
+  assert.equal(await run(0.6, nobody), "0,0,0,ok");
 });
 
 test("no answer: the story waits for the next run, and the new ones go first then", async () => {
@@ -376,6 +445,26 @@ test("one answer alone is often wrong: two that agree decide, else a third one",
   assert.equal((await joinNews(db, { ask: async (groups) => (left-- > 0 ? allSame(groups) : null) })).joined, 1);
 });
 
+test("big news: three answers for the same are enough, also against more others, when the reports of both came out side by side", async () => {
+  // two stories with reports of so many hours ago, and how often Gemini has called them the same news and another one until now
+  const run = async (mine, theirs, same, other) => {
+    const story = (id, hours, seen) => hours.map((ago, i) => report(`${id}${i || ""}`, Object.keys(PAPERS)[i], ago, "bank", { share: 0.7, ck: 2, ...(i ? { s: "dup", dup: id } : { seen }) }));
+    const db = database(...story("a", mine, { x: [4, same, other] }), ...story("x", theirs, {}));
+    const count = await joinNews(db, { onSite: ids("a", "x"), ask: nobody });
+    return [count.joined, count.sure, get(db, "x").s].join();
+  };
+  // "Opposition questions new Delimitation Commission head", "Delimitation panel sparks political storm over picks"
+  assert.equal(await run([20, 16, 12], [19, 15, 11], 8, 18), "1,0,dup");
+  assert.equal(await run([20, 16, 12], [19, 15, 11], 3, 18), "1,0,dup");
+  assert.equal(await run([20, 16, 12], [19, 15, 11], 2, 9), "0,0,ok", "two answers are not enough against more others");
+  // "Ex-judge Satish Chandra Sharma heads Delimitation Commission" and "Opposition questions …" (1 and 35): one in seven at least
+  assert.equal(await run([20, 16, 12], [19, 15, 11], 3, 19), "0,0,ok", "after many answers a few are wrong by chance");
+  // "Ex-judge Satish Chandra Sharma heads Delimitation Commission", and later "Satish Sharma takes charge of Delimitation Commission"
+  for (const [first, then] of [[[20, 18, 16], [14, 12, 10]], [[14, 12, 10], [20, 18, 16]]]) assert.equal(await run(first, then, 6, 18), "0,0,ok", "the next step of the matter");
+  // of two reports each: three of four pairs in the same order are still side by side. More are not (here 7 of 9)
+  assert.deepEqual([await run([20, 12], [19, 11], 3, 9), await run([20, 16, 12], [19, 11, 10], 3, 9)], ["1,0,dup", "0,0,ok"]);
+});
+
 test("two stories stand in one group only because of a third one: when Gemini calls them the same, this counts, too", async () => {
   // "a" and "c" have one headline in common ("hi": 0.18 alike, "en": 0.10, that is hardly anything), "b" has something of both
   for (const [l, together] of [["hi", true], ["en", false]]) {
@@ -466,6 +555,36 @@ test("stories that the editor corrected, and those that leave the last 7 days, s
     await joinNews(known, { onSite: ids("a", "x"), ask: nobody, ...more });
     assert.deepEqual(["a", "x"].map((id) => get(known, id).s), ["ok", "ok"], Object.keys(more).join());
   }
+});
+
+test("a story is written again because its text told other news: it keeps its address, and the reports of the other news leave it", async () => {
+  // a's text told the news of the polls until now, like b and c. Its newspaper's article is about a fraud
+  const old = { s: "dup", dup: "a", ck: 2 };
+  const wrong = () => {
+    const [a, b, c] = [report("a", "mint", 9, "fraud", { alone: 1, seen: { x: [3, 1, 0] } }), report("b", "ndtv", 7, "polls", old), report("c", "tv9", 6, "polls", old)];
+    const fill = { q: { [q("how_old")]: { hi: "79", en: "79", pub: b.pub } } };
+    return [Object.assign(a, { p0: a.p, aka: ["b"], fill, also: [c, b].map((s) => ({ u: s.u, pub: s.pub, p: s.p })) }), b, c];
+  };
+  const x = () => report("x", "toi", 5, "polls", { share: 0.6, ck: 2, seen: { a: [3, 1, 0], other1: [2, 0, 1] } });
+  for (const leave of [ids(), ids("a")]) {
+    const db = database(...wrong(), x());
+    await joinNews(db, { onSite: ids("a", "x"), leave, ask: silent });
+    const [a, b, c] = ["a", "b", "c"].map((id) => get(db, id));
+    assert.deepEqual([a.s, nameOf(a), a.also, a.p0, a.aka, a.fill, a.seen, a.alone], ["ok", "a", undefined, undefined, undefined, undefined, undefined, undefined], "nothing of the polls is left in it");
+    assert.deepEqual([b.s, c.s, c.dup, nameOf(b), b.also.map(nameOf)], ["ok", "dup", "b", "c", ["b"]], "the two reports about the polls are one story at the address of the first one");
+    assert.deepEqual(get(db, "x").seen, { other1: [2, 0, 1] }, "the answers about the wrong text are forgotten");
+  }
+  // alone in its story: only the answers go
+  const [a] = wrong();
+  for (const k of ["p0", "aka", "fill", "also"]) delete a[k];
+  const single = database(a, x());
+  await joinNews(single, { onSite: ids("a", "x"), ask: silent });
+  assert.deepEqual([nameOf(a), a.seen, a.alone, get(single, "x").seen], ["a", undefined, undefined, { other1: [2, 0, 1] }]);
+  // the new text tells the same news as another report there: this one stays
+  const db = database(...wrong().slice(0, 2), report("c", "tv9", 6, "fraud", old));
+  await joinNews(db, { onSite: ids("a"), leave: ids("a"), ask: silent });
+  const polls = db.stories.find((s) => nameOf(s) === "b");
+  assert.deepEqual([nameOf(get(db, "a")), get(db, "a").also.map(nameOf), polls.s, polls.also], ["c", ["a"], "ok", undefined], "(the newer one is shown, as always)");
 });
 
 test("a report that was never written, because it had the same title, is a part of its story, too", async () => {
@@ -819,9 +938,9 @@ test("how well a report tells the news of its story: it is like the others, in i
 
 test("the shown report is the newest of those that fit well; one that is told from the side only when it is much newer", async () => {
   const main = [["Modi opens long bridge in Hapur", "मोदी हापुड़ लंबा पुल उद्घाटन"], ["PM Modi opens long bridge in Hapur", "पीएम मोदी हापुड़ लंबा पुल उद्घाटन"], ["Long bridge in Hapur: Modi opens it", "हापुड़ लंबा पुल मोदी उद्घाटन"]];
-  const shown = async (head, newer, paragraph = [true, true]) => {
+  const shown = async (head, newer, sentences = [3, 3]) => {
     const db = database(...[...main, head].map(([en, hi], i) => {
-      const s = report(`r${i}`, Object.keys(PAPERS)[i], i < 3 ? 33 - i : 31 - newer, "bank", { ck: 2, points: paragraph[i < 3 ? 0 : 1], ...(i ? { s: "dup", dup: "r0" } : {}) });
+      const s = report(`r${i}`, Object.keys(PAPERS)[i], i < 3 ? 33 - i : 31 - newer, "bank", { ck: 2, points: sentences[i < 3 ? 0 : 1], ...(i ? { s: "dup", dup: "r0" } : {}) });
       [s.a.en.h, s.a.hi.h] = [en, hi];
       return s;
     }));
@@ -833,8 +952,12 @@ test("the shown report is the newest of those that fit well; one that is told fr
   assert.deepEqual([await shown(half, 0.1), await shown(half, 2), await shown(half, 4), await shown(half, 24)], ["r2", "r2", "r3", "r3"]);
   assert.deepEqual([await shown(side, 0.1), await shown(side, 12), await shown(side, 17)], ["r2", "r2", "r3"]);
   // the old form (without the paragraph) counts less than the new one, but a report isn't shown only because it has the new form
-  assert.deepEqual([await shown(main[0], 6, [true, false]), await shown(main[0], 24, [true, false])], ["r2", "r3"]);
-  assert.deepEqual([await shown(half, 0.1, [false, true]), await shown(side, 0.1, [false, true])], ["r3", "r2"]);
+  assert.deepEqual([await shown(main[0], 6, [3, 0]), await shown(main[0], 24, [3, 0])], ["r2", "r3"]);
+  assert.deepEqual([await shown(half, 0.1, [0, 3]), await shown(side, 0.1, [0, 3])], ["r3", "r2"]);
+  // so does one sentence ("Japan's SMBC to take control of Yes Bank", six hours after a report with four); two count less than
+  // three, and four as much as three
+  assert.deepEqual([await shown(good, 6, [4, 1]), await shown(good, 24, [4, 1])], ["r2", "r3"]);
+  assert.deepEqual([await shown(good, 4, [3, 2]), await shown(good, 8, [3, 2]), await shown(good, 1, [4, 3])], ["r2", "r3", "r3"]);
 });
 
 test("the shown report stays when another one is hardly better: two reports don't take turns", async () => {
@@ -853,9 +976,9 @@ test("the shown report stays when another one is hardly better: two reports don'
 });
 
 test("prices, markets and the weather: the newest report is shown, although the morning's reports are more like each other", async () => {
-  // three reports in the morning, and one in the evening that has only a few words in common with them
+  // three reports in the morning, and one in the evening that has only a few words in common with them, and only one sentence
   const shown = async (subject, first = "") => {
-    const list = ["mint", "ndtv", "toi", "tv9"].map((paper, i) => report(`r${i}`, paper, [9, 8.5, 8, 5][i], "gold", { share: i < 3 ? (first && !i ? 0.5 : 0.9) : 0.2, ck: 2, ...(i ? { s: "dup", dup: "r0" } : {}) }));
+    const list = ["mint", "ndtv", "toi", "tv9"].map((paper, i) => report(`r${i}`, paper, [9, 8.5, 8, 5][i], "gold", { share: i < 3 ? (first && !i ? 0.5 : 0.9) : 0.2, points: i < 3 ? 3 : 1, ck: 2, ...(i ? { s: "dup", dup: "r0" } : {}) }));
     list.forEach((s, i) => (s.a.en.h = `${subject} ${i < 3 ? s.a.en.h : "end the day higher after all"}`));
     if (first) list[0].a.en.h = first;
     const db = database(...list);

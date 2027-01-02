@@ -90,7 +90,7 @@ refreshTimes();
 // "loc" on this phone = their own place: typed, tapped or found with GPS (panel.js). Until there is one, "locGuess" is a
 // rough guess from their internet address (approx). It is shown as a question ("Jaipur?"), looked up again after a day
 // (so it changes when the answer changes) and forgotten after 7 days. It never replaces the reader's own place.
-const PLACE_V = 2; // the version of a saved place: one from before is repaired once
+const PLACE_V = 3; // the version of a saved place: one from before is repaired once
 const DAY = 86400e3;
 let own = store.get("loc", null);
 if (own?.approx) store.set("loc", (own = null)); // (before, a guess was kept there for ever: now it is asked for again)
@@ -131,7 +131,9 @@ function guessFromInternet() {
   return (asking ||= (async () => {
     try {
       const r = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en", { signal: AbortSignal.timeout?.(8000) });
-      const l = await fromBDC(await r.json());
+      let l = await fromBDC(await r.json());
+      // (it puts Makrana in the district Nagaur, where it was before: place.js knows the new district and its names)
+      if (l?.d && (await placesData()).moved[l.s]?.[`${l.d}/${l.t || l.l}`]) l = (await (await placeModule())?.fixLoc(l).catch(() => null)) || l;
       if (l && !own) store.set("locGuess", (guess = l));
     } catch {}
     if (!own) loc = guessDays() < 7 ? guess : null;
@@ -275,7 +277,7 @@ function inTab(it, tab) {
   if (!loc || loc.c !== "in") return false;
   return tab === "state" ? ofState(it) : ofDistrict(it);
 }
-// ps: the places that only other newspapers with the same news name
+// ps: the other districts of a story about several, and the places that only other newspapers with the same news name
 const placesOf = (it) => [it.p, ...(it.ps || []).map((x) => x.split("/"))];
 const ofState = (it) => placesOf(it).some(([s]) => s === loc.s);
 const ofDistrict = (it) => !!loc.d && placesOf(it).some(([s, d]) => s === loc.s && d === loc.d);
@@ -390,7 +392,7 @@ function order(items) {
 function arrange(items) {
   // a district with little news: its own stories first, then its state's
   if (list.fill) return [...order(items.filter(ofDistrict)), ...order(items.filter((it) => !ofDistrict(it)))];
-  const ext = extItems();
+  const ext = extItems(items);
   if (!searching() || !list.rank) return order([...items, ...ext]);
   const by = new Map();
   for (const it of items) {
@@ -1253,7 +1255,9 @@ async function simplify(news) {
     const data = await r.json().catch(() => null);
     if (!r.ok || !Array.isArray(data?.items)) throw new Error(String(r.status));
     const at = Date.now();
-    todo.forEach((h, i) => simple.got.set(simpleKey(h, l), [typeof data.items[i] === "string" ? data.items[i] : "", at])); // "" = keep the website's own
+    // "" = keep the website's own; false = no AI had time for it: once more in a minute
+    todo.forEach((h, i) => data.items[i] === false || simple.got.set(simpleKey(h, l), [typeof data.items[i] === "string" ? data.items[i] : "", at]));
+    if (data.items.includes(false)) simple.pause = at + 60e3;
     store.set("oxSimple", [...simple.got].slice(-400).map(([k, [v, t]]) => [k, v, t]));
   } catch {
     simple.pause = Date.now() + 60e3; // the Worker is busy or away: the websites' own headlines, and again in a minute
@@ -1444,21 +1448,33 @@ async function outside(again = false) {
   ox.state = "fail";
   drawOx();
 }
-// Other websites' news as list items (search only, World and Country tabs: it has no state or district)
+// Other websites' news as list items (search only, World and Country tabs: it has no state or district). items: our own
+// stories in the list. When the news of a topic's link is on our site, our story is shown, not the link
 const extId = (u) => `x${[...u].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
-function extItems() {
+function extItems(items) {
   if (!searching() || PLACE_TABS.has(list.tab)) return [];
   const ours = new Set(list.loaded.map((it) => it.u).filter(Boolean)); // already on our site, with its answers
-  const now = Math.round(Date.now() / 1000);
+  const shown = new Set(items.map((it) => it.i));
+  // Google doesn't say when a topic's news came out. Where we know it, it was 1 to 69 hours ago, and half of the news was more
+  // than 12 hours old. So news without a time stands below our stories of the last 12 hours, and above the older ones
+  const unknown = Math.round(Date.now() / 1000) - 12 * 3600;
+  const times = new Map(ox.items.map((n) => [n.u, n.t])); // (GDELT may know the time of a topic's link)
   const seen = new Set();
   const out = [];
-  for (const n of [...(ox.trend?.news || []).map((n) => ({ ...n, tr: 1 })), ...ox.items]) {
-    if (!n.u || seen.has(n.u) || ours.has(n.u)) continue;
+  for (const n of [...(ox.trend?.news || []).map((n) => ({ t: times.get(n.u), ...n, tr: 1 })), ...ox.items]) {
+    if (!n.u || seen.has(n.u)) continue;
     seen.add(n.u);
-    const t = n.t || now; // Google Trends' news is about now
-    if (!dayWanted(istDay(t * 1000))) continue;
+    const own = n.our?.[lang];
+    if (own ? shown.has(own.i) : ours.has(n.u)) continue;
+    const t = (own || n).t || 0;
+    if (t ? !dayWanted(istDay(t * 1000)) : list.day !== "all") continue;
+    if (own) {
+      shown.add(own.i);
+      out.push(own);
+      continue;
+    }
     const s = simpleOf(n.h); // the headline in simple words (the website's own one is the tooltip)
-    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t, t0: n.t || 0, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
+    out.push({ web: 1, tr: n.tr, i: extId(n.u), u: n.u, src: n.src, t: t || unknown, t0: t, h: s || n.h, h0: n.h, ho: s ? n.h : "", g: ["_web"], m: 0, p: [] });
   }
   return out;
 }

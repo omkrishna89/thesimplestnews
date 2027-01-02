@@ -160,7 +160,7 @@ const one = async (s) => {
 
 test("Gemini is asked for the group first, then the points, the headline and the 15 answers in the reader's order", () => {
   const { properties, propertyOrdering, required } = requestBody([story], 1).generationConfig.responseSchema.properties.stories.items;
-  assert.deepEqual(propertyOrdering.slice(0, 5), ["n", "groups", "day_said", "hi", "en"], "the group decides whether anything is written; then the day, before the text");
+  assert.deepEqual(propertyOrdering.slice(0, 6), ["n", "title", "groups", "day_said", "hi", "en"], "which story it is; the group decides whether anything is written; then the day, before the text");
   assert.deepEqual([...required].sort(), Object.keys(properties).sort(), "every field is asked for");
   const asked = ["what", "who", "whom", "whose", "when", "why", "which", "where", "how", "how_many", "how_much", "how_long", "how_often", "how_far", "how_old"];
   for (const l of ["hi", "en"]) assert.deepEqual(properties[l].propertyOrdering, ["easy", "points", "h", ...asked], "the hard words right before the text they are kept out of");
@@ -187,7 +187,9 @@ test("the instructions' examples are complete, clean answers in the exact shape 
   for (const example of examples) {
     assert.deepEqual(Object.keys(example), shape.propertyOrdering);
     for (const l of ["hi", "en"]) assert.deepEqual(Object.keys(example[l]), shape.properties[l].propertyOrdering);
-    const r = fresh.clean(example, { published: Date.parse("2026-03-05T03:40:00Z") }); // the checks for Gemini's answers change nothing in it
+    const names = { title: "Ratanvan रतनवन Tejvan तेजवन", text: "Tarulata Bijlani तरुलता बिजलानी, Damyanti Kolhatkar दमयंती कोल्हटकर. ".repeat(6) };
+    const r = fresh.clean(example, { ...names, published: Date.parse("2026-03-05T03:40:00Z") }); // the checks for Gemini's answers change nothing in it
+    if (/Ratanvan|Tejvan/.test(JSON.stringify(example.en))) assert.equal(fresh.clean(example, { title: "Cheats in Indore", text: names.text.replace(/[A-Z]\S+|[त-ब]\S+/g, "") }), null, "the example's names belong to no other story");
     assert.deepEqual(r.groups, example.groups);
     for (const l of ["hi", "en"]) {
       assert.deepEqual(r[l].p, example[l].points.map((x) => [x.label, x.text]));
@@ -206,6 +208,26 @@ test("the instructions' examples are complete, clean answers in the exact shape 
   assert.equal(new Set(labels).size, labels.length, "only the first label repeats: a small AI copies labels it sees twice");
 });
 
+test("a real person who has a name from the examples is no copy of the example", () => {
+  const s = answer.stories[0];
+  const a = { ...s, hi: { ...s.hi, h: "संगीता बिजलानी से 40 लाख की ठगी" }, en: { ...s.en, h: "Cheats take ₹40 lakh from Sangeeta Bijlani" } };
+  assert.equal(fresh.clean(a, { ...story, title: "Actor Sangeeta Bijlani loses Rs 40 lakh to cyber cheats", published: Date.now() })?.en.h, a.en.h);
+});
+
+test("each entry repeats its story's title: an entry with another story's title is not used for this one", async () => {
+  const titles = ["Pond auctioned in Ahmadpur", "Bridge opens in Barabanki", "Two held for bank fraud", "Ponds of the state are counted"];
+  const stories = titles.map((title) => ({ ...story, title }));
+  const entry = (n, title, h) => ({ ...answer.stories[0], n, ...(title === undefined ? {} : { title }), en: side(`text ${h}`) });
+  const heads = async (list) => {
+    globalThis.fetch = async () => ok({ stories: list });
+    return (await fresh.summarize(stories)).results.map((r) => r?.en.h.slice(5));
+  };
+  assert.deepEqual(await heads([entry(1, "Pond auctioned in Ahmadpur", "one"), entry(2, "“Bridge opens in", "two"), entry(3, undefined, "three"), entry(4, "Something else", "four")]), ["one", "two", "three", "four"], "right, without a title, or with one that nobody has: the number counts");
+  // the second and the third entry have changed their places, and the first story has none
+  assert.deepEqual(await heads([entry(1, "Bridge opens in Barabanki", "two"), entry(2, "Two held for bank", "three"), entry(3, "Bridge opens in Barabanki", "again")]), [undefined, "two", "three", undefined]);
+  assert.match(requestBody(stories).systemInstruction.parts[0].text, /"title" = the first 4 words of the story's line "Title", copied exactly/);
+});
+
 test("'When?' is answered only when the text itself tells the day, and always with the date", async () => {
   const s = answer.stories[0];
   const published = Date.parse("2026-12-24T20:12:00Z"); // Friday 25 December, 1:42 am in India
@@ -216,6 +238,7 @@ test("'When?' is answered only when the text itself tells the day, and always wi
   };
   const say = (hi, en) => ({ hi: { ...s.hi, when: hi }, en: { ...s.en, when: en } });
   assert.deepEqual(await when({ ...say("गुरुवार को", "On Thursday"), day_said: "गुरुवार को" }), ["गुरुवार, 24 दिसंबर को", "On Thursday, 24 December"]);
+  assert.deepEqual(await when({ ...say("बुधवार, 24 दिसंबर को", "On Wednesday, 24 December"), day_said: "बुधवार को" }), ["बुधवार, 23 दिसंबर को", "On Wednesday, 23 December"], "the article's weekday is right, not the AI's sum");
   assert.deepEqual(await when({ ...say("24 दिसंबर 2026", "Thursday, 24 December 2026"), day_said: "" }), ["जानकारी नहीं", "Not mentioned"], "the website's own date is not the day of the event");
   assert.deepEqual(await when({ ...say("24 दिसंबर", "24 December"), day_said: "Updated Thu, 24 Dec 2026 10:42 PM IST" }), ["जानकारी नहीं", "Not mentioned"], "nor is its time stamp");
   assert.deepEqual(await when(say("24 दिसंबर", "24 December")), ["24 दिसंबर", "24 December"], "without the field the answer stays");
@@ -367,6 +390,25 @@ test("How many? counts people or things, never days or a 216th meeting; How old?
   assert.equal((await of("how_old", "68 years old", "", { how_long: "3 days" }))[0], "68 years old");
 });
 
+test("the answers of both languages are put right together: other kinds of words, wrong weekdays, the day in the headline", async () => {
+  const s = answer.stories[0];
+  const published = Date.parse("2027-01-01T21:47:00Z"); // Saturday 2 January, 3:17 am in India
+  const read = async (k, en, hi, { h = [s.en.h, s.hi.h], ...more } = {}) => {
+    globalThis.fetch = async () => ok({ stories: [{ ...s, en: { ...s.en, h: h[0], [k]: en }, hi: { ...s.hi, h: h[1], [k]: hi }, ...more }] });
+    const r = (await fresh.summarize([{ ...story, published }])).results[0];
+    return [r.en.q[QUESTIONS.indexOf(k)], r.hi.q[QUESTIONS.indexOf(k)]];
+  };
+  const nothing = ["Not mentioned", "जानकारी नहीं"];
+  assert.deepEqual(await read("how_far", "45 HP", "45 एचपी"), nothing);
+  assert.deepEqual(await read("how_many", "₹10,000 fine amount", "10,000 रुपये जुर्माना"), nothing);
+  const taken = ["₹75,000 taken, ₹65,000 saved", "75,000 ठगे, 65,000 रुपये रुके"];
+  assert.deepEqual(await read("how_many", ...taken), taken, "one language doesn't fail: both stay");
+  assert.deepEqual(await read("when", "Wednesday, 31 December", "बुधवार, 31 दिसंबर 2026"), ["31 December", "31 दिसंबर 2026"], "(a Thursday)");
+  const h = ["Delhi census starts Jan 10 with caste count", "दिल्ली में 10 जनवरी से जनगणना, पहली बार जातिगत गिनती"];
+  assert.deepEqual(await read("when", "10 January 2027", "10 जनवरी 2027", { h, day_said: "" }), ["From Sunday, 10 January", "रविवार, 10 जनवरी से"]);
+  assert.deepEqual(await read("when", "Tuesday, 5 January", "मंगलवार, 5 जनवरी", { h, day_said: "Tuesday" }), ["Tuesday, 5 January", "मंगलवार, 5 जनवरी"]);
+});
+
 test("a place in English is in English letters, or left out", async () => {
   const r = await one({ ...answer.stories[0], spot: "सदर अस्पताल", spot_hi: "सदर अस्पताल", place: "Zaidpur" });
   assert.deepEqual([r.place.spot, r.place.spot_hi, r.place.local], ["", "सदर अस्पताल", "Zaidpur"]);
@@ -389,7 +431,7 @@ test("news for none of the site's groups: Gemini writes nothing, and the robot i
   assert.deepEqual(await one({ ...empty, groups: ["other"] }), { other: true });
   assert.equal(await one({ ...empty, groups: ["politics"] }), null, "a story of ours without its text is written again later");
   assert.equal(await one({ ...empty, groups: [] }), null);
-  // a story from the news feed of one of the site's groups stays on the site in any case, so it is always written
+  // a story that is on the site already stays there in any case, so it is always written
   const user = (s) => requestBody([s], 1).contents[0].parts[0].text;
   assert.match(user({ ...story, always: true }), /Always write: yes/);
   assert.doesNotMatch(user(story), /Always write/);
