@@ -22,6 +22,13 @@ export function loadDB() {
   db.seen ||= {};
   db.feeds ||= {};
   db.names ||= {};
+  // (a story without its texts would stop the building of the website, in every run: it is written again)
+  const isWhole = (v) => Boolean(v?.h && Array.isArray(v.q));
+  for (const s of db.stories.filter((s) => s.a && !(isWhole(s.a.hi) && isWhole(s.a.en)))) {
+    log(`[check] the text of ${s.id} is damaged: taken out`);
+    delete s.a;
+    if (s.s === "ok") Object.assign(s, { s: "new", tr: 0 });
+  }
   // (not inside the "try": a mistake here must stop the run, not start with an empty database)
   const n = repairPlaces(db);
   if (n) log(`[places] ${n} saved stories had another spelling of a district, or one that is not in their state: put right`);

@@ -122,9 +122,12 @@ test("another number needs a proof that says what it counts, and when", () => {
   const upi = () => other("UPI sets a new record", "UPI handled 25.85 billion transactions in December. The old record was 25.47 billion transactions in October.", "यूपीआई का रिकॉर्ड", "UPI had 25.85 billion transactions in December");
   const m = { lang: "en", kind: "number", ours: "25.85 billion", right: "25.47 billion" };
   for (const article of ["25.47 billion", "25.47 billion transactions"]) assert.match(use(upi(), { ...m, article }), /the proof is only a number/);
-  assert.match(use(upi(), { ...m, article: "The old record was 25.47 billion transactions in October" }), /about another time/);
+  for (const kind of ["number", "who", "headline", "other"]) {
+    assert.match(use(upi(), { ...m, kind, article: "25.47 billion" }), /the proof is only a number/, kind);
+    assert.match(use(upi(), { ...m, kind, article: "The old record was 25.47 billion transactions in October" }), /about another time/, kind);
+  }
   const wrong = () => other("UPI sets a new record", "UPI handled 25.85 billion transactions in December.", "यूपीआई का रिकॉर्ड", "UPI had 25.47 billion transactions in December");
-  assert.equal(use(wrong(), { ...m, ours: "25.47 billion", right: "25.85 billion", article: "UPI handled 25.85 billion transactions in December" }), "25.85 billion");
+  for (const kind of ["number", "other"]) assert.equal(use(wrong(), { ...m, kind, ours: "25.47 billion", right: "25.85 billion", article: "UPI handled 25.85 billion transactions in December" }), "25.85 billion", kind);
   // (a lost zero is another thing: there the number alone is a proof)
   const zero = other("Road", "The road costs Rs 300 crore.", "सड़क", "Road for ₹30 crore");
   assert.equal(use(zero, { lang: "en", kind: "number", ours: "₹30 crore", right: "₹300 crore", article: "Rs 300 crore" }), "₹300 crore");

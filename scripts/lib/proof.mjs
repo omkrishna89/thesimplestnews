@@ -226,7 +226,9 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   // Another number than ours (not ours with a lost zero or another unit) can be the article's number for something else: "25.85
   // billion transactions in December" is not its "25.47 अरब", which it tells about October. So the proof must say what it counts
   const isShifted = said.all.some((x) => now.all.some((y) => Math.round(Math.log10(y / x)) && Math.abs(Math.log10(y / x) - Math.round(Math.log10(y / x))) < 0.06));
-  if (kind === "number" && !isShifted) {
+  // (whatever the answer calls the mistake: the same exchange can come as "who", "headline" or "other")
+  const isOther = kind !== "day" && now.all.some((x) => !said.all.some((y) => near(x, y)));
+  if ((kind === "number" || isOther) && !isShifted) {
     if (quoted.rest.split(" ").filter((w) => /[\p{L}\p{M}]{2}/u.test(w)).length < 2) return "the proof is only a number";
     const months = own.filter((t) => t.includes(from)).flatMap(monthsIn);
     if (months.length && !monthsIn(article).some((m) => months.includes(m))) return "the proof is about another time";

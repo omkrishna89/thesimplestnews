@@ -54,7 +54,7 @@ const HINDI = [
 // for stories about fake websites
 const ADDRESS =
   "(?:[ap]?m|com|org|net|gov|nic|edu|ac|co|in|ai|io|uk|us|eu|it|de|fr|jp|cn|ru|ca|au|ae|sg|my|tv|me|ly|gg|fm|to|bd|np|pk|lk|app|apk|exe|pdf|zip|js|jpg|png|doc|xls|" +
-  "online|site|shop|store|live|news|info|xyz|top|vip|pro|biz|icu|fun|fit|cc|tk|ml|pw)$";
+  "online|site|shop|store|live|news|info|xyz|top|vip|pro|biz|icu|fun|fit|inc|bot|one|cc|tk|ml|pw)$";
 const ENGLISH = [
   // a sign of another language or a piece of a word behind the sentence: "camp.ﺔ", "water**.ot", "developments.es", "**Ratlam**.ecosystem"
   [/(?<=[.!?])(?:[^\p{Script=Latin}\p{Script=Common}]+|\s+[^\p{Script=Latin}\p{Script=Common}\p{Script=Devanagari}]+)$/u, ""],

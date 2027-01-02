@@ -361,6 +361,18 @@ test("a news database that is there but broken stops the run; none at all is a n
   assert.throws(loadDB, /could not read/);
 });
 
+test("a story with a damaged text doesn't stop the run: it is written again, and the others stay", () => {
+  const list = [story("good", "2026-03-15"), story("half", "2026-03-15"), story("hidden", "2026-03-15", { s: "dup", dup: "good" }), story("plain", "2026-03-15", { s: "dup", dup: "good", a: undefined })];
+  delete list[1].a.en.q;
+  delete list[2].a.hi;
+  fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(process.env.DATA_DIR, "db.json.gz"), zlib.gzipSync(JSON.stringify(dbOf(list))));
+  const [good, half, hidden, plain] = loadDB().stories;
+  assert.equal(good.a.en.h, list[0].a.en.h);
+  assert.deepEqual([half.s, half.a, half.tr], ["new", undefined, 0]);
+  assert.deepEqual([hidden.s, hidden.a, plain.s], ["dup", undefined, "dup"]);
+});
+
 // ---------- the older days on the website ----------
 const out = path.join(tmp, "site");
 let made = [];

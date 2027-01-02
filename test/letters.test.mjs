@@ -156,7 +156,7 @@ test("pieces of words, the paragraph's topic and the code of a web page go", () 
   };
   for (const [was, now] of Object.entries(sentences)) assert.equal(fixed("en", "p", was), now);
   assert.equal(fixed("en", 8, "By hitting a 5 percent upper circuit.jou"), "By hitting a 5 percent upper circuit.");
-  for (const s of ["They met U.S. troops", "It opens at 10 a.m. today", "Watch it on Character.ai", "The file is called Happy New Year.apk", "The fake website is pmkisanhelp.top", "50 gyms opened by Cult.fit", "Startup Sugar.fit", "Write to **help@iitk.ac.in**", "He bought an iPhone", "She has passed the B.ed", "It was opened by Prof. Ram Singh"]) assert.equal(fixed("en", "p", s), s);
+  for (const s of ["They met U.S. troops", "It opens at 10 a.m. today", "Watch it on Character.ai", "The file is called Happy New Year.apk", "The fake website is pmkisanhelp.top", "50 gyms opened by Cult.fit", "Startup Sugar.fit", "The bot is called Perplexity.bot", "It was made by Agents.inc", "Write to **help@iitk.ac.in**", "He bought an iPhone", "She has passed the B.ed", "It was opened by Prof. Ram Singh"]) assert.equal(fixed("en", "p", s), s);
   assert.equal(fixed("hi", "p", ");</text> इन पैसों से महिलाओं ने **582 बसें** खरीदी हैं।"), "इन पैसों से महिलाओं ने **582 बसें** खरीदी हैं।");
   assert.equal(fixed("hi", "p", "); इस प्रोजेक्ट की लागत **9,596 करोड़ रुपये** है।"), "इस प्रोजेक्ट की लागत **9,596 करोड़ रुपये** है।");
   const a = story({}, {}, { hi: { p: [["स्थिति क्या है}],", "हालात सामान्य हैं।"]] } });
