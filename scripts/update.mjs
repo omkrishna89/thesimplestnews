@@ -22,9 +22,10 @@ import { daysOf, forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
 import { COVERED, districtSlug, placeSlug, stateCode } from "./lib/places.mjs";
 import { updateTrends } from "./lib/trends.mjs";
-import { fixAmounts } from "./lib/amounts.mjs";
-import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
+import { contradictions } from "./lib/amounts.mjs";
+import { fixSmall, isCut, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
 import { plainWords } from "./lib/plain-words.mjs";
+import { ownText, repairTexts, TEXT_CHECK } from "./lib/repair.mjs";
 import { mixedUp } from "./lib/mixed.mjs";
 import { fixOffices, learnOffices } from "./lib/offices.mjs";
 import { correct } from "./lib/proof.mjs";
@@ -698,6 +699,7 @@ async function writeStories(maxRequests, geminiOff = false) {
     runStats.mixed += mixed.length;
     const better = []; // single wrong words that were replaced by the article's own
     const sums = []; // … and wrong amounts
+    const unsure = []; // what can't be used: an amount that is said in two ways, or a sentence that stops in the middle
     const fresh = []; // the stories with a new text, each with its article
     answered.forEach((r, j) => {
       const s = batch[j];
@@ -719,13 +721,18 @@ async function writeStories(maxRequests, geminiOff = false) {
       if (!r.groups.length && (out.cf || onceMore(s))) r.groups = s.a?.g || s.sg || []; // (none given: those it had, or those from Gemini's sorting)
       delete s.cfx;
       better.push(...said(s, fixWords(r, own, wordsKnown())));
-      sums.push(...said(s, fixAmounts(r, own)));
+      sums.push(...said(s, repairTexts({ a: r, p: s.p }, own)));
+      const two = contradictions(r, own).map((x) => `${x.join(" <> ")} (${s.id})`);
+      if (isCut(r)) two.push(`half a sentence (${s.id})`);
+      unsure.push(...two);
+      if (two.length && s.tr < 2) return; // (written once more; the second answer is taken as it is)
       apply(s, r, out.model);
       if (s.s === "ok") fresh.push({ s, article, isNew });
     });
     secondReading(fresh);
     if (better.length) log(`[ai] ${better.length} damaged words put right: ${better.join(", ")}`);
     if (sums.length) log(`[ai] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
+    if (unsure.length) log(`[ai] amounts said in two ways, and half sentences: ${unsure.join(", ")}`);
     runStats.words += better.length;
     runStats.amounts += sums.length;
     const written = answered.filter((r) => r && !r.other).length;
@@ -782,7 +789,7 @@ async function readAgain(fresh) {
   }
   countTokens(r.model, r.usage);
   const [changed, left, others] = [[], [], []];
-  fresh.forEach(({ s, isNew }, i) => {
+  fresh.forEach(({ s, article, isNew }, i) => {
     const p = r.results[i];
     if (!p) return;
     runStats.proof++;
@@ -793,7 +800,10 @@ async function readAgain(fresh) {
       delete s.a;
       return;
     }
-    changed.push(...said(s, correct(s.a, p.mistakes)));
+    const facts = correct(s.a, p.mistakes);
+    // (an amount that is right now in one language puts the other one right, too)
+    if (facts.length) facts.push(...repairTexts(s, `${ownText(s)} . ${article}`));
+    changed.push(...said(s, facts));
     left.push(...p.mistakes.filter((m) => m.why).map((m) => `${m.ours} → ${m.right} (${s.id}: ${m.why})`));
   });
   runStats.facts += changed.length;
@@ -803,12 +813,12 @@ async function readAgain(fresh) {
   if (left.length) log(`[proof] ${left.length} corrections not used: ${left.join("; ").slice(0, 1500)}`);
 }
 
-// ---------- damaged Hindi (scripts/lib/spelling.mjs) and wrong amounts (scripts/lib/amounts.mjs) ----------
+// ---------- repairs without AI: damaged Hindi (scripts/lib/spelling.mjs), and all others (scripts/lib/repair.mjs) ----------
 const said = (s, changes) => changes.map((x) => `${x.join(" → ")} (${s.id})`); // (every change is in the log: nothing else remembers the old word)
 let known = null; // the words of the whole database: collected when they are needed for the first time
 const wordsKnown = () => (known ||= knownWords(db.stories));
 // The stories that were saved before this was noticed are looked through once. Those of a broken answer get the mark "bad":
-// the website shows only their English text until they are written again. Single wrong words and amounts are put right.
+// the website shows only their English text until they are written again. Single wrong words are put right.
 function repairSaved() {
   if (db.hindiCheck === HINDI_CHECK || !wordsKnown().enough) return;
   const broken = brokenStories(db.stories, wordsKnown());
@@ -825,11 +835,23 @@ function repairSaved() {
   if (broken.length) known = null; // (without their words)
   const good = db.stories.filter((s) => s.a && !s.bad);
   const better = good.flatMap((s) => said(s, fixWords(s.a, `${s.t} ${s.x || ""}`, wordsKnown())));
-  const sums = good.flatMap((s) => said(s, fixAmounts(s.a, `${s.t} . ${s.x || ""}`)));
   db.hindiCheck = HINDI_CHECK;
   log(`[check] saved stories: ${broken.length} with broken Hindi are written again`);
   log(`[check] ${better.length} damaged words put right: ${better.join(", ")}`);
+}
+// The same for the other repairs, behind the editor's corrections (which name the wrong words as they stood there). What says an
+// amount in two ways is only in the log: only the editor can tell what is right
+function repairOlder() {
+  if (db.textCheck === TEXT_CHECK) return;
+  const list = db.stories.filter((s) => s.a);
+  const textOf = (s) => JSON.stringify([s.a, s.fill]);
+  const before = list.map(textOf);
+  const sums = list.flatMap((s) => said(s, repairTexts(s)));
+  const unsure = list.filter((s) => !s.bad).flatMap((s) => contradictions(s.a, ownText(s)).map((x) => `${x.join(" <> ")} (${s.id})`));
+  db.textCheck = TEXT_CHECK;
+  log(`[check] ${list.filter((s, i) => textOf(s) !== before[i]).length} saved stories have better texts`);
   log(`[check] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
+  if (unsure.length) log(`[check] amounts said in two ways (please look at them): ${unsure.join(", ")}`);
 }
 
 // ---------- the editor's corrections (config/corrections.json) and the offices of politicians (scripts/lib/offices.mjs) ----------
@@ -861,7 +883,6 @@ const LETTERS_BATCH = 40; // texts a request: about 35 neurons
 const LETTERS_MAX = 15; // requests a run
 const LETTERS_SPARE = 600; // neurons that older stories leave at 23:00 for writing new ones at 23:30 (13 stories)
 async function fixLetters() {
-  for (const s of db.stories) fixSmall(s.a);
   if (MOCK || !workerReady()) return;
   const [fresh, older] = [[], []];
   for (const s of db.stories) {
@@ -897,7 +918,10 @@ async function fixLetters() {
       break;
     }
   }
-  for (const s of asked) s.a.lt = (s.a.lt || 0) + 1;
+  for (const s of asked) {
+    fixSmall(s.a);
+    s.a.lt = (s.a.lt || 0) + 1;
+  }
   runStats.letters = good;
   if (fresh.length || asked.size) log(`[letters] ${good} texts with letters of the wrong language written again (${fresh.length} in new stories, ${older.length} in older ones)`);
 }
@@ -1118,6 +1142,7 @@ await trends();
 dropTwins();
 repairSaved();
 followCorrections();
+repairOlder();
 locateAll();
 await ai();
 fixPlaces(); // (the new stories' places, too)

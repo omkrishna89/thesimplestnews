@@ -30,7 +30,7 @@ const story = (id, days, more = {}) => ({
 
 test("a day that has left the 7 newest: from the database to the reader", async () => {
   const db = {
-    v: 1, seen: {}, feeds: {}, names: { "up/barabanki": "बाराबंकी" }, metals: null,
+    v: 1, seen: {}, feeds: {}, names: { "up/barabanki": "बाराबंकी" }, metals: null, textCheck: 1, // (the robot has repaired the texts of all these stories)
     stories: [story("aaa111", 0), story("bbb222", 6), story("ccc333", 7), story("ddd444", 7, { s: "new", a: undefined }), story("eee555", 7), story("fff666", 0, { bad: 1 })],
   };
   fs.mkdirSync(path.join(tmp, "data"));

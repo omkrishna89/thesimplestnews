@@ -12,9 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { DATA_DIR } from "./db.mjs";
-import { fixSmall } from "./letters.mjs";
 import { changeTexts, isAgain, isRemoved, readCorrections } from "./corrections.mjs";
 import * as places from "./places.mjs";
+import { repairTexts, TEXT_CHECK } from "./repair.mjs";
 import { brokenStories, HINDI_CHECK, knownWords } from "./spelling.mjs";
 import { ROOT, config, hash, istDay, log, sleep } from "./util.mjs";
 
@@ -149,7 +149,7 @@ function packDay(db, day) {
     const d = `${loc.s}/${loc.d}`;
     for (const k of [d, `${d}/${loc.t}`, `${d}/${loc.l}`]) if (db.names?.[k]) names[k] = db.names[k];
   }
-  return { v: 1, day, stories, names, ...(db.hindiCheck ? { hindi: db.hindiCheck } : {}) };
+  return { v: 1, day, stories, names, ...(db.hindiCheck ? { hindi: db.hindiCheck } : {}), ...(db.textCheck ? { texts: db.textCheck } : {}) };
 }
 function writeDay(day) {
   fs.mkdirSync(OLD_DIR, { recursive: true });
@@ -158,11 +158,13 @@ function writeDay(day) {
 }
 // The corrections that came later (fix: loadCorrections()): stories the editor removed are gone, and so are those that should
 // be written again but were not (an old article can't be read again), wrong words are changed, and the districts get today's
-// spelling
+// spelling. A day that was saved before the robot made the repairs of scripts/lib/repair.mjs gets them once ("texts" in its file)
 const NONE = readCorrections(null);
 function corrected(day, fix = NONE) {
   day.stories = day.stories.filter((s) => !isRemoved(s, fix.remove) && !isAgain(s, fix.again));
   for (const s of day.stories) changeTexts(s, fix.changes);
+  if (day.texts !== TEXT_CHECK) for (const s of day.stories) repairTexts(s);
+  day.texts = TEXT_CHECK;
   places.repairPlaces?.(day);
   return day;
 }
@@ -175,7 +177,6 @@ export const readDay = (day, fix) => corrected(JSON.parse(textOf(day)), fix);
 // (They can't be written again: the article is not saved with them.) wordsKnown(): all words of the last 7 days
 function hideBroken(day, wordsKnown) {
   if (day.hindi === HINDI_CHECK || !wordsKnown().enough) return;
-  for (const s of day.stories) fixSmall(s.a);
   const broken = brokenStories(day.stories, wordsKnown());
   const tooMany = broken.length > Math.max(24, day.stories.length / 20); // (so many can't be true)
   if (broken.length) log(`[old] ${day.day}: ${broken.length} of ${day.stories.length} stories ${tooMany ? "seem to have broken Hindi: too many to be true, so nothing is changed" : "have broken Hindi: only their English text is shown now"}`);
@@ -224,7 +225,7 @@ export function save(db, { limits, ...given } = {}) {
   const rules = ["config/places.json", "scripts/lib/places.mjs"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8"));
   const { remove, changes, again } = corrections;
   const lists = changes.size || again.size ? [JSON.stringify([[...changes], [...again]])] : [];
-  let fix = hash([...remove].sort().concat(rules, `hindi ${HINDI_CHECK}`, lists).join("\n"), 16);
+  let fix = hash([...remove].sort().concat(rules, `hindi ${HINDI_CHECK}`, `texts ${TEXT_CHECK}`, lists).join("\n"), 16);
   let better = [];
   if (kept.length && list.fix !== fix) {
     try {

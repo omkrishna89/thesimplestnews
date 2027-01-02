@@ -77,7 +77,7 @@ const server = http.createServer((q, r) => {
     const hindi = (i) => (broken ? BROKEN[i % 3] : /भोमसिह/.test(titles[i]) ? "भोमसिंह ने तालाब बचाने की मांग की" : /राजस्थान/.test(titles[i]) ? "राजास्थान में लोगों की मांग" : /30 लाख/.test(titles[i]) ? `${GOOD}, 30 लाख लोग आए` : GOOD);
     const own = (v, label) => ({ h: v.h, points: v.p.map(([, text]) => ({ label, text })), ...Object.fromEntries(QUESTIONS.map((k, i) => [k, v.q[i]])) });
     const stories = titles.map((t, i) => texts.has(t) ? { n: i + 1, groups: ["business"], hi: own(texts.get(t).hi, "क्या हुआ"), en: own(texts.get(t).en, "What happened"), importance: 5, scope: "country", country: "India", state: "", district: "", tehsil: "", place: "", spot: "", same_as: 0, left: titles.length - 1 - i } : /क्रिकेट/.test(t) ? { n: i + 1, groups: ["other"], hi: side("", "", ""), en: side("", "", "") } : ({
-      n: i + 1, groups: [/मेला/.test(t) ? "other" : "politics"], hi: side(hindi(i), `${hindi(i)} (${t})`, "क्या हुआ"), en: side(`Pond news ${i}`, /30 लाख/.test(t) ? "Villagers want to save the pond, 30 million people came." : "Villagers want to save the pond.", "What happened"),
+      n: i + 1, groups: [/मेला/.test(t) ? "other" : "politics"], hi: side(hindi(i), `${hindi(i)} (${t})।`, "क्या हुआ"), en: side(`Pond news ${i}`, /30 लाख/.test(t) ? "Villagers want to save the pond, 30 million people came." : "Villagers want to save the pond.", "What happened"),
       importance: 5, scope: "state", country: "India", state: "Uttar Pradesh", ...(/राजस्थान/.test(t) ? { district: "Sant Kabir Nagar", district_hi: "संतकबीरनगर" } : { district: "" }), tehsil: "", place: "", spot: "", same_as: 0, left: titles.length - 1 - i,
     }));
     r.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ stories }) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
@@ -114,7 +114,7 @@ const database = () => ({
     ...Array.from({ length: 60 }, (_, i) => news(`w${i}`, { s: "fail", x: `${GOOD} राजस्थान खबर क्या हुआ ${vocabulary.slice(i * 350, (i + 1) * 350).join(" ")}` })),
     ...[1, 2, 3].map((n) => news(`old${n}`, { s: "ok", p: now - (62 - n) * 3600e3, tr: 3, a: answer(BROKEN[n - 1], now - 50 * 3600e3 + n) })), // (too old for a new story)
     news("slip", { s: "ok", t: "राजस्थान की खबर", x: "राजस्थान से", a: answer("राजास्थान के लोगों ने मांग की", now - 9 * 3600e3) }),
-    news("sum", { s: "ok", t: "तालाब के लिए 5 करोड़", a: { ...answer("तालाब के लिए 5 करोड़", now - 8 * 3600e3), en: { h: "₹5 million for the pond", q: [] } } }),
+    news("sum", { s: "ok", t: "तालाब के लिए 5 करोड़", a: { ...answer("तालाब के लिए 5 करोड़", now - 8 * 3600e3), en: { h: "₹5 million for the pond", q: QUESTIONS.map(() => "") } } }),
     ...[1, 2].map((n) => news(`new${n}`)),
     news("new3", { t: "तालाब बचाने 30 लाख लोग आए" }),
     news("new4", { t: "भोमसिह ने तालाब बचाया" }),
@@ -156,6 +156,29 @@ test("a broken answer is not used and asked again; stories saved with broken Hin
   const again = await run();
   assert.equal(asked.length, 0, again.out);
   assert.doesNotMatch(again.out, /\[check\]/);
+});
+
+test("a story that says an amount in two ways, or stops in the middle of a sentence, is written once more", async () => {
+  bad = 0;
+  const two = (hi, en) => ({ hi: { h: "गैंडे के जीवाश्म मिले", p: [["क्या हुआ", hi]], q: QUESTIONS.map(() => "") }, en: { h: "Rhino fossils found", p: [["What happened", en]], q: QUESTIONS.map(() => "") } });
+  const wrong = two("यह इलाका 6 से 7 करोड़ साल पुराना है।", "The area dates back 6 to 7 million years.");
+  const right = two("यह इलाका 60 से 70 लाख साल पुराना है।", "The area dates back 6 to 7 million years.");
+  const half = two("यह इलाका बहुत पुराना है।", "They call it an example of the");
+  for (const [id, a] of [["fossil", wrong], ["stays", wrong], ["half", half]]) texts.set(`खबर ${id}`, a);
+  const start = database();
+  for (const s of start.stories.slice(0, 3)) s.x += ` ${[wrong, right, half].flatMap((a) => [a.hi.h, a.hi.p[0][1]]).join(" ")}`; // (words that the robot knows)
+  start.stories = [...start.stories.filter((s) => s.id.startsWith("w")), ...["fossil", "stays", "half"].map((id) => news(id)), news("saved", { s: "ok", p: now - 8 * 3600e3, tr: 1, a: { ...answer("", now - 7 * 3600e3), ...structuredClone(wrong) } })];
+  const first = await run(start);
+  assert.match(first.out, /amounts said in two ways, and half sentences: .*7 करोड़ <> 7 million \(fossil\), .*half a sentence \(half\)/);
+  assert.match(first.out, /\[check\] amounts said in two ways \(please look at them\): .*7 करोड़ <> 7 million \(saved\)/);
+  assert.deepEqual(["fossil", "stays", "half", "saved"].map((id) => [story(first.db, id).s, story(first.db, id).tr, !!story(first.db, id).a]), [["new", 1, false], ["new", 1, false], ["new", 1, false], ["ok", 1, true]]);
+  texts.set("खबर fossil", right);
+  const { db, out } = await run();
+  assert.deepEqual(["fossil", "stays", "half"].map((id) => [story(db, id).s, story(db, id).a?.hi.p[0][1]]), [["ok", right.hi.p[0][1]], ["ok", wrong.hi.p[0][1]], ["ok", half.hi.p[0][1]]], out); // (the second answer is taken as it is)
+  assert.doesNotMatch(out, /\[check\]/);
+  const again = await run();
+  assert.equal(asked.length, 0, again.out);
+  texts.clear();
 });
 
 test("Gemini's Hindi stays broken: nothing of it is saved, and the stories wait for the next run (the saved ones in English)", async () => {
@@ -624,16 +647,29 @@ test("the second reading: what the article proves is put right, and a text about
   assert.deepEqual([asked, proofs, story(second.db, "new2").s], [[["खबर new2"]], [["खबर new2"]], "ok"], second.out);
 });
 
+test("the second reading puts an amount right in one language: the other language follows", async () => {
+  bad = 0;
+  const title = "तालाब को 30 लाख रुपये";
+  texts.set(title, { hi: { h: "तालाब को मिले पैसे", p: [["क्या हुआ", "तालाब को 3 लाख रुपये मिले।"]], q: QUESTIONS.map(() => "") }, en: { h: "Money for the pond", p: [["What happened", "The pond got ₹3 lakh."]], q: QUESTIONS.map(() => "") } });
+  proof = (t) => (t === title ? [{ lang: "en", ours: "₹3 lakh", article: title, right: "₹30 lakh", kind: "number" }] : []);
+  const { db, out } = await run({ ...database(), stories: [...database().stories.slice(0, 60), news("money", { t: title })] });
+  assert.deepEqual([story(db, "money").a.hi.p[0][1], story(db, "money").a.en.p[0][1]], ["तालाब को 30 लाख रुपये मिले।", "The pond got ₹30 lakh."], out);
+  assert.match(out, /\[proof\] 2 facts as in the article: ₹3 lakh → ₹30 lakh \(money\), 3 लाख → 30 लाख \(money\)/);
+  texts.clear();
+  proof = () => [];
+});
+
 test("no second reading when the second model is busy or its free limit is needed for the new reports: the stories stay as they are", async () => {
   bad = 0;
   proof = () => "busy";
   const start = { ...database(), stories: [...database().stories.slice(0, 60), ...Array.from({ length: 40 }, (_, i) => news(`many${i}`, { src: `feed${i % 10}` }))] };
   const { db, out } = await run(start);
-  assert.deepEqual([proofs.length, db.stories.filter((s) => s.s === "ok").length, db.runLog.at(-1).proof], [2, 40, undefined], out);
+  const written = (x) => x.stories.filter((s) => s.a).length; // (some of them become one story: they are much alike)
+  assert.deepEqual([proofs.length, written(db), db.runLog.at(-1).proof], [2, 40, undefined], out);
   assert.match(out, /\[proof\] no second reading of \d+ stories: gemini-3\.1-flash-lite: HTTP 503/);
   proof = () => [];
   const full = await run({ ...start, aiUsage: { [googleDay(now)]: { [JUDGE]: { req: 499, tries: 499, stories: 0, in: 0, out: 0, think: 0 } } } });
-  assert.deepEqual([proofs, full.db.stories.filter((s) => s.s === "ok").length], [[], 40], full.out);
+  assert.deepEqual([proofs, written(full.db)], [[], 40], full.out);
 });
 
 test("Gemini exchanges the texts of two stories: neither is used, and the next run asks about both again", async () => {

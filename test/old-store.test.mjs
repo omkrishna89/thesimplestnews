@@ -185,6 +185,34 @@ test("corrections reach the saved days: a removed story is gone, all others and 
   assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["b12"], ["b13"]]);
 });
 
+test("days that were saved before the repairs without AI get them once (scripts/lib/repair.mjs)", async () => {
+  github();
+  await run();
+  save(dbOf(news(9)));
+  const { days } = await run();
+  assert.equal(dayOn("2026-03-13").texts, 1);
+  // the state as the version before these repairs wrote it
+  const before = dayOn("2026-03-13");
+  delete before.texts;
+  const slips = before.stories[0].a;
+  // (the newspaper's headline is not saved with a day: here the bracket tells which amount is right)
+  Object.assign(slips.en, { h: "Rs 500 for a pond", p: [["Who came", "**55 million women** (55 lakh) came."], ["What happened", "A **pond** was sold. water"]] });
+  Object.assign(slips.hi, { h: "तालाब के लिए 500 रुपये", p: [["कौन आया", "**55 लाख महिलाएं** आईं।"], ["क्या हुआ", "**तालाब** से से बिका।"]] });
+  const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: hub, input: zlib.gzipSync(JSON.stringify(before)), encoding: "utf8" }).trim();
+  const tree = execFileSync("git", ["mktree"], { cwd: hub, input: `100644 blob ${days["2026-03-12"]}\t2026-03-12.json.gz\n100644 blob ${blob}\t2026-03-13.json.gz\n`, encoding: "utf8" }).trim();
+  const fix = hash([...["config/places.json", "scripts/lib/places.mjs"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")), "hindi 1"].join("\n"), 16);
+  git(hub, "update-ref", "refs/heads/old", git(hub, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", "-m", "Older days", "-m", `fix: ${fix}`, tree));
+  await run();
+  save(dbOf(news(7)));
+  const { a } = dayOn("2026-03-13").stories[0];
+  assert.deepEqual([a.en.h, a.en.p.map((x) => x[1]), a.hi.p[1][1], dayOn("2026-03-13").texts], ["₹500 for a pond", ["**55 lakh women** came.", "A **pond** was sold."], "**तालाब** से बिका।", 1]);
+  assert.deepEqual([idsOn("2026-03-12"), idsOn("2026-03-13")], [["a12", "b12"], ["a13", "b13"]]);
+  const after = branch();
+  await run();
+  save(dbOf(news(7)));
+  assert.equal(branch(), after, "and only once");
+});
+
 // Stories with broken Hindi, 3 in each answer, and a week of news that has enough different words to notice them
 const BROKEN = ["रहल गांधी पर बरसे रहात कादरी, टिप्णी की आलोचन", "मगध विश्वविद्यलय में शिक्शकों की कर्कशला", "सङृन डरलत ने सतनी की तीन वशूली संचलकों"];
 const broken = (day, answers = 1) => Array(answers).fill(BROKEN).flat().map((h, i) => story(`${day}bad${i}`, `2026-03-${day}`, { a: { hi: { h, q: [h] }, en: { h: "Pond", q: ["A pond"] }, g: ["politics"], imp: 5, scope: "district", place: {}, at: 1770000000000 + 100000 * day + 400 * Math.floor(i / 3) + i } }));
@@ -270,7 +298,10 @@ test("a story from several newspapers: the saved day keeps its answers, links an
   github();
   await run();
   const more = { fill: { q: { 14: { hi: "79 साल", en: "79 years old", pub: { en: "NDTV", hi: "एनडीटीवी" } } } }, aka: ["former1", "former2"], p0: 5, ck: 1 };
-  save(dbOf([...news(8), story("many", "2026-03-13", more), story("other", "2026-03-13")]));
+  const many = story("many", "2026-03-13", more);
+  many.a.hi.q[14] = "जानकारी नहीं"; // (only what the story itself doesn't tell is filled in)
+  many.a.en.q[14] = "Not mentioned";
+  save(dbOf([...news(8), many, story("other", "2026-03-13")]));
   const kept = dayOn("2026-03-13").stories.find((s) => s.id === "many");
   assert.deepEqual([kept.fill, kept.aka, kept.also.length, kept.p0, kept.ck], [more.fill, more.aka, 1, undefined, undefined]);
   await run();

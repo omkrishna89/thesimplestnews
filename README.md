@@ -305,9 +305,11 @@ The borders are only good for finding a district's name: never draw them as a ma
   English text ("Shashi थरूर praises …") needs no AI when the same story spells it elsewhere: the robot takes that spelling ("Shashi
   Tharoor"), also when the English headline has another name than the Hindi one. Stories written earlier are repaired in the last hour
   of Cloudflare's day (4:30–5:30 am India time), with what is then left of the robot's half.
-- **Small slips** need no AI: in every run the robot takes parts of a web page's code, stray and doubled words out of all saved
-  stories, writes "₹100" instead of "Rs 100" and the right "a" or "an", and puts words right that are always wrong ("जागरुक",
-  "सउदी"; the list is in `scripts/lib/spelling.mjs`).
+- **Small slips** need no AI: the robot takes parts of a web page's code, stray and doubled words out of every new story, writes "₹100"
+  instead of "Rs 100" and the right "a" or "an", and puts words right that are always wrong ("जागरुक", "सउदी"; the list is in
+  `scripts/lib/spelling.mjs`). Together with the repairs of amounts and of answers that don't fit their question ("When?": "Monday, 30
+  December" when it was a Wednesday) they are in `scripts/lib/repair.mjs`. Stories that are saved already, and the older days, get these
+  repairs once; after an improvement, a higher `TEXT_CHECK` in that file lets the robot look through all of them once more.
 - **Broken Hindi:** about once in 150 answers Gemini's Hindi comes back damaged in all or many of its stories ("अमेरीकी रश्रश्ट्रपति").
   The robot compares every answer with the words of a whole week of headlines, of the article itself and of the English version
   (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the
@@ -325,7 +327,7 @@ The borders are only good for finding a district's name: never draw them as a ma
   the same amount in brackets, another sentence, the price of the currency). A currency that got lost in Hindi comes back ("4 करोड़ का
   फंड" for a "$40M fund"), and rupees that Gemini worked out itself with an old dollar price are taken away ("100 अरब डॉलर (करीब 8.3 लाख
   करोड़ रुपये)": 83 rupees for a dollar that costs more than 90). What nothing can decide ("7 करोड़" in Hindi and "7 million" in
-  English) is written once more. In `db.runLog`: `amounts`.
+  English), and a text that stops in the middle of a sentence, is written once more. In `db.runLog`: `amounts`.
 - **Wrong details:** Gemini writes 12 stories at once. Sometimes it takes a name, an office, a number or a place that is not in the
   article, and very rarely it exchanges the texts of two stories. Four checks look for that:
   1. *Is the page about the headline?* Some pages have only "Checking your browser" or the text of another video. Then the robot takes
