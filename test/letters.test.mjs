@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { englishDates, fullWhere, hindiDates, inHindi, isNotSaid } from "../scripts/lib/answers.mjs";
-import { badEnglish, badHindi, fixSmall, goodText, lettersPrompt, putText, readLetters, wrongTexts } from "../scripts/lib/letters.mjs";
+import { badEnglish, badHindi, fixSmall, goodText, isCut, lettersPrompt, putText, readLetters, wrongTexts } from "../scripts/lib/letters.mjs";
 
 const NOT = { hi: "जानकारी नहीं", en: "Not mentioned" };
 // a story in the new form; only the given answers differ from "Not mentioned" (order: what who whom whose where when why which how …)
 const story = (hi = {}, en = {}, more = {}) => {
   const q = (l, o) => Array.from({ length: 15 }, (_, i) => o[i] ?? NOT[l]);
   return { hi: { h: "राहुल गांधी ने सवाल उठाए", p: [["क्या हुआ", "राहुल गांधी ने सरकार से सवाल पूछे।"]], q: q("hi", hi), ...more.hi }, en: { h: "Rahul Gandhi asks questions", p: [["What happened", "Rahul Gandhi asked the government questions."]], q: q("en", en), ...more.en } };
+};
+// … and one of its texts after fixSmall (at: "h", "p" or the answer's number). The robot runs every 30 minutes: a second time changes nothing more
+const fixed = (lang, at, text, more = {}) => {
+  const a = { ...story({}, {}, more), place: more.place };
+  const x = a[lang];
+  if (at === "h") x.h = text;
+  else if (at === "p") x.p = [["", text]];
+  else x.q[at] = text;
+  fixSmall(a);
+  const once = structuredClone(a);
+  fixSmall(a);
+  assert.deepEqual(a, once, text);
+  return at === "h" ? x.h : at === "p" ? x.p[0][1] : x.q[at];
 };
 
 test("a Hindi text in English letters or with a broken word is found; short forms and signs are fine", () => {
@@ -110,7 +123,7 @@ test("dates and stray signs need no AI; other ways to say \"not mentioned\"", ()
   assert.deepEqual([a.hi.q[5], a.en.q[5], a.hi.q[1], a.en.q[1]], ["24 दिसंबर 2026", "Friday, 25 December", "OpenAI", "Raj ठाकरे"]);
   const b = story({ 0: "सरकार ने कहा。", 6: "From 1 January 2027" }, { 0: "By speaking at a camp.ﺔ" }, { hi: { p: [["क्या हुआ", "बैठक हुई है。"]] }, en: { p: [["", "Women rush to **fix their documents**. જેવા"]] } });
   fixSmall(b);
-  assert.deepEqual([b.hi.q[0], b.hi.q[6], b.en.q[0], b.hi.p[0][1], b.en.p[0][1]], ["सरकार ने कहा।", "From 1 जनवरी 2027", "By speaking at a camp.", "बैठक हुई है।", "Women rush to **fix their documents**."]);
+  assert.deepEqual([b.hi.q[0], b.hi.q[6], b.en.q[0], b.hi.p[0][1], b.en.p[0][1]], ["सरकार ने कहा", "From 1 जनवरी 2027", "By speaking at a camp", "बैठक हुई है।", "Women rush to **fix their documents**."]);
   assert.deepEqual(wrongTexts(b).map((x) => x.at), [["q", 6]]); // (the rest of that sentence is still English)
   // (a Hindi name after "Dr." is for the AI's repair; a loose word and the sentence's own hidden label go)
   const c = story({}, { 1: "Dr. अग्रवाल" }, { hi: { p: [["आरोपी क्या कहते हैं", "पुलिस जांच कर रही है। आरोपी क्या कहते हैं"], ["अब क्या", "सब पूछ रहे हैं कि अब क्या"]] }, en: { p: [["", "He is from **Ratlam**.ecosystem"], ["", "The site is example.com"]] } });
@@ -119,7 +132,7 @@ test("dates and stray signs need no AI; other ways to say \"not mentioned\"", ()
   // (a letter or a vowel sign that got stuck behind the full stop goes; the time of day and web addresses stay)
   const d = story({ 0: "लोगों ने प्रदर्शन किया।्" }, { 5: "At 11 a.m" }, { en: { p: [["", "They fight along with **Congress**.g"], ["", "He joined the party.g"], ["", "Apply at pmsuryaghar.gov.in"], ["", "The shop opens at **11 a**.m"]] } });
   fixSmall(d);
-  assert.deepEqual([d.hi.q[0], d.en.q[5], ...d.en.p.map((x) => x[1])], ["लोगों ने प्रदर्शन किया।", "At 11 a.m", "They fight along with **Congress**.", "He joined the party.", "Apply at pmsuryaghar.gov.in", "The shop opens at **11 a**.m"]);
+  assert.deepEqual([d.hi.q[0], d.en.q[5], ...d.en.p.map((x) => x[1])], ["लोगों ने प्रदर्शन किया", "At 11 a.m", "They fight along with **Congress**.", "He joined the party.", "Apply at pmsuryaghar.gov.in", "The shop opens at **11 a**.m"]);
   fixSmall(undefined);
   assert.equal(englishDates("23 दिसंबर 2026"), "23 December 2026");
   for (const s of ["Information not available", "जानकारी उपलब्ध नहीं है", "कुछ जानकरी नहीं", "अज्ञात", "नहीं", "पता नहीं", "उल्लेख नहीं किया गया है।", "Not disclosed", "—"]) assert.ok(isNotSaid(s), s);
@@ -127,6 +140,145 @@ test("dates and stray signs need no AI; other ways to say \"not mentioned\"", ()
   const want = { "24 Dec 2026": "24 दिसंबर 2026", "Dec. 24, 2026": "24 दिसंबर, 2026", "Monday, 21 Dec 2026": "सोमवार, 21 दिसंबर 2026", "5 Sept": "5 सितंबर", January: "जनवरी", "March 2027": "मार्च 2027", Thursday: "गुरुवार", "शुक्रवार, 25 December": "शुक्रवार, 25 दिसंबर", "Dec 24-25, 2026": "24-25 दिसंबर, 2026", "24 Dec to 2 Jan": "24 दिसंबर to 2 जनवरी" };
   for (const [a, b] of Object.entries(want)) assert.equal(hindiDates(a), b);
   for (const s of ["15 marks", "20 Decent people", "3 Mayors", "2 Augustin Road", "25 दिसंबर", "This week", "2027 may be tough", "75,000 Jan Dhan accounts", "10,000 Jan Aushadhi Kendras"]) assert.equal(hindiDates(s), s);
+});
+
+test("pieces of words, the paragraph's topic and the code of a web page go", () => {
+  const sentences = {
+    "Anti-India talk is back in Dhaka after the developments.es": "Anti-India talk is back in Dhaka after the developments.",
+    "He gifted the kids **chocolates and candies**. obce": "He gifted the kids **chocolates and candies**.",
+    "Odisha gets **60.74%** and Chhattisgarh **39.26%**.ot": "Odisha gets **60.74%** and Chhattisgarh **39.26%**.",
+    "He was a judge until November 29, 2026.l": "He was a judge until November 29, 2026.",
+    "Silver traded on the Multi Commodity Exchange (MCX).l": "Silver traded on the Multi Commodity Exchange (MCX).",
+    "It is part of the **Ayushman Bharat scheme**.id": "It is part of the **Ayushman Bharat scheme**.",
+    "**Bajel Projects** shares jumped **14 percent** on Friday. stock market": "**Bajel Projects** shares jumped **14 percent** on Friday.",
+    "**Rahul Patil** is the new CTO of **Anthropic**. artificial intelligence": "**Rahul Patil** is the new CTO of **Anthropic**.",
+    ");</text> He accused Chief Minister **Revanth Reddy**.": "He accused Chief Minister **Revanth Reddy**.",
+  };
+  for (const [was, now] of Object.entries(sentences)) assert.equal(fixed("en", "p", was), now);
+  assert.equal(fixed("en", 8, "By hitting a 5 percent upper circuit.jou"), "By hitting a 5 percent upper circuit.");
+  for (const s of ["They met U.S. troops", "It opens at 10 a.m. today", "Watch it on Character.ai", "The file is called Happy New Year.apk", "The fake website is pmkisanhelp.top", "Write to **help@iitk.ac.in**", "He bought an iPhone", "She has passed the B.ed", "It was opened by Prof. Ram Singh"]) assert.equal(fixed("en", "p", s), s);
+  assert.equal(fixed("hi", "p", ");</text> इन पैसों से महिलाओं ने **582 बसें** खरीदी हैं।"), "इन पैसों से महिलाओं ने **582 बसें** खरीदी हैं।");
+  assert.equal(fixed("hi", "p", "); इस प्रोजेक्ट की लागत **9,596 करोड़ रुपये** है।"), "इस प्रोजेक्ट की लागत **9,596 करोड़ रुपये** है।");
+  const a = story({}, {}, { hi: { p: [["स्थिति क्या है}],", "हालात सामान्य हैं।"]] } });
+  fixSmall(a);
+  assert.equal(a.hi.p[0][0], "स्थिति क्या है");
+  for (const s of ["₹15,000 per acre per year (demanded); ₹30,000-crore package (govt)", "Janata Dal (United) [JD(U)]"]) assert.equal(fixed("en", 10, s), s);
+});
+
+test("a word begun and then written whole, a word twice, and the AI's own talk", () => {
+  const begun = ["ब बजट में रेलवे के लिए प्रस्ताव", "आ आरा में धान खरीद की समीक्षा", "मु मुलायम के गढ़ मैनपुरी में", "हि हिस्सेदारी कितनी बची", "सू सूखे के असर से निपटने के लिए", "शे शेयरों का हाल क्या रहा", "मा मालिक ने क्या किया", "न नए रूटों पर मांग बढ़ने के कारण", "लोक लोकसभा चुनाव में हार के बाद", "सुन सुनवाई की तारीख बदलकर", "कवर कवरेज शुरू करके", "फर फर्म के नाम से खाता खोलकर", "न्यू न्यूयॉर्क", "अ Ankara, तुर्की", "ए Accenture सीईओ जूली स्वीट", "म Malkajgiri पुलिस, हैदराबाद", "ब BSE सेंसेक्स और NSE निफ्टी"];
+  for (const s of begun) assert.equal(fixed("hi", 8, s), s.replace(/^\S+ /, ""));
+  assert.equal(fixed("hi", 8, "प्रेस नोट और ब बयानों के जरिए"), "प्रेस नोट और बयानों के जरिए");
+  assert.equal(fixed("hi", "h", "वाजपेयी की जयंती सुशासन दिवस के रूप में म मनेगी"), "वाजपेयी की जयंती सुशासन दिवस के रूप में मनेगी");
+  const twice = {
+    "वह पिछले **15 साल** से से सत्ता में हैं": "वह पिछले **15 साल** से सत्ता में हैं",
+    "पटना में में बारिश, सरकार ने ने अलर्ट जारी किया": "पटना में बारिश, सरकार ने अलर्ट जारी किया",
+    "शेख हसीना का का सबके सामने सामने आना": "शेख हसीना का सबके सामने आना",
+    "गगनयान गगनयान जी-1 मिशन ने पूरा किया काम": "गगनयान जी-1 मिशन ने पूरा किया काम",
+    "बिजली जैसी बुनियादी **बुनियादी सुविधाओं** की कमी": "बिजली जैसी **बुनियादी सुविधाओं** की कमी",
+    "चीफ इंजीनियर इंजीनियर **राहुल नंदा** ने की समीक्षा": "चीफ इंजीनियर **राहुल नंदा** ने की समीक्षा",
+    "पेशेवर पेशेवर और कर्मचारी": "पेशेवर और कर्मचारी",
+    "बीडीओ अखंडनगर अखंडनगर": "बीडीओ अखंडनगर",
+    "पीएम मोदी ने 'मन की बात' में स्टार्टअप चिल्जो की की तारीफ": "पीएम मोदी ने 'मन की बात' में स्टार्टअप चिल्जो की तारीफ की",
+  };
+  for (const [was, now] of Object.entries(twice)) assert.equal(fixed("hi", "h", was), now);
+  const right = ["दो दोस्तों में झगड़ा", "लोकसभा व विधानसभा चुनाव साथ होंगे", "न नए टैक्स, न महंगाई", "न नए टैक्स लगे ना दाम बढ़े", "न नियम, न कानून", "कि किसानों को पैसा मिले", "को को-ऑपरेटिव बैंक में", "शेयर शेयर बाजार में 55% ऊपर खुले", "पूर्व मंत्री **मंत्री प्रसाद नैथानी** बोले", "श्री श्री रविशंकर", "धीरे धीरे सुधरे हालात", "बेटी की शादी के लिए लिए गए कर्ज पर ब्याज", "साथ साथ चुनाव", "बार बार बिजली गुल"];
+  for (const s of right) assert.equal(fixed("hi", "h", s), s);
+  assert.equal(fixed("en", "p", "The customs department has officially officially announced the new rates."), "The customs department has officially announced the new rates.");
+  assert.equal(fixed("en", 3, "Voter voter lists"), "Voter lists");
+  assert.equal(fixed("en", "p", "The draft for three seats in **Saharsisganj**... sorry, **Sahibganj** district was released."), "The draft for three seats in **Sahibganj** district was released.");
+  for (const s of ["He had had enough.", "She flew from Dum Dum airport.", "Kelly Kelly is a wrestler.", "BJP sets up UP screening panel", "The PM handed over over **71,000** letters.", "Officials launched the Gaon Gaon Chaupal.", "Suresh said sorry, Sahibganj has to wait.", "He told the **Opposition**... sorry, **Parliament** can't wait.", "He wrote: Papa... sorry, Papa.", "Sharma, sorry, Singh won.", "From New Delhi... sorry, Dehradun."]) assert.equal(fixed("en", "p", s), s);
+  // the names of a story's places, too
+  const a = { ...story(), place: { spot: "White White Marriage Hall and various chowks", spot_hi: "व्हाइट व्हाइट मैरिज हॉल और विभिन्न चौराहे", local: "Aterna", local_hi: "अ अटेरना", tehsil: "", tehsil_hi: null, pin: 814112 } };
+  fixSmall(a);
+  assert.deepEqual(a.place, { spot: "White Marriage Hall and various chowks", spot_hi: "व्हाइट मैरिज हॉल और विभिन्न चौराहे", local: "Aterna", local_hi: "अटेरना", tehsil: "", tehsil_hi: null, pin: 814112 });
+});
+
+test("rupees: a dash instead of the sign, and \"Rs\"", () => {
+  const hi = (...p) => ({ hi: { p: p.map((s) => ["", s]) } });
+  const pf = hi("इसके लिए कम से कम **500 रुपये महीना** तय किया गया है।", "काम न करने वाली कंपनियों के लिए यह 75 रुपये है।");
+  assert.equal(fixed("en", "p", "The minimum charge is set at **–500 per month**, while others must pay –75.", pf), "The minimum charge is set at **₹500 per month**, while others must pay ₹75.");
+  assert.equal(fixed("en", 10, "Paytm at –1,700 (up 4.63%)", hi("पेटीएम का भाव ₹1,700 रहा।")), "Paytm at ₹1,700 (up 4.63%)");
+  assert.equal(fixed("en", "h", "UP to send –5,000 crore to 50 lakh women", hi("सरकार **5,000 करोड़ रुपये** भेजेगी।")), "UP to send ₹5,000 crore to 50 lakh women");
+  for (const [word, sign] of [["पाउंड", "£"], ["डॉलर", "$"], ["यूरो", "€"]]) assert.equal(fixed("en", 10, "About –25bn extra defence spending", hi(`लगभग 25 अरब ${word} रक्षा खर्च होगा।`)), `About ${sign}25bn extra defence spending`);
+  // a real minus, a range, and a number that is no money in the Hindi text
+  const cold = hi("तापमान 5 डिग्री गिरकर शून्य से 2% नीचे रहा, 15 रुपये, ₹18,000, 1,300 रुपये और 5,000 लोग।");
+  for (const s of ["It fell to –5 degrees", "Shares moved –2% on Friday", "In 2026 –15 people came", "The years 2026–15", "A crowd of –5,000", "The party lost –18 seats", "It lost –300 jobs"]) assert.equal(fixed("en", "h", s, cold), s);
+  const loss = hi("ठंड में मरने वालों के परिवार को 5 लाख रुपये मिले।", "कंपनी की कमाई -25 करोड़ रुपये रही, पिछले साल माइनस 30 करोड़ रुपये और 2027 में –₹40 करोड़।");
+  for (const s of ["It fell to **–5** degrees", "It fell to –5°C", "It fell to –5 C", "It fell to –5 Celsius", "It lost –5%", "It lost –5 per cent", "It lost –5 percent", "It lost –5 points", "A wrong answer gives –5 marks", "It earned –25 crore", "It earned –30 crore", "It earned –40 crore"]) assert.equal(fixed("en", "h", s, loss), s);
+  assert.equal(fixed("en", "h", "Each family got –5 lakh", loss), "Each family got ₹5 lakh");
+
+  const rupees = { "Over Rs 25,000 crore": "Over ₹25,000 crore", "Row over bank account blocked for Re 1": "Row over bank account blocked for ₹1", "Rs.100 note, Rs. 200 note, Rs500 note": "₹100 note, ₹200 note, ₹500 note", "A family earns **Rs 22 lakh** (Rs 2 lakh a month)": "A family earns **₹22 lakh** (₹2 lakh a month)" };
+  for (const [was, now] of Object.entries(rupees)) assert.equal(fixed("en", "h", was), now);
+  for (const s of ["The loss in Rs is small", "TRs 500 and FIRs 500", "Petrol costs Rs 266 in Pakistan", "Fake Nepali currency worth Rs 3.62 lakh", "Petrol costs Rs 58 in Mauritius"]) assert.equal(fixed("en", "h", s), s);
+  assert.equal(fixed("en", "h", "Petrol now costs Rs 292", { place: { country: "Sri Lanka" } }), "Petrol now costs Rs 292");
+});
+
+test("\"a\" or \"an\": the first sound of the word that follows", () => {
+  const an = "honour ceremony, hour-long meeting, honest officer, heir, election ticket, export opportunity, insulting comment, Indian, iPhone, IT firm, e-bus, AI tool, EU country, accused man, offer, elderly woman, upcoming mill, unknown man, unidentified body, unimportant point, uninjured man, uproar, urgent call, ultimatum, umbrella, ugly row, Uttar Pradesh scheme, FIR, MLA's remark, MoU, RLD leader, SP leader, X post, LED torch, NGO, 8-year-old girl, 800-km road, 11-day camp, 18-year-old, ₹8 crore deal, **₹18 lakh** fraud, ₹11.17 lakh fraud";
+  const a = "final warning, joint group, tribal conference, yatra, union minister, unique plan, unidirectional road, unanimous vote, used car, user, urea bag, uranium mine, utility, Ukrainian, Ugandan, European, one-day camp, once busy road, ₹3,436.74 crore deal, **₹36,000 crore** auction, 50-year-old, 110-km road, ₹1,18,000 fine, state minister, rally, lathi charge, major plan, national award, farmer";
+  const both = (list, right, wrong) => list.split(", ").forEach((w) => [right, wrong].forEach((x) => assert.equal(fixed("en", "p", `He saw ${x} ${w}.`), `He saw ${right} ${w}.`)));
+  both(an, "an", "a");
+  both(a, "a", "an");
+  assert.equal(fixed("en", "p", "A **honour event** was held."), "An **honour event** was held.");
+  assert.equal(fixed("en", 6, "Due to the launch of a Rs 800 crore residential project"), "Due to the launch of an ₹800 crore residential project");
+  assert.equal(fixed("en", "h", "BJP calls it 'a election stunt'"), "BJP calls it 'an election stunt'");
+  // what can be read in two ways, or has no rule
+  for (const w of ["SIT team", "1,100 km road", "1,800-crore plan", "1857 coin", "Uzbek man", "Euler scooter", "'AAA' rating", "AA rating", "EUR 5 million deal", "ONE championship", "Xiaomi phone", "house", "UP minister"]) for (const x of ["a", "an"]) assert.equal(fixed("en", "p", `He saw ${x} ${w}.`), `He saw ${x} ${w}.`);
+  // the letter A, and names
+  const stays = ["A Raja was there.", "A Anbumani was there.", "An Jung spoke.", "Series A and Cyran AI's rounds", "A and B grades", "Model A electric vehicle and Tata Sierra", "Plan A. A new day", "A man held under Section 498-a asks for bail", "A Q&a event"];
+  for (const s of stays) assert.equal(fixed("en", "p", s), s);
+});
+
+test("an answer of a few words ends without a full stop", () => {
+  for (const s of ["योरस्टोरी.", "ED ने छापा मारा.", "ब्याज दर 4.00% से 4.25%.", "24 साल के.", "साइबर पुलिस ने।", "राज्य के सभी स्कूल बंद रहेंगे।"]) assert.equal(fixed("hi", 7, s), s.slice(0, -1));
+  assert.equal(fixed("hi", 0, "पुलिस ने आरोपी को गिरफ्तार किया और 15 किलो हेरोइन बरामद की."), "पुलिस ने आरोपी को गिरफ्तार किया और 15 किलो हेरोइन बरामद की");
+  for (const s of ["टाटा मोटर्स लि.", "एबीसी प्रा. लि.", "नागेश सी.एल.", "वी.के. शशिकला और पृथ्वी पी.", "विस्मया एम.", "जांच जारी है। दो लोग गिरफ्तार।", "पुलिस ने दो लोगों को गिरफ्तार किया।"]) assert.equal(fixed("hi", 7, s), s);
+  for (const s of ["Rural women.", "Prof. Ashok Sen.", "To grab the land.", "By declaring the candidate list.", "Due to weak US demand.", "Through a price drop of Rs 500."]) assert.equal(fixed("en", 8, s), s.slice(0, -1).replace("Rs ", "₹"));
+  for (const s of ["Police arrested the accused man.", "After a meeting with the chief minister.", "Washington, D.C.", "Cupid Ltd.", "Snap Inc.", "Workers in the U.S.", "At 11 a.m.", "Milk, rice, etc.", "He came. He won.", "Coming soon..."]) assert.equal(fixed("en", 8, s), s);
+  assert.equal(fixed("hi", 7, "देखते रहिए..."), "देखते रहिए...");
+  // a sentence of the paragraph has its end sign
+  assert.equal(fixed("hi", "p", "पासवर्ड की जगह अब ओटीपी से लॉगिन होता है."), "पासवर्ड की जगह अब ओटीपी से लॉगिन होता है।");
+  assert.equal(fixed("hi", "p", "वे छात्रों को **टैबलेट** बांट सकते हैं।."), "वे छात्रों को **टैबलेट** बांट सकते हैं।");
+  assert.equal(fixed("hi", "p", "और फिर..."), "और फिर...");
+  assert.equal(fixed("en", "p", "To grab the land."), "To grab the land.");
+});
+
+test("English words between Hindi ones are found, and the AI may change only these", () => {
+  const found = (hi) => wrongTexts(story({ 1: hi }, { 1: "the same in English" })).length > 0;
+  for (const s of ["खिड़की और aisle सीट के लिए", "party कार्यकर्ता", "कृषि exports करीब 5 लाख करोड़ रुपये", "खाता **freeze** (बंद) हो गया", "proxy candidate बैठाकर", "लैब में बने 336 qubits", "सब-registrar रिश्वत लेते गिरफ्तार", "3 months severance देकर", "उम्मीदवारों के आवेदन liye"]) assert.ok(found(s), s);
+  const right = ["SK hynix के शेयर", "Bank of India की शाखा", "iPhone 18 की कीमत", "e-KYC जरूरी", "Bank of India में 5 kg सोना", ...["kmph", "mph", "fps", "bps", "rpm", "mbps", "kwh", "tmc", "tmcft"].map((w) => `करीब 80 ${w} तक`), ...["realme", "ixigo", "vivo", "itel", "boltt", "curl"].map((w) => `${w} की टीम`), "pmsuryaghar.gov.in पर आवेदन", "help@iitk.ac.in पर लिखें", "https://cmkamal.up.gov.in/status पर", "सटीक हमला (precision strike)", "'bye bye' कहा", "\"totally dumb\" बताया", "“we will win” का नारा", "‘don’t worry’ गाना", "#metoo अभियान", "X पर @narendramodi का पोस्ट"];
+  for (const s of right) assert.ok(!found(s), s);
+  // also in the headline and the paragraph, but not in the hidden short headings
+  const a = story({}, {}, { hi: { h: "नाइजर से हजारों अरब nomads देश छोड़ने पर मजबूर", p: [["rates कब बदलते हैं", "ट्रक और bus मालिकों में भारी गुस्सा है।"]] }, en: { h: "Thousands of Arab nomads forced to leave Niger", p: [["When the rates change", "Truck and bus owners are very angry."]] } });
+  const items = wrongTexts(a);
+  assert.deepEqual(items.map((x) => [x.at, x.twin]), [[["h"], "Thousands of Arab nomads forced to leave Niger"], [["p", 0, 1], "Truck and bus owners are very angry."]]);
+  assert.match(lettersPrompt(items), /change only these words/);
+  assert.deepEqual(readLetters("1. नाइजर से हजारों अरब खानाबदोश देश छोड़ने पर मजबूर\n2. ट्रक और बस मालिकों में भारी गुस्सा है।", items), ["नाइजर से हजारों अरब खानाबदोश देश छोड़ने पर मजबूर", "ट्रक और बस मालिकों में भारी गुस्सा है।"]);
+  // the English word still there, another word exchanged, one left out, or another order
+  for (const s of ["ट्रक और bus मालिकों में भारी गुस्सा है।", "ट्रक और बस चालकों में भारी गुस्सा है।", "बस मालिकों में भारी गुस्सा है।", "ट्रक और बस मालिकों में गुस्सा है।", "मालिकों में भारी गुस्सा है। ट्रक और बस"]) assert.ok(!goodText(s, items[1]), s);
+  for (const s of ["सब-रजिस्ट्रार पकड़ा गया", "सब रजिस्ट्रार पकड़ा गया"]) assert.ok(goodText(s, { lang: "hi", text: "सब-registrar पकड़ा गया", twin: "" }), s);
+  // (a whole text in English letters is written new: a short form, too)
+  for (const [en, s] of [["NASA", "नासा"], ["around 65 years", "करीब 65 साल"], ["NATO allies", "नाटो के साथी देश"]]) assert.ok(goodText(s, { lang: "hi", text: en, twin: "" }), en);
+  assert.ok(!goodText("करीब 65 years", { lang: "hi", text: "around 65 years", twin: "" }));
+});
+
+test("an answer of the AI that stopped in the middle of a sentence", () => {
+  const cut = (lang, ...p) => isCut(story({}, {}, { [lang]: { p: p.map((s) => ["", s]) } }));
+  assert.ok(cut("en", "The **Congress** hit back, calling these allegations an example of the Left party's"));
+  assert.ok(cut("en", "The harmful tool, named", "Hackers have been testing the code."));
+  assert.ok(cut("hi", "उन्होंने अपने उस बयान को पूरी तरह से", "सबने माफी मांगी।"));
+  const whole = ["He called it **\"totally dumb\"**.", "He asked: \"Who was it?\"", "He said: 'We will win'", "Is it safe?", "It rained (for hours.)", "It is in **Delhi.**", "And then…", "Stop!"];
+  assert.ok(!cut("en", ...whole));
+  assert.ok(!cut("hi", "उन्होंने इसे 'राजनीतिक दिवालियापन' बताया है।", "नेता बोले, “हम जीतेंगे”"));
+  // a sentence that was begun and then written whole: the piece goes
+  const a = story({}, {}, { hi: { p: [["क्या हुआ", "पुणे रिंग रोड का नाम"], ["यह भी", "पुणे रिंग रोड का नाम **अजितदादा पवार** के नाम पर रखने की मांग है।"], ["और", "रोहित पवार ने चेतावनी दी।"]] } });
+  assert.ok(isCut(a));
+  fixSmall(a);
+  assert.deepEqual(a.hi.p, [["यह भी", "पुणे रिंग रोड का नाम **अजितदादा पवार** के नाम पर रखने की मांग है।"], ["और", "रोहित पवार ने चेतावनी दी।"]]);
+  assert.ok(!isCut(a));
+  // stories of the first version (no paragraph), and nothing at all
+  for (const x of [undefined, {}, { hi: { h: "खबर", q: [] }, en: { h: "News", q: [] } }]) assert.ok(!isCut(x));
 });
 
 test("a name in an English text: the story's own spelling of it", () => {

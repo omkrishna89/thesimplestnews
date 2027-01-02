@@ -1,8 +1,9 @@
 // Damaged Hindi (scripts/lib/spelling.mjs). The broken texts are real answers of Gemini from December 2026.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import { fixSmall } from "../scripts/lib/letters.mjs";
-import { brokenStories, fixWords, fold, isBrokenAnswer, knownWords, oddWords, sameName, settleNames, sureForm } from "../scripts/lib/spelling.mjs";
+import { brokenStories, fixWords, fold, isBrokenAnswer, knownWords, oddWords, RIGHT_FORMS, sameName, settleNames, sureForm } from "../scripts/lib/spelling.mjs";
 
 // The words of the news websites, here only of a few headlines ("enough" of them is 20,000)
 const HEADLINES = [
@@ -128,10 +129,30 @@ test("a damaged word becomes the article's own word", () => {
 
 test("letters with only one right form, and stray signs, need no article", () => {
   for (const [wrong, right] of [["चााईबासा", "चाईबासा"], ["ताेगड़िया", "तोगड़िया"], ["अाैचक", "औचक"], ["ब्लैकराॅक", "ब्लैकरॉक"], ["कृष्णाैया", "कृष्णैया"], ["अज्हर", "अज्हर"], ["पिंंग्री", "पिंग्री"], ["उन्हें तुम्हारा", "उन्हें तुम्हारा"]]) assert.equal(sureForm(wrong), right);
+  for (const [wrong, right] of [["आॅर्डर", "ऑर्डर"], ["एेंशियल", "ऐंशियल"], ["साइिएंट", "साइएंट"], ["िससे गांव को", "इससे गांव को"], ["गाडि़यों", "गाड़ियों"], ["पीडि़त", "पीड़ित"], ["आ़जमगढ़", "आजमगढ़"], ["ई़डी", "ईडी"], ["आ़ज़ादी", "आज़ादी"], ["मंत्री **आधार अर्जुन** को", "मंत्री **आधव अर्जुन** को"]]) assert.equal(sureForm(wrong), right.normalize("NFC"));
+  for (const s of ["जीत का आधार अर्जुन रहे", "बड़ी गाड़ियों की ज़मीन"]) assert.equal(sureForm(s), s);
   const a = { hi: { h: ",कांग्रेस पर हमला", q: [">& उन्होंने कहा", ">5 किमी", "&TV चैनल", "काल \u200b\u200bसे"], p: [["यूूपीआई", "**यूूपीआई** से"]] }, en: { h: "News", q: ["A <i>suo motu</i> statement", "> 5 km", "> Rs 500 crore", "S&P 500", "x < 5", "<U-19> team"] } };
   fixSmall(a);
   assert.deepEqual(a.hi, { h: "कांग्रेस पर हमला", q: ["उन्होंने कहा", ">5 किमी", "&TV चैनल", "काल से"], p: [["यूपीआई", "**यूपीआई** से"]] });
-  assert.deepEqual(a.en.q, ["A suo motu statement", "> 5 km", "> Rs 500 crore", "S&P 500", "x < 5", "<U-19> team"]);
+  assert.deepEqual(a.en.q, ["A suo motu statement", "> 5 km", "> ₹500 crore", "S&P 500", "x < 5", "<U-19> team"]);
+});
+
+test("words that are surely misspelt", () => {
+  const want = {
+    "वे आज पहुचेंगी, सब पहुचे": "वे आज पहुंचेंगी, सब पहुंचे", "बुज़र्गों को मंहगाई से राहत": "बुज़ुर्गों को महंगाई से राहत", "सउदी अरब और तइवान": "सऊदी अरब और ताइवान", "पंतजलि और बजज के शेयर": "पतंजलि और बजाज के शेयर",
+    "पीएम नरेद्र मोदी, जगगा रेड्डी": "पीएम नरेंद्र मोदी, जग्गा रेड्डी", "**कुकराच** जनता पार्टी, कॉकローチ जनता पार्टी": "**कॉकरोच** जनता पार्टी, कॉकरोच जनता पार्टी", "आईर्डाई का नियम": "इरडाई का नियम",
+    "बढ़ाई बिना टैक्स चीनी की आयत": "बढ़ाया बिना टैक्स चीनी का आयात", "IIT रोपण में पौधों का रोपण": "IIT रोपड़ में पौधों का रोपण", "आईआईटी रोपण": "आईआईटी रोपड़", "ताльбеहट में पानी, सांसद एन.के. प्रेमचandran": "तालबेहट में पानी, सांसद एन.के. प्रेमचंद्रन",
+  };
+  for (const [wrong, right] of Object.entries(want)) assert.equal(sureForm(wrong), right.normalize("NFC"));
+  // right words, and a village that begins like a wrong one
+  for (const s of ["फलदार पेड़ों का रोपण", "आईआईटी रोपड़", "मंहगापुर गांव", "कुरान की आयत", "वे पहुंचेंगी", "अजय बजाज", "मिस्त्री और कारीगर"]) assert.equal(sureForm(s), s.normalize("NFC"));
+  // … and the site's own names of places, companies, newspapers and groups
+  for (const file of ["places", "stocks", "sources", "groups", "countries", "words"]) {
+    const own = fs.readFileSync(new URL(`../config/${file}.json`, import.meta.url), "utf8");
+    assert.ok(sureForm(own) === own, file);
+  }
+  // every pair of the table does its work, and a right form is never changed (the robot runs every 30 minutes)
+  for (const [wrong, right] of RIGHT_FORMS) assert.deepEqual([sureForm(wrong), sureForm(right)], [right, right]);
 });
 
 test("the Hindi name of a place: the one most stories write", () => {
@@ -154,6 +175,10 @@ test("the Hindi name of a place: the one most stories write", () => {
   assert.deepEqual(db.names, { "up/gorakhpur": "गोरखपुर", "up/gorakhpur/gorakhpur": "गोरखपुर", "up/budaun/bisauli": "बिसौली", "up/mau/ghosi": "घोसी", "up/kaushambi/karari": "करारी", "up/jhansi/moth": "मोठ" }, "(the news websites write करारी)");
   assert.equal(db.stories[6].a.place.district_hi, "महराजगंज", "a district's name comes from the list");
   assert.deepEqual(settleNames(db, seen), { names: 0, stories: 0 });
+  // (slips of the AI that were learned once)
+  const learned = { stories: [], names: { "up/rampur/khajuriya": ", खजुरिया", "hr/nuh/puhana": "पु पुन्हाना", "up/mathura/saunkh": "साैंख", "up/mau/ghosi": "घोसी" } };
+  assert.deepEqual(settleNames(learned, seen), { names: 3, stories: 0 });
+  assert.deepEqual(learned.names, { "up/rampur/khajuriya": "खजुरिया", "hr/nuh/puhana": "पुन्हाना", "up/mathura/saunkh": "सौंख", "up/mau/ghosi": "घोसी" });
   assert.ok(sameName("पश्चिम बर्द्धमान", "पश्चिम बर्धमान") && sameName("सरायकेला खरसावां", "सरायकेला-खरसावां"));
   assert.ok(!sameName("नई दिल्ली", "दिल्ली") && !sameName("दिल्ली", "दिल्ली कैंट") && !sameName("हिसार", "हांसी"));
   assert.equal(fold("ज़मीन गाँव"), "जमीन गांव");
