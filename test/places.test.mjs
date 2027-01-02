@@ -15,6 +15,7 @@ test("state names and codes", () => {
   assert.equal(stateCode("Uttar Pradesh"), "up");
   assert.equal(stateCode("IN-CT"), "cg");
   assert.equal(stateCode("Uttaranchal"), "uk");
+  assert.deepEqual(["Keralam", "केरलम", "जम्मू और कश्मीर", "अंडमान और निकोबार द्वीप समूह", "मध्यप्रदेश", "झारखण्ड", "नई दिल्ली"].map(stateCode), ["kl", "kl", "jk", "an", "mp", "jh", "dl"], "as the AI writes them, too");
   assert.equal(stateCode("Atlantis"), "");
 });
 

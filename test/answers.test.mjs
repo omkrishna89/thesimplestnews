@@ -163,6 +163,7 @@ test("a town that is not in the story's district: its own state, without the dis
   const rajnath = { spot: "Rajnath Singh's residence/राजनाथ सिंह का आवास", local: "New Delhi/नई दिल्ली", district: "Lucknow/लखनऊ", state: UP };
   assert.deepEqual(shown("New Delhi", "नई दिल्ली", rajnath, IN("up", "lucknow", "", "new-delhi")), ["Rajnath Singh's residence, New Delhi, Delhi, India", "राजनाथ सिंह का आवास, नई दिल्ली, दिल्ली, भारत", "New Delhi", "नई दिल्ली"]);
   assert.deepEqual(shown("Chandigarh", "चंडीगढ़", { local: "Chandigarh/चंडीगढ़", district: "Panchkula/पंचकूला", state: "Haryana/हरियाणा" }, IN("hr", "panchkula", "", "chandigarh")), ["Chandigarh, India", "चंडीगढ़, भारत", "Chandigarh", "चंडीगढ़"]);
+  assert.deepEqual(shown("New Delhi", "नई दिल्ली", { local: "/नई दिल्ली", district: "/देहरादून", state: "/उत्तराखंड" }, IN("uk", "dehradun")), ["New Delhi, Delhi, India", "नई दिल्ली, दिल्ली, भारत", "New Delhi", "नई दिल्ली"], "named only in Hindi");
   // … with their own district, when the AI names it
   const parliament = { spot: "Parliament House/संसद भवन", local: "New Delhi/नई दिल्ली", district: "New Delhi/नई दिल्ली", state: UP };
   assert.equal(shown("New Delhi", "नई दिल्ली", parliament, IN("up"))[0], "Parliament House, New Delhi (district New Delhi), Delhi, India");
@@ -198,6 +199,7 @@ test("a town that is not in the story's district: its own state, without the dis
   assert.deepEqual(shown("India and Nepal", "भारत और नेपाल", { country: "India/भारत और नेपाल", local: "Nepal/नेपाल" }, IN("up", "siddharthnagar", "", "nepal")), ["India and Nepal", "भारत और नेपाल", "Siddharthnagar, Uttar Pradesh", "सिद्धार्थनगर, उत्तर प्रदेश"]);
   assert.deepEqual(shown("Bihar", "बिहार", { local: "Bihar/बिहार", district: "Patna/पटना", state: "Bihar/बिहार" }, IN("br", "patna", "", "bihar")), ["Bihar, India", "बिहार, भारत", "Patna, Bihar", "पटना, बिहार"]);
   assert.deepEqual(shown("Punjab", "पंजाब", { local: "/पंजाब", district: "/पंजाब", state: "Punjab/पंजाब" }, IN("pb")), ["Punjab, India", "पंजाब, भारत", "Punjab", "पंजाब"]);
+  assert.deepEqual(shown("Keralam", "केरल", { local: "Keralam/केरल", state: "Kerala/केरल" }, IN("kl")), ["Kerala, India", "केरल, भारत", "Kerala", "केरल"], "the new name of Kerala");
   const kashmir = { local: "Jammu and Kashmir/जम्मू-कश्मीर", district: "Anantnag, Poonch, Rajouri/अनंतनाग, पुंछ, राजौरी", state: "Jammu and Kashmir/जम्मू और कश्मीर" };
   assert.deepEqual(shown("Jammu and Kashmir", "जम्मू-कश्मीर", kashmir, IN("jk", "anantnag", "", "jammu-and-kashmir")), ["Jammu and Kashmir, India", "जम्मू-कश्मीर, भारत", "Anantnag, Poonch, Rajouri, Jammu & Kashmir", "अनंतनाग, पुंछ, राजौरी, जम्मू-कश्मीर"]);
   assert.deepEqual(shown("Cuba", "क्यूबा", { country: "United States/अमेरिका", local: "Cuba/क्यूबा" }, { c: "world" }).slice(0, 2), ["Cuba", "क्यूबा"], "not: Cuba, United States");
@@ -280,6 +282,8 @@ test("the AI's answer is only a capital, and its details name no town", () => {
 test("an exact spot in another town is left out", () => {
   const majhi = { spot: "Lok Sabha/लोकसभा", local: "Chakradharpur/चक्रधरपुर", tehsil: "Chakradharpur/चक्रधरपुर", district: "West Singhbhum/पश्चिमी सिंहभूम", state: "Jharkhand/झारखंड" };
   assert.deepEqual(shown("New Delhi", "नई दिल्ली", majhi, IN("jh", "west-singhbhum", "chakradharpur", "chakradharpur")), ["New Delhi", "नई दिल्ली", "Chakradharpur, West Singhbhum", "चक्रधरपुर, पश्चिमी सिंहभूम"]);
+  const kaushal = { spot: "Kaushal Bhawan, New Delhi/कौशल भवन, नई दिल्ली", local: "Ambala City/अंबाला सिटी", tehsil: "Ambala/अंबाला", district: "Ambala/अंबाला", state: "Haryana/हरियाणा" };
+  assert.deepEqual(shown("Ambala City, Ambala, Haryana", "अंबाला सिटी, अंबाला, हरियाणा", kaushal, IN("hr", "ambala", "ambala", "ambala-city")).slice(0, 2), ["Ambala City (tehsil Ambala, district Ambala), Haryana, India", "अंबाला सिटी (तहसील अंबाला, ज़िला अंबाला), हरियाणा, भारत"]);
   const quota = { spot: "Supreme Court/सुप्रीम कोर्ट", local: "Chennai/चेन्नई", district: "Chennai/चेन्नई", state: "Tamil Nadu/तमिलनाडु" };
   assert.deepEqual(shown("Chennai", "चेन्नई", quota, IN("tn", "chennai", "", "chennai")).slice(0, 2), ["Chennai (district Chennai), Tamil Nadu, India", "चेन्नई (ज़िला चेन्नई), तमिलनाडु, भारत"]);
   const hau = { spot: "CCS HAU, Hisar/चौधरी चरण सिंह हरियाणा कृषि विश्वविद्यालय", local: "Sultanpuria/सुल्तानपुरिया", tehsil: "Rania/रानियां", district: "Sirsa/सिरसा", state: "Haryana/हरियाणा" };
@@ -385,6 +389,7 @@ test("the small place under a headline", () => {
   const report = (loc) => ["en", "hi"].map((lang) => placeName({ loc }, lang, { names: { ...districtsForBrowser().names, "up/barabanki/zaidpur": "जैदपुर" }, countries }));
   assert.deepEqual(report(IN("up", "barabanki", "nawabganj", "zaidpur")), ["Zaidpur, Barabanki", "जैदपुर, बाराबंकी"]);
   assert.deepEqual(report(IN("up", "barabanki", "", "haidergarh")), ["Haidergarh, Barabanki", "बाराबंकी"]);
+  assert.deepEqual(report(IN("up", "saharanpur", "", "parliament")), ["Parliament", "उत्तर प्रदेश"]);
   assert.deepEqual([report({ c: "world" }), report(undefined)], [["", ""], ["", ""]]);
 });
 

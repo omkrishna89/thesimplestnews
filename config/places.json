@@ -32,6 +32,9 @@
       "hi": "मध्य प्रदेश",
       "iso": [
         "IN-MP"
+      ],
+      "aliases": [
+        "मध्यप्रदेश"
       ]
     },
     "rj": {
@@ -50,7 +53,8 @@
       "aliases": [
         "nct-of-delhi",
         "national-capital-territory-of-delhi",
-        "new-delhi"
+        "new-delhi",
+        "नई-दिल्ली"
       ]
     },
     "hr": {
@@ -65,6 +69,9 @@
       "hi": "झारखंड",
       "iso": [
         "IN-JH"
+      ],
+      "aliases": [
+        "झारखण्ड"
       ]
     },
     "uk": {
@@ -118,7 +125,8 @@
       ],
       "aliases": [
         "jammu-and-kashmir",
-        "jammu-kashmir"
+        "jammu-kashmir",
+        "जम्मू-और-कश्मीर"
       ]
     },
     "la": {
@@ -161,6 +169,10 @@
       "hi": "केरल",
       "iso": [
         "IN-KL"
+      ],
+      "aliases": [
+        "keralam",
+        "केरलम"
       ]
     },
     "tn": {
@@ -276,7 +288,8 @@
         "IN-AN"
       ],
       "aliases": [
-        "andaman-and-nicobar-islands"
+        "andaman-and-nicobar-islands",
+        "अंडमान-और-निकोबार-द्वीप-समूह"
       ]
     },
     "ld": {

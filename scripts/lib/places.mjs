@@ -235,6 +235,7 @@ export function shownPlace(saved = {}, filed = {}, where = "") {
     loc.s = home;
     const known = placesNamed(home, town).find((p) => p.hi) || {};
     set("local", place.local || known.en, place.local_hi || known.hi);
+    if (filed.d) loc.l ||= slug(place.local); // ("नई दिल्ली", without an English name, is in no list of Dehradun)
   } else if (inHi && (!inEn || /[ऀ-ॿ]/.test(place.district))) {
     place.district = districtName(loc.s, loc.d || inHi, "en"); // a slip in the English name only: "Lucknow Nagar/लखनऊ", "Supoul/सुपौल", "जयपुर/जयपुर"
   }
