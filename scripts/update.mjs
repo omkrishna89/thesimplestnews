@@ -756,7 +756,8 @@ function secondReading(fresh, isEnd = false) {
   }
 }
 async function readAgain(fresh) {
-  if (proofFailed >= PROOF_BUSY || Date.now() - started > RUN_BUDGET_MS || judgeSpare() <= 0) return;
+  const why = proofFailed >= PROOF_BUSY ? "the second model failed twice" : Date.now() - started > RUN_BUDGET_MS ? "no time left" : judgeSpare() <= 0 ? "the rest of its free limit is for the same news" : "";
+  if (why) return log(`[proof] ${fresh.length} stories are not read a second time: ${why}`);
   let r;
   try {
     r = await proofread(fresh.map(({ s, article }) => ({ title: s.t, text: article, published: s.p, hi: s.a.hi, en: s.a.en })));
@@ -767,12 +768,16 @@ async function readAgain(fresh) {
   }
   countTokens(r.model, r.usage);
   const [changed, left, others] = [[], [], []];
+  // (when it finds another event in most of the texts, it is wrong itself: exchanged texts were taken away before, and are rare)
+  const odd = r.results.filter((p) => p && !p.fits).length;
+  const sure = odd < 3 || odd * 2 <= fresh.length;
+  if (!sure) log(`[proof] not believed: ${odd} of ${fresh.length} texts are about something else`);
   fresh.forEach(({ s, article, isNew }, i) => {
     const p = r.results[i];
     if (!p) return;
     runStats.proof++;
     // (a text about another event than its article: written again in the next run. What was on the site before stays there)
-    if (!p.fits && isNew && s.tr < 3) {
+    if (!p.fits && sure && isNew && s.tr < 3) {
       others.push(`"${s.a.en.h}" (${s.id})`);
       s.s = "new";
       delete s.a;

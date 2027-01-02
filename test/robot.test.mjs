@@ -749,6 +749,29 @@ test("the second reading: what the article proves is put right, and a text about
   assert.deepEqual([asked, proofs, story(second.db, "new2").s], [[["खबर new2"]], [["खबर new2"]], "ok"], second.out);
 });
 
+test("the second reading finds another event: a story of the website keeps its text, and the third text of a new one is taken", async () => {
+  bad = 0;
+  proof = () => "other";
+  const page = news("page", { s: "ok", bad: 1, src: "feed2", a: answer(GOOD, now - 9 * 3600e3) }); // (its Hindi was broken: it is written again)
+  const { db, out } = await run({ ...database(), stories: [...database().stories.slice(0, 60), news("third", { tr: 2 }), page] });
+  proof = () => [];
+  assert.deepEqual([proofs.flat().sort(), story(db, "third").s, story(db, "page").s, !!story(db, "page").a], [["खबर page", "खबर third"], "ok", "ok", true], out);
+});
+
+test("the second reading finds another event in most of the texts: it is wrong itself, and they all stay", async () => {
+  bad = 0;
+  proof = () => "other";
+  const many = (n) => Array.from({ length: n }, (_, i) => news(`many${i}`, { src: `feed${i}` }));
+  const { db, out } = await run({ ...database(), stories: [...database().stories.slice(0, 60), ...many(6)] });
+  assert.deepEqual([proofs.length, db.stories.filter((s) => s.a).length], [1, 6], out);
+  assert.match(out, /not believed: 6 of 6 texts are about something else/);
+  // three of six: possible
+  proof = (t) => (/[024]$/.test(t) ? "other" : []);
+  const half = await run({ ...database(), stories: [...database().stories.slice(0, 60), ...many(6)] });
+  proof = () => [];
+  assert.deepEqual(half.db.stories.filter((s) => s.a).map((s) => s.id), ["many1", "many3", "many5"], half.out);
+});
+
 test("a text about something else is taken away with its place: the story stands in its feed's district again", async () => {
   bad = 0;
   proof = (t) => (/राजस्थान/.test(t) ? "other" : []);
@@ -785,9 +808,11 @@ test("no second reading when the second model is busy or its free limit is neede
   const written = (x) => x.stories.filter((s) => s.a).length; // (some of them become one story: they are much alike)
   assert.deepEqual([proofs.length, written(db), db.runLog.at(-1).proof], [2, 40, undefined], out);
   assert.match(out, /\[proof\] no second reading of \d+ stories: gemini-3\.1-flash-lite: HTTP 503/);
+  assert.match(out, /\[proof\] \d+ stories are not read a second time: the second model failed twice/);
   proof = () => [];
   const full = await run({ ...start, aiUsage: { [googleDay(Date.now())]: { [JUDGE]: { req: 499, tries: 499, stories: 0, in: 0, out: 0, think: 0 } } } });
   assert.deepEqual([proofs, written(full.db)], [[], 40], full.out);
+  assert.match(full.out, /\[proof\] \d+ stories are not read a second time: the rest of its free limit is for the same news/);
 });
 
 test("Gemini exchanges the texts of two stories: neither is used, and the next run asks about both again", async () => {
@@ -795,7 +820,8 @@ test("Gemini exchanges the texts of two stories: neither is used, and the next r
   const [tax, fraud] = ["सतना नगर निगम संपत्तिकर नहीं चुकाने पर मकानों की कुर्की करेगा", "फतेहाबाद में साइबर ठगी करने वाले तीन आरोपी गिरफ्तार"];
   const text = (h, en) => ({ ...answer(h, now), hi: { h, p: [["क्या हुआ", `${h}।`]], q: QUESTIONS.map(() => h) }, en: { h: en, p: [["What happened", `${en}.`]], q: QUESTIONS.map(() => en) } });
   const [ofTax, ofFraud] = [text("सतना में संपत्तिकर नहीं चुकाने पर मकानों की होगी कुर्की", "Satna to seize homes over unpaid tax"), text("फतेहाबाद में साइबर ठगी के तीन आरोपी गिरफ्तार", "Three caught for cyber fraud in Fatehabad")];
-  const start = { ...database(), stories: [...database().stories.slice(0, 60), news("tax", { t: tax }), news("fraud", { t: fraud, src: "feed2" }), news("new1")] };
+  const stories = (tr) => [...database().stories.slice(0, 60), news("tax", { t: tax, tr }), news("fraud", { t: fraud, src: "feed2", tr }), news("new1")];
+  const start = { ...database(), stories: stories(0) };
   [[tax, ofFraud], [fraud, ofTax]].forEach((x) => texts.set(...x));
   const first = await run(start);
   assert.match(first.out, /2 texts are about another story of the request: .*Three caught.* \(tax\)/);
@@ -803,6 +829,11 @@ test("Gemini exchanges the texts of two stories: neither is used, and the next r
   [[tax, ofTax], [fraud, ofFraud]].forEach((x) => texts.set(...x));
   const { db, out } = await run();
   assert.deepEqual([headline(db, "tax"), headline(db, "fraud"), db.runLog.at(-1).mixed], [ofTax.hi.h, ofFraud.hi.h, undefined], out);
+  // the third time: the two headlines are only much alike for the robot, and the stories are not given up
+  [[tax, ofFraud], [fraud, ofTax]].forEach((x) => texts.set(...x));
+  const third = await run({ ...start, stories: stories(2) });
+  texts.clear();
+  assert.deepEqual([story(third.db, "tax").s, story(third.db, "fraud").s], ["ok", "ok"], third.out);
 });
 
 test("the editor's corrections: a story with a wrong district moves to the right one", async () => {
