@@ -24,6 +24,8 @@ let judge = () => "other"; // "is it the same news?", for the headlines of a gro
 let judged = []; // the model of each request with that question, and the headlines of its groups
 let proof = () => []; // the second reading: the mistakes in a story (by its headline), "other" (the text is about something else); or "busy"
 let proofs = []; // the headlines of each request for a second reading
+let sorted = []; // the headlines of each request for the groups of new headlines
+let sorter = () => ["politics"]; // … and the groups of a headline
 const texts = new Map(); // what the pretend Gemini writes for a headline, if not the usual (a saved story's "a")
 const headlines = (prompt) => [...prompt.matchAll(/^Title: (.*)$/gm)].map((m) => m[1]);
 const GOOD = "गांव के लोगों ने तालाब बचाने की मांग की";
@@ -40,6 +42,11 @@ const server = http.createServer((q, r) => {
       return r.writeHead(503).end();
     }
     const prompt = JSON.parse(s).contents[0].parts[0].text;
+    if (/^You sort Indian news/.test(JSON.parse(s).systemInstruction?.parts[0].text)) {
+      const list = prompt.split("\n").map((l) => l.replace(/^\d+\. /, ""));
+      sorted.push(list);
+      return r.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: list.map((t, i) => ({ n: i + 1, g: sorter(t) })) }) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 } }));
+    }
     if (/^=== GROUP 1 /m.test(prompt)) {
       const groups = prompt.split(/^=== GROUP \d+ .*\n/m).slice(1).map((x) => [...x.matchAll(/^\d+\. .* · (.*)$/gm)].map((m) => m[1]));
       judged.push([q.url.match(/models\/([^:]+):/)[1], ...groups]);
@@ -86,7 +93,7 @@ const address = () => `http://127.0.0.1:${server.address().port}`;
 const read = () => JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
 async function run(db, more) {
   if (db) fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(db)));
-  [asked, cloud, judged, proofs] = [[], [], [], []];
+  [asked, cloud, judged, proofs, sorted] = [[], [], [], [], []];
   const base = address();
   const env = { ...process.env, MOCK_AI: "", RUN_EVENT: "", GEMINI_BATCH: "", GEMINI_PER_RUN: "", GEMINI_SORT_BATCH: "", DATA_DIR: tmp, OLD_DIR: path.join(tmp, "old"), GEMINI_API_KEY: "test-key", GEMINI_BASE: base, GEMINI_PAUSE_MS: "350", GEMINI_BUSY_WAIT_MS: "50", REWRITE_URL: `${base}/worker`, HTTPS_PROXY: "", HTTP_PROXY: "", ...more };
   const robot = spawn(process.execPath, ["scripts/update.mjs", "--no-fetch"], { cwd: ROOT, env });
@@ -224,6 +231,43 @@ test("a story that is on the website stays there, also when Gemini now finds tha
   assert.equal(get("new1").s, "skip");
   assert.deepEqual([get("old1").s, get("old1").bad, get("old1").a.en.h], ["ok", 1, "News"], "not written: only its English is shown");
   assert.deepEqual([get("old2").s, get("old2").bad, headline(db, "old2"), get("old2").a.g], ["ok", undefined, GOOD, ["politics"]], "written: it keeps its group");
+});
+
+test("a farmers' newspaper tells the weather, too: what is no news for the site is left out, whatever feed it came from", async () => {
+  bad = 0;
+  const start = database();
+  for (const [id, t] of [["new1", "किसान मेला"], ["new3", "किसान और क्रिकेट"], ["new2", "तालाब की खबर"]]) Object.assign(start.stories.find((s) => s.id === id), { t, gh: ["farming"] });
+  const { db } = await run(start);
+  for (const id of ["new1", "new3"]) assert.deepEqual([story(db, id).s, story(db, id).a], ["skip", undefined], id);
+  assert.deepEqual([story(db, "new2").s, story(db, "new2").a.g], ["ok", ["politics", "farming"]], "(Gemini's group and the feed's)");
+});
+
+test("saved stories of Govt Schemes are sorted again by the clearer rule, in the free places of a question about new headlines", async () => {
+  bad = 0;
+  sorter = (t) => (/सड़क/.test(t) ? ["politics", "business"] : /पेंशन/.test(t) ? ["govt-schemes"] : ["other"]);
+  const old = (id, t, g, more) => news(id, { s: "ok", t, a: { ...answer(GOOD, now - 9 * 3600e3), g }, ck: 2, ...more });
+  const saved = [
+    old("road", "सड़क बनेगी", ["govt-schemes"], { also: [{ u: "https://x/1", pub: { en: "B" }, p: now, g: ["govt-schemes", "money"] }, { u: "https://x/2", pub: { en: "C" }, p: now, g: ["business"] }] }),
+    old("road2", "सड़क का काम", ["govt-schemes"], { s: "dup", dup: "road" }),
+    old("toll", "सड़क का टोल", ["money", "govt-schemes"]),
+    old("pension", "पेंशन बढ़ी", ["govt-schemes", "money"]),
+    old("fair", "गांव का मेला", ["govt-schemes"]),
+    old("poll", "सड़क पर चुनाव", ["farming"]),
+  ];
+  const start = { ...database(), stories: [...database().stories, ...saved, news("fresh", { t: "पेंशन की खबर", sg: undefined })] };
+  const first = await run(start, { GEMINI_SORT_BATCH: "4" });
+  assert.deepEqual(sorted, [["पेंशन की खबर", "सड़क बनेगी", "सड़क का टोल", "पेंशन बढ़ी"]], first.out);
+  const g = (db, id) => story(db, id).a.g;
+  assert.deepEqual(["road", "road2", "toll", "pension", "fair", "poll"].map((id) => g(first.db, id)), [["politics", "business"], ["politics", "business"], ["money"], ["govt-schemes", "money"], ["govt-schemes"], ["farming"]]);
+  assert.deepEqual(story(first.db, "road").also.map((r) => r.g), [["money"], ["business"], ["politics", "business"]], "the reports of the other newspapers, too");
+  assert.deepEqual([story(first.db, "fresh").sg, first.db.resort], [["govt-schemes"], ["fair"]]);
+  // no new headline: no question for the saved ones alone
+  const second = await run(first.db);
+  assert.deepEqual([sorted, second.db.resort], [[], ["fair"]], second.out);
+  const again = news("fresh2", { t: "बुजुर्गों को नया पोर्टल मिला", sg: undefined });
+  const third = await run({ ...second.db, stories: [...second.db.stories, again, old("late", "सड़क पर काम", ["govt-schemes"])] });
+  assert.deepEqual([sorted, third.db.resort, g(third.db, "fair"), g(third.db, "late")], [[["बुजुर्गों को नया पोर्टल मिला", "गांव का मेला"]], [], ["govt-schemes"], ["govt-schemes"]], "no news for any of the groups: it stays; and a story of today is not sorted twice");
+  sorter = () => ["politics"];
 });
 
 // ---------- the same news from several newspapers ----------

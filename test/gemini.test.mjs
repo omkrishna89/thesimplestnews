@@ -405,7 +405,7 @@ test("news for none of the site's groups: Gemini writes nothing, and the robot i
   assert.deepEqual(await one({ ...empty, groups: ["other"] }), { other: true });
   assert.equal(await one({ ...empty, groups: ["politics"] }), null, "a story of ours without its text is written again later");
   assert.equal(await one({ ...empty, groups: [] }), null);
-  // a story from the news feed of one of the site's groups stays on the site in any case, so it is always written
+  // a story that is on the site already stays there in any case, so it is always written
   const user = (s) => requestBody([s], 1).contents[0].parts[0].text;
   assert.match(user({ ...story, always: true }), /Always write: yes/);
   assert.doesNotMatch(user(story), /Always write/);

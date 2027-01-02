@@ -16,7 +16,7 @@ import { againOf, changeTexts, isRemoved, loadCorrections, noteOf } from "./lib/
 import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
 import { JUDGES, NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, proofread, readSort, readWrite, requestShapes, setDeadline, sortHeadlines, sortPrompt, sortReports, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
-import { joinNews } from "./lib/join.mjs";
+import { groupsOf, joinNews } from "./lib/join.mjs";
 import { googleDay, learnLimit, msToReset, runBudget } from "./lib/pace.mjs";
 import { daysOf, forgetDays } from "./lib/old-store.mjs";
 import { pickForAI } from "./lib/pick.mjs";
@@ -309,8 +309,8 @@ const ours = (groups = []) => groups.filter((g) => GROUP_SLUGS.has(g));
 const onlyScams = (groups = []) => (groups.includes("scams") ? ["scams"] : groups);
 
 function apply(story, r, model) {
-  // Gemini's groups, plus the news feed's own group (a Business feed's story is Business news)
-  const all = [...new Set([...(r.groups || []), ...ours(story.gh)])].slice(0, 4);
+  // Gemini's groups, plus the news feed's own group (a Business feed's story is Business news, but not its weather report)
+  const all = r.groups?.length ? [...new Set([...r.groups, ...ours(story.gh)])].slice(0, 4) : [];
   const groups = onlyScams(all);
   story.a = { hi: r.hi, en: r.en, g: groups, imp: r.imp, scope: r.scope, place: r.place, m: model, at: Date.now() };
   story.loc = locate(story);
@@ -368,6 +368,24 @@ function noteLimit() {
   today()._hit = true;
 }
 
+// "Govt Schemes" has a clearer rule since 2 January 2027: only what people can get (gemini.mjs). The stories that were in this
+// group before are sorted again, once, in the places that are free in a question about new headlines: this costs no request.
+const SCHEMES = "govt-schemes";
+function schemesAgain(n) {
+  db.resort ||= db.stories.filter((s) => s.s === "ok" && s.a && groupsOf(s).includes(SCHEMES)).map((s) => s.id);
+  const shown = new Map(db.stories.filter((s) => s.s === "ok" && s.a).map((s) => [s.id, s]));
+  db.resort = db.resort.filter((id) => shown.has(id));
+  return db.resort.slice(0, n).map((id) => shown.get(id));
+}
+// (fits it none of the groups, it stays where it is: its address must go on working)
+function putElsewhere(s, groups) {
+  db.resort = db.resort.filter((id) => id !== s.id);
+  if (!groups.length || groups.includes(SCHEMES)) return 0;
+  const reports = [s.a, ...db.stories.filter((x) => x.dup === s.id && x.a).map((x) => x.a), ...(s.also || [])].filter((r) => r.g?.includes(SCHEMES));
+  for (const r of reports) r.g = r.g.length > 1 ? r.g.filter((g) => g !== SCHEMES) : groups;
+  return 1;
+}
+
 // ---------- 2. Gemini sorts new headlines (and trending topics) into the site's groups ----------
 // Many headlines in one request, so this costs little of the free limit. "other" = not news for this site:
 // the story is left out and never written.
@@ -384,10 +402,11 @@ async function sortNew(maxRequests, geminiOff = false) {
   for (const s of fresh) if (ours(s.gh).length) s.sg = ours(s.gh);
   const stories = fresh.filter((s) => !s.sg).sort((a, b) => b.p - a.p);
   const topics = (db.trends?.list || []).filter((t) => !t.g);
+  const textOf = (s) => `${s.t}${s.x ? ` — ${clip(s.x, 300)}` : ""}`;
   const items = [
     // (not "its news": Google shows headlines for every word. "Tamil" came with three about a drought, and was sorted into Farming)
     ...topics.map((t) => ({ t, text: `Trending Google search in India: "${t.t}". Google's headlines for it: ${t.news.map((n) => n.h).join(" | ")}` })),
-    ...stories.map((s) => ({ s, text: `${s.t}${s.x ? ` — ${clip(s.x, 300)}` : ""}` })),
+    ...stories.map((s) => ({ s, text: textOf(s) })),
   ];
   if (!items.length || (maxRequests <= 0 && !geminiOff)) return 0;
   const size = Number(process.env.GEMINI_SORT_BATCH || site.gemini.sortBatch || 150);
@@ -399,13 +418,16 @@ async function sortNew(maxRequests, geminiOff = false) {
   // part of Cloudflare's free daily allowance)
   const queue = [];
   for (let i = 0; i < items.length; i += size) queue.push(items.slice(i, i + size));
+  const again = schemesAgain(size - queue.at(-1).length);
+  queue.at(-1).push(...again.map((s) => ({ again: s, text: textOf(s) })));
+  let moved = 0;
   let geminiDown = geminiOff;
   while (queue.length && (requests < maxRequests || geminiDown)) {
     let part = queue.shift();
     let r = null;
     if (!geminiDown) {
       try {
-        if (MOCK) r = { model: "mock", groups: part.map((it) => (it.s ? ours(groupsFromWords(it.s.t)) : ["business"])) };
+        if (MOCK) r = { model: "mock", groups: part.map((it) => it.again?.a.g || (it.s ? ours(groupsFromWords(it.s.t)) : ["business"])) };
         else {
           if (requests > 0 || runStats.sortBusy) await sleep(Number(process.env.GEMINI_PAUSE_MS || site.gemini.pauseMs));
           r = await sortHeadlines(part.map((it) => ({ text: it.text })));
@@ -438,7 +460,8 @@ async function sortNew(maxRequests, geminiOff = false) {
       // Cloudflare's AI: a bigger part (100), headlines only
       const rest = queue.flat();
       queue.length = 0;
-      const all = [...part, ...rest];
+      const all = [...part, ...rest].filter((it) => !it.again);
+      if (!all.length) break;
       part = all.slice(0, CF_BATCH);
       for (let j = CF_BATCH; j < all.length; j += CF_BATCH) queue.push(all.slice(j, j + CF_BATCH));
       const text = sortPrompt(part.map((it) => ({ text: it.s ? it.s.t : it.text })));
@@ -467,6 +490,7 @@ async function sortNew(maxRequests, geminiOff = false) {
     part.forEach((it, j) => {
       const g = r.groups[j] && onlyScams(r.groups[j]);
       if (!g) return; // skipped by Gemini: sorted again next time
+      if (it.again) return (moved += putElsewhere(it.again, g));
       if (it.t) it.t.g = g;
       else {
         it.s.sg = g;
@@ -478,6 +502,7 @@ async function sortNew(maxRequests, geminiOff = false) {
   }
   const left = items.length - kept - other;
   log(`[sort] ${requests} Gemini requests${runStats.sortCf ? ` + ${runStats.sortCf} by Cloudflare's AI` : ""}: ${kept} in the site's groups, ${other} other (left out)${left ? `, ${left} wait for the next run` : ""}`);
+  if (again.length) log(`[sort] ${again.length} saved stories of Govt Schemes sorted again: ${moved} are in other groups now, ${db.resort.length} wait for the next run`);
   return requests;
 }
 
@@ -501,7 +526,7 @@ const storyInput = (maxChars) => (s) => ({
   published: s.p,
   title: s.t,
   text: clip(s._text, maxChars),
-  always: ours(s.gh).length > 0 || onceMore(s), // from a news feed of one of the site's groups, or on the site already: it stays there in any case
+  always: onceMore(s), // on the site already: it stays there in any case
 });
 // the story in the source's own words, to compare the AI's Hindi with (a page repeats its headline and description, but a
 // slip in them must not count twice)
@@ -687,8 +712,9 @@ async function writeStories(maxRequests, geminiOff = false) {
         return;
       }
       if (!r) return;
-      // read in full, it is news for none of the site's groups (only Gemini decides that)
-      if (r.other && !onceMore(s) && !ours(s.gh).length) return leaveOut(s);
+      // read in full, it is news for none of the site's groups, also when it came from the feed of one of them: a farmers'
+      // newspaper tells the weather, too (only Gemini decides that)
+      if (r.other && !onceMore(s)) return leaveOut(s);
       if (r.other) return; // (it should have been written: once more next time)
       if (!r.groups.length && (out.cf || onceMore(s))) r.groups = s.a?.g || s.sg || []; // (none given: those it had, or those from Gemini's sorting)
       delete s.cfx;
