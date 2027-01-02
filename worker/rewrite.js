@@ -501,7 +501,7 @@ const QUESTION_RULES = {
   who: "the people, party, company or office that did it",
   whom: "the people it was done to, or who gain or lose by it",
   whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "the widow\'s money" (never just a topic)',
-  when: 'the day in "day_said", with its date if the calendar shows it: "Tuesday, 22 December". "" when "day_said" is ""',
+  when: 'the day in "day_said", with its date if the calendar shows it: "Tuesday, 22 December". When the headline names a day ("from 10 January"), it is that day. "" when "day_said" is ""',
   why: "the reason",
   which: "the exact name of the scheme, law, party, company, product or office",
   where: 'the place in a few words (several places: name them all, "Bihar and Jharkhand")',
