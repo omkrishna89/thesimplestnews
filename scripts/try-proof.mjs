@@ -34,7 +34,22 @@ globalThis.fetch = async (url, opt) => {
   for (const p of plan) if (p.model.startsWith("/")) p.model = names.find((m) => new RegExp(p.model.slice(1, -1)).test(m)) || p.model;
 }
 
-const sets = { K: data.K, R: data.R };
+// Do the pages' texts belong to their headlines? (no request to Gemini: only numbers, and for the odd ones the first words)
+if (data.pages) {
+  const { wordsOf } = await import("./lib/mixed.mjs");
+  const count = { read: 0, not: 0 };
+  await pool(data.pages, 16, async (s) => {
+    const art = await readArticle(s.u).catch((e) => ({ ok: false, reason: e.message }));
+    if (!art.ok) return void count.not++;
+    count.read++;
+    const share = wordsOf(s.t, art.text);
+    const now = share < 0.4 ? await readArticle(s.u, { headline: s.t }).catch((e) => ({ ok: false, reason: e.message })) : null;
+    console.log(`B:${JSON.stringify({ id: s.id, pub: s.pub, len: art.text.length, share: +share.toFixed(2), ...(now ? { t: s.t.slice(0, 110), has: art.text.slice(0, 110), now: now.ok ? now.text.slice(0, 110) : now.reason } : {}) })}`);
+  });
+  console.log(`pages: ${JSON.stringify(count)}`);
+}
+
+const sets = { K: data.K, R: data.R, K2: (data.K2 || []).map((id) => data.K.find((s) => s.id === id)) };
 const used = new Set(plan.flatMap((p) => (p.set === "sort" ? [] : sets[p.set].slice(p.from || 0, p.to || 999))));
 await pool([...used], 8, async (s) => {
   const art = await readArticle(s.u).catch((e) => ({ ok: false, reason: e.message }));
@@ -46,6 +61,7 @@ const jobs = plan.map((p, i) => async () => {
   process.env.GEMINI_MODEL = p.model;
   process.env.GEMINI_JUDGES = p.model;
   process.env.GEMINI_PROOF_THINK = p.think || "high";
+  process.env.GEMINI_PROOF_CHECKED = p.checked === false ? "0" : "1";
   const g = await import(`./lib/gemini.mjs?run=${i}`); // (each with its own settings)
   const list = p.set === "sort" ? [data.sort] : [];
   const stories = p.set === "sort" ? [] : sets[p.set].slice(p.from || 0, p.to || 999);
@@ -63,7 +79,7 @@ const jobs = plan.map((p, i) => async () => {
         console.log(`U:${JSON.stringify({ run: i, part: k, ms: Date.now() - t0, usage: r.usage, variant: r.variant, unwritten: r.unwritten })}`);
       } else {
         const r = await g.proofread(part.map((s) => ({ title: s.t, text: s.text, published: s.p, hi: s.hi, en: s.en })), [p.model]);
-        part.forEach((s, j) => console.log(`P:${JSON.stringify({ run: i, id: s.id, r: r.results[j] && { fits: r.results[j].fits, mistakes: r.results[j].mistakes.map((m) => ({ ...m, article: String(m.article || "").slice(0, 120) })) } })}`));
+        part.forEach((s, j) => console.log(`P:${JSON.stringify({ run: i, id: s.id, r: r.results[j] && { fits: r.results[j].fits, mistakes: r.results[j].mistakes.map((m) => ({ ...m, article: String(m.article || "").slice(0, 120) })), ...(r.results[j].checked ? { n: r.results[j].checked.length, not: r.results[j].checked.filter((c) => String(c).includes("≠")).map((c) => String(c).slice(0, 160)) } : {}) } })}`));
         console.log(`U:${JSON.stringify({ run: i, part: k, ms: Date.now() - t0, usage: r.usage })}`);
       }
     } catch (e) {
