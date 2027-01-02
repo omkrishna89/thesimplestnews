@@ -4,9 +4,11 @@
 // when everything can be checked without an AI: the wrong words stand in our text, the proof stands in the article, and every
 // number and every name of the new words, too.
 import { amounts } from "./amounts.mjs";
-import { isNotSaid, QUESTIONS } from "./answers.mjs";
+import { isNotSaid, QUESTIONS, WHERE } from "./answers.mjs";
 import { putWords } from "./corrections.mjs";
 import { officesIn } from "./offices.mjs";
+import { STATES } from "./places.mjs";
+import { config } from "./util.mjs";
 import { sound } from "../../src/assets/js/place.js";
 
 const LANGS = { en: "English", hi: "Hindi" };
@@ -78,8 +80,9 @@ const ANSWER = {
 };
 
 const DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+// (without "where": that answer also names the district and the state, which the article often leaves out)
 function ours(v, l) {
-  const answers = QUESTIONS.flatMap((k, i) => (isNotSaid(v.q[i]) ? [] : [`${k}: ${plain(v.q[i])}`]));
+  const answers = QUESTIONS.flatMap((k, i) => (i === WHERE || isNotSaid(v.q[i]) ? [] : [`${k}: ${plain(v.q[i])}`]));
   return [`OUR TEXT (${LANGS[l]})`, `headline: ${plain(v.h)}`, ...(v.p?.length ? [`text: ${v.p.map(([, text]) => plain(text)).join(" ")}`] : []), ...answers].join("\n");
 }
 const hint = (words) => (words.length ? `\nCHECK: ${words.slice(0, 12).join("; ")}` : "");
@@ -149,6 +152,7 @@ const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*|जन�
 const DATES = new RegExp(`\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})(?:,?\\s+\\d{4})?|(?:${MONTH})\\s+\\d{1,2}(?:,?\\s+\\d{4})?|\\b20\\d\\d\\b|\\d{1,2}:\\d{2}`, "g");
 const PERSON = /(?<![\p{L}\p{M}])\p{Lu}[\p{L}.'’-]+(?: \p{Lu}[\p{L}.'’-]+){1,3}/gu;
 const SAID_IN_WORDS = 12; // ("दो लोग", "three people": a small number often stands there in words)
+const PLACES = new Set([...Object.values(STATES).map((s) => s.en), ...Object.keys(config("countries.json").hi)]); // ("Uttar Pradesh": our text names the state for a reader far away)
 export function notFound(s) {
   const source = `${s.title} ${s.text}`;
   const there = worth(source);
@@ -158,7 +162,7 @@ export function notFound(s) {
   const isThere = (w) => text.includes(letters(w)) || heard.has(sound(w));
   const found = [];
   for (const v of [s.en, s.hi]) {
-    for (const t of [v.h, ...(v.p || []).map(([, x]) => x), ...v.q].map((x) => digits(x).replace(DATES, " "))) {
+    for (const t of [v.h, ...(v.p || []).map(([, x]) => x), ...v.q.filter((_, i) => i !== WHERE)].map((x) => digits(x).replace(DATES, " "))) {
       let rest = t;
       for (const x of amounts(t)) {
         if (!values.some((y) => near(x.v, y))) found.push(x.as.trim());
@@ -168,7 +172,7 @@ export function notFound(s) {
         const n = Number(m[0].replaceAll(",", ""));
         if (n > SAID_IN_WORDS && !values.includes(n)) found.push(m[0]);
       }
-      if (v === s.en) for (const [name] of t.matchAll(PERSON)) if (name.split(" ").every((w) => !TITLES.has(w) && w.length > 2 && !isThere(w))) found.push(name);
+      if (v === s.en) for (const name of (t.match(PERSON) || []).map((x) => x.replace(/^The |['’]s?$/g, ""))) if (!PLACES.has(name) && name.split(" ").every((w) => !TITLES.has(w) && w.length > 2 && !isThere(w))) found.push(name);
     }
   }
   return [...new Set(found)];
@@ -193,6 +197,8 @@ export function whyNot({ lang, ours: wrong, article, right, kind }, story, v) {
   // "90 करोड़ डॉलर" → "900 मिलियन डॉलर", "Deputy CM" → "deputy CM"
   if (said.rest === now.rest && `${said.small}` === `${now.small}` && said.amounts.length === now.amounts.length && said.amounts.every((x, i) => near(x, now.amounts[i]))) return "nothing to change";
   if (!own.some((t) => t.includes(from))) return "these words are not in our text";
+  // "Atrauli, Aligarh" → "Atrauli": the article names only the town, and our text helps a reader who doesn't know it
+  if (kind === "place" && letters(from).includes(letters(to))) return "the same place, told less exactly";
   const text = letters(source);
   const heard = new Set(text.split(" ").map(sound));
   const isThere = (w) => text.includes(w) || heard.has(sound(w));

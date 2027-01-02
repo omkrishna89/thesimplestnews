@@ -98,6 +98,17 @@ test("a program names the numbers and the people of our text that the article do
   assert.deepEqual(notFound(other("ठगी", "तीन लोग पकड़े गए।", "3 लोग पकड़े गए", "3 men caught")), [], "a small number may stand there in words");
 });
 
+test("places: our text may say more about them than the article, and the answer to 'Where?' is not shown", () => {
+  const s = { title: "अतरौली में जनसभा", text: "मुख्यमंत्री ने अतरौली की जनसभा में युवाओं से बात की। वह मध्य पूर्व के संकट पर भी बोले।", published: Date.parse("2026-12-31T12:00:00+05:30"),
+    en: text("en", "CM speaks in Atrauli, Uttar Pradesh", ["He spoke to the youth of Atrauli in Aligarh, in the United States' words."], { where: "Atrauli, Aligarh, Navapur Town" }), hi: text("hi", "अतरौली, अलीगढ़ में जनसभा", ["वह मध्य प्रदेश के संकट पर भी बोले।"], { where: "अतरौली, अलीगढ़" }) };
+  assert.deepEqual(notFound(s), [], "the state and the country are no mistake");
+  const asked = proofText([s]).split("Now the real stories")[1];
+  assert.match(asked, /^headline: अतरौली, अलीगढ़ में जनसभा$/m);
+  assert.doesNotMatch(asked, /^where:|^CHECK/m);
+  assert.match(use(s, { lang: "hi", ours: "अतरौली, अलीगढ़", article: "अतरौली की जनसभा", right: "अतरौली", kind: "place" }), /less exactly/);
+  assert.equal(use(s, { lang: "hi", ours: "मध्य प्रदेश", article: "मध्य पूर्व के संकट पर", right: "मध्य पूर्व", kind: "place" }), "मध्य पूर्व");
+});
+
 test("one word that means several people is left alone, and so is a former office when the article has one", () => {
   const s = other("CM and ministers meet", "Chief Minister Omar Abdullah met the ministers. Former SDM Ram Singh was there; SDM Anil Kumar spoke.", "खबर", "The minister met another minister and former SDM Ram Singh");
   assert.match(use(s, { lang: "en", ours: "minister", article: "Chief Minister Omar Abdullah met", right: "chief minister", kind: "office" }), /several/);
