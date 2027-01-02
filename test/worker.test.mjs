@@ -335,10 +335,10 @@ test("Worker: 'When?' is answered only when the article itself tells the day, an
   const now = Date.now();
   const f = (o) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", ...o }).format(now);
   const [weekday, date] = [f({ weekday: "long" }), `${f({ day: "numeric" })} ${f({ month: "long" })}`];
-  const when = async (page, o) => {
+  const when = async (page, o, at = now) => {
     internet({ [`${site}/robots.txt`]: "", [`${site}/${page}`]: ARTICLE });
     const AI = cloudflare(() => ({ response: JSON.stringify({ easy: ["defraud = cheat"], points: [{ text: "Two men took money from a teacher.", label: "What happened" }], h: "Teacher cheated", ...o }) }));
-    const r = await run(post({ mode: "story", v: 2, t: Math.floor(now / 1000), lang: "en", url: `${site}/${page}`, title: "Two held" }), { ...env, AI });
+    const r = await run(post({ mode: "story", v: 2, t: Math.floor(at / 1000), lang: "en", url: `${site}/${page}`, title: "Two held" }), { ...env, AI });
     return r.data.story.q[QUESTIONS.indexOf("when")];
   };
   assert.equal(await when("a", { when: `On ${weekday}`, day_said: `on ${weekday}` }), `On ${weekday}, ${date}`);
@@ -357,6 +357,9 @@ test("Worker: 'When?' is answered only when the article itself tells the day, an
   assert.equal(await when("f", { when: `From ${wrong}, ${its}`, day_said: `from ${its}` }), `From ${its}`);
   assert.equal(await when("g", { when: `From ${name}, ${its} to ${wrong}, ${day(5)[1]}`, day_said: `from ${its}` }), `From ${name}, ${its} to ${wrong}, ${day(5)[1]}`);
   assert.equal(await when("h", { when: `${wrong}, ${its} 1992`, day_said: `${its} 1992` }), `${wrong}, ${its} 1992`, "(a day of long ago is not checked)");
+  const december = Date.parse("2026-12-30T10:00:00+05:30"); // (the last Wednesday of the year)
+  assert.equal(await when("k", { when: "Friday, 1 January", day_said: "1 January" }, december), "Friday, 1 January", "(of the next year)");
+  assert.equal(await when("l", { when: "Thursday, 1 January", day_said: "1 January" }, december), "1 January", "(it was one in the year that ends)");
   // the article names only the weekday: that one is right, and the day is counted again
   const [yesterday, its2] = day(-1);
   assert.equal(await when("i", { when: `${yesterday}, ${day(0)[1]}`, day_said: `on ${yesterday}` }), `${yesterday}, ${its2}`);

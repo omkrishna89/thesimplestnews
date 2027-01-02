@@ -24,6 +24,7 @@ let judge = () => "other"; // "is it the same news?", for the headlines of a gro
 let judged = []; // the model of each request with that question, and the headlines of its groups
 let proof = () => []; // the second reading: the mistakes in a story (by its headline), "other" (the text is about something else); or "busy"
 let proofs = []; // the headlines of each request for a second reading
+let told = ""; // the last request for stories, with the texts of their articles
 let sorted = []; // the headlines of each request for the groups of new headlines
 let sorter = () => ["politics"]; // … and the groups of a headline
 let sortMax = Infinity; // for more headlines than this in one question Google is too busy
@@ -73,6 +74,7 @@ const server = http.createServer((q, r) => {
     }
     const titles = headlines(prompt);
     asked.push(titles);
+    told = prompt;
     if (open-- <= 0) return r.writeHead(503).end(OVERLOADED);
     const broken = Array.isArray(bad) ? bad.shift() : bad-- > 0;
     const side = (h, text, label) => ({ h, points: [{ label, text }], ...Object.fromEntries(QUESTIONS.map((k, i) => [k, i ? "" : text])) });
@@ -287,6 +289,28 @@ test("Gemini is busy: the new headlines again in smaller questions, without the 
   const sizes = sorted.map((list) => list.length);
   assert.deepEqual([[...new Set(sizes)], sizes.slice(-2), sorted.slice(-2).flat().includes("सड़क बनेगी")], [[52, 50, 1], [50, 1], false], out);
   assert.deepEqual([db.resort, fresh.filter(({ id }) => story(db, id).sg?.[0] === "politics").length, story(db, "road").a.g], [["road"], 51, ["govt-schemes"]], "it waits for a better day");
+});
+
+test("the article is used when it tells the news of its headline; a page with few words comes behind the feed's text", async () => {
+  bad = 0;
+  const x = "जयपुर में मेट्रो का नया स्टेशन सोमवार को खुल गया और पहले ही दिन हजारों लोग वहां पहुंचे। ".repeat(4).trim();
+  PAGES["/station"] = "भोपाल में बाघ दिखा";
+  PAGES["/short"] = "आगरा में नया पुल बनेगा";
+  const fresh = [news("station", { t: "जयपुर में मेट्रो का नया स्टेशन खुला", x }), news("short", { t: PAGES["/short"], x: `आगरा में यमुना पर नया पुल बनेगा। ${"पुल पर चार लेन होंगी और काम मार्च में शुरू होगा। ".repeat(9)}`.trim() })];
+  const { db, out } = await run({ ...database(), stories: [...database().stories.slice(0, 60), ...fresh] });
+  for (const page of ["/station", "/short"]) delete PAGES[page];
+  assert.deepEqual([story(db, "station").rd, story(db, "short").rd], [0, 1], out);
+  assert.ok(told.includes(x) && !told.includes("बाघ"), "(a page about something else: only the feed's text)");
+  assert.ok(told.includes("चार लेन होंगी") && told.includes(GOOD), "(the feed's text and the page's)");
+});
+
+test("the editor's words are put in before the repairs without AI: they name the wrong ones as they stood there", async () => {
+  bad = 0;
+  const corrections = path.join(tmp, "corrections.json");
+  const cheat = { ...answer(GOOD, now - 9 * 3600e3), en: { h: "Man cheated of Rs 5 lakh", q: QUESTIONS.map(() => "Rs 5 lakh") } };
+  fs.writeFileSync(corrections, JSON.stringify({ list: [{ story: "cheat", change: { "Man cheated of Rs 5 lakh": "Woman cheated of Rs 6 lakh" } }] }));
+  const { db, out } = await run({ ...database(), stories: [...database().stories.slice(0, 60), news("cheat", { s: "ok", a: cheat, ck: 2 })] }, { CORRECTIONS_FILE: corrections });
+  assert.deepEqual([story(db, "cheat").a.en.h, story(db, "cheat").a.en.q[11]], ["Woman cheated of ₹6 lakh", "₹5 lakh"], out);
 });
 
 test("saved stories of Govt Schemes are sorted again by the clearer rule, in the free places of a question about new headlines", async () => {

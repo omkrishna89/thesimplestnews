@@ -275,7 +275,7 @@ function inTab(it, tab) {
   if (!loc || loc.c !== "in") return false;
   return tab === "state" ? ofState(it) : ofDistrict(it);
 }
-// ps: the places that only other newspapers with the same news name
+// ps: the other districts of a story about several, and the places that only other newspapers with the same news name
 const placesOf = (it) => [it.p, ...(it.ps || []).map((x) => x.split("/"))];
 const ofState = (it) => placesOf(it).some(([s]) => s === loc.s);
 const ofDistrict = (it) => !!loc.d && placesOf(it).some(([s, d]) => s === loc.s && d === loc.d);
