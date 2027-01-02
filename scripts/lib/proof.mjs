@@ -15,7 +15,7 @@ const LANGS = { en: "English", hi: "Hindi" };
 const KINDS = ["number", "day", "name", "office", "place", "who", "headline", "invented", "other"];
 const plain = (text) => String(text ?? "").replaceAll("**", "").replace(/\s+/g, " ").trim();
 
-export const PROOF_RULES = `You are the proofreader of a news website. For every story you get the newspaper's ARTICLE and OUR TEXT about it, which a writer made from it in English and in Hindi, in simple words. Compare OUR TEXT with the ARTICLE, statement by statement, in both languages, and list the mistakes. Look first at every amount and its unit (1 lakh लाख = 100,000; 1 million मिलियन = 10 लाख; 1 crore करोड़ = 10 million; 1 billion = 1 अरब = 100 करोड़; "44 MT" of ore or grain = 44 million tonnes = 4.4 करोड़ टन), then at the days and dates, then at every name and office, then at who did what to whom, and then at the headline.
+const PROOF_RULES = `You are the proofreader of a news website. For every story you get the newspaper's ARTICLE and OUR TEXT about it, which a writer made from it in English and in Hindi, in simple words. Compare OUR TEXT with the ARTICLE, statement by statement, in both languages, and list the mistakes. Look first at every amount and its unit (1 lakh लाख = 100,000; 1 million मिलियन = 10 लाख; 1 crore करोड़ = 10 million; 1 billion = 1 अरब = 100 करोड़; "44 MT" of ore or grain = 44 million tonnes = 4.4 करोड़ टन), then at the days and dates, then at every name and office, then at who did what to whom, and then at the headline.
 
 The line CHECK names numbers and names of our text that a program did not find in the article. Look at each of them first: it can be a mistake, or the same thing in another unit, in words or in another spelling.
 

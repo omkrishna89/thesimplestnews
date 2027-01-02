@@ -67,6 +67,8 @@ test("corrections: other words also in the answers from other newspapers, in the
   assert.equal(changed(change, all), null, "the next run: nothing to do");
   changed({ "78 years old": "Not mentioned", "78 साल": "जानकारी नहीं" }, all);
   assert.deepEqual(all.fill.q, {}, "a wrong answer from another newspaper can be taken out");
+  const none = changed({ "68 years old": "Not mentioned", "Sushila Verma": "Not mentioned" });
+  assert.deepEqual([none.en.q, none.en.p], [["Not mentioned", "Not mentioned"], story().a.en.p], "(as a whole answer, never inside a sentence)");
   const { changes } = readCorrections({ list: [{ story: "sss1", change }] });
   const report = { ...story(), id: "other", aka: undefined, s: "dup", dup: "sss1" };
   assert.deepEqual([changeTexts(report, changes), changeTexts(report, changes, ["sss1"]), report.a.en.h], [false, true, "Woman cheated in Sonpur"]);

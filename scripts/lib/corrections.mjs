@@ -24,7 +24,10 @@ const LETTER = "[\\p{L}\\p{M}\\p{N}]";
 const literal = (words) => [...words].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&")).join(MARK);
 function changer([from, to]) {
   // (NFC: "ज़" is one letter in some texts, and ज with a dot in others)
-  const [wrong, right] = [from, to].map((t) => t.replaceAll("**", "").normalize("NFC"));
+  const clean = (t) => t.replaceAll("**", "").normalize("NFC");
+  const [wrong, right] = [from, to].map(clean);
+  // ("Not mentioned" is a whole answer, never a part of a sentence)
+  if (right && isNotSaid(right)) return (before) => (clean(before) === wrong ? to : before);
   // (never a part of a word, and a number never a part of another one: "12" is not in "₹12,500" or "3.12 km")
   const isLetter = (c) => new RegExp(LETTER, "u").test(c);
   const isDigit = (c) => /\d/.test(c);

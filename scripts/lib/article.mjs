@@ -84,7 +84,7 @@ export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) 
     text = "";
   }
   if (isWall(text)) text = "";
-  const isOurs = (t) => !headline || isAbout(headline, t);
+  const isOurs = (t) => isAbout(headline, t);
   if (text.length < 200 || !isOurs(text)) {
     // Some sites keep the article in JSON-LD
     for (const json of data) {
@@ -99,7 +99,7 @@ export async function readArticle(url, { maxChars = 6000, headline = "" } = {}) 
       } catch {}
     }
   }
-  if (text.length < 200 || !isOurs(text)) text = plain(meta(doc, "og:description", "description")) || (isOurs(text) ? text : "");
+  if (text.length < 200 || !isOurs(text)) text = plain(meta(doc, "og:description", "description")) || text;
   // ad labels that some sites leave inside the article text
   text = text.replace(/(^|\s)(विज्ञापन|Advertisement|ADVERTISEMENT|Also Read|यह भी पढ़ें)(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
   if (!text || !isOurs(text)) return { ok: false, reason: text ? "a text about something else" : "no text", image, title };

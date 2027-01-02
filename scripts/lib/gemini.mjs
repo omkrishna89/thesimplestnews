@@ -865,18 +865,17 @@ export async function sortReports(groups, models = JUDGES) {
 
 // The second reading of stories that were just written: [{ title, text, published, hi, en }]. Returns { model, usage, results }:
 // for each story { fits, mistakes }, or null (no answer about it)
-const PROOF_THINK = process.env.GEMINI_PROOF_THINK || "high";
-export const proofBody = (stories, variant = 0) => ({
+const proofBody = (stories, variant) => ({
   contents: [{ role: "user", parts: [{ text: proofText(stories) }] }],
   generationConfig: {
     maxOutputTokens: 65000,
     ...(variant <= 1 ? { responseMimeType: "application/json" } : {}),
     ...(variant === 0 ? { responseSchema: PROOF_SCHEMA } : {}),
-    thinkingConfig: { thinkingLevel: PROOF_THINK },
+    thinkingConfig: { thinkingLevel: "high" },
   },
 });
-export async function proofread(stories, models = JUDGES) {
-  const r = await ask((v) => proofBody(stories, v), "texts", models);
+export async function proofread(stories) {
+  const r = await ask((v) => proofBody(stories, v), "texts", JUDGES);
   return { model: r.model, usage: r.usage, results: readProof(r.list, stories) };
 }
 

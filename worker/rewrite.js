@@ -88,7 +88,7 @@ async function models(env, fresh = false) {
 // (The rules name what went wrong. On 2 January 2027, with the rules until then, Mistral changed the meaning of 18 of 100
 // headlines, or broke the sentence: "Left leaders condemn ban on Reporter TV" became "leaders on the left side supported
 // Reporter TV", and "Are banks open or closed on January 1?" became "Banks closed January 1". Gemma with these rules: 4 of 100)
-export function prompt(lang, items) {
+function prompt(lang, items) {
   const en = lang !== "hi";
   const most = WORDS[en ? "en" : "hi"];
   return `You make news headlines short and simple for "The Simplest News", an Indian news website read on phones.
@@ -888,7 +888,7 @@ function readEnglish(text) {
   }
   return null;
 }
-export const queryPrompt = (q) => `Turn this Indian news search, typed in Hindi, into the few English words that Indian English newspapers use for its topic (वेतन आयोग = pay commission, किसान सम्मान निधि = PM Kisan). Never a question, and no short forms of two letters: "महंगाई भत्ता कब बढ़ेगा" = dearness allowance hike. Write names of people, places, parties and companies in their usual English spelling. Answer with ONLY the English words (at most 6), nothing else.
+const queryPrompt = (q) => `Turn this Indian news search, typed in Hindi, into the few English words that Indian English newspapers use for its topic (वेतन आयोग = pay commission, किसान सम्मान निधि = PM Kisan). Never a question, and no short forms of two letters: "महंगाई भत्ता कब बढ़ेगा" = dearness allowance hike. Write names of people, places, parties and companies in their usual English spelling. Answer with ONLY the English words (at most 6), nothing else.
 
 Search: ${q}`;
 async function query(env, body) {

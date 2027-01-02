@@ -18,7 +18,7 @@ const SMALL = new Set(
 // December 2026 told about that one. (A headline in another language, or with fewer than 3 words, can't tell)
 export const isAbout = (headline, text) => wordsOf(headline, text) >= OWN;
 // the part of a headline's words that a text has (1: it can't be told)
-export function wordsOf(headline, text) {
+function wordsOf(headline, text) {
   const words = [...beginnings(headline)];
   if (words.length < FEW || langOf(headline) !== langOf(String(text).slice(0, 2000))) return 1;
   const has = beginnings(text);
