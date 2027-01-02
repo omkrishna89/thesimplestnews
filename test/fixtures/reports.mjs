@@ -16,13 +16,18 @@ const word = (topic, i, list) => {
 const text = (topic, name, share, list, from, to) => Array.from({ length: to - from }, (_, i) => (i < share * (to - from) ? word(topic, from + i, list) : word(`${topic} ${name}`, from + i, list))).join(" ");
 export const PAPERS = { mint: { en: "Mint", hi: "मिंट" }, ndtv: { en: "NDTV", hi: "एनडीटीवी" }, tv9: { en: "TV9 Bharatvarsh", hi: "टीवी9 भारतवर्ष" }, toi: { en: "Times of India", hi: "टाइम्स ऑफ़ इंडिया" } };
 
-// A written story: hours ago, by a newspaper, about a topic
-export const reports = (NOW) => function report(id, paper, ago, topic, { share = 1, answers = {}, points = true, ...more } = {}) {
-  const side = (l, list) => ({
-    h: text(topic, id, share, list, 0, 8),
-    ...(points ? { p: [["", `**${text(topic, id, share, list, 8, 12)}** ${text(topic, id, share, list, 12, 40)}.`]] } : {}),
-    q: QUESTIONS.map((name, i) => answers[name]?.[l === "hi" ? 0 : 1] || (i < 2 ? text(topic, id, share, list, 40 + 8 * i, 48 + 8 * i) : NONE[l])),
-  });
+// A written story: hours ago, by a newspaper, about a topic. points: the number of sentences in its paragraph, always with the
+// same words (0: it has only answers)
+export const reports = (NOW) => function report(id, paper, ago, topic, { share = 1, answers = {}, points = 1, ...more } = {}) {
+  const side = (l, list) => {
+    const words = text(topic, id, share, list, 12, 40).split(" ");
+    const sentence = (_, i) => ["", `${i ? "" : `**${text(topic, id, share, list, 8, 12)}** `}${words.slice((i * 28) / points, ((i + 1) * 28) / points).join(" ")}.`];
+    return {
+      h: text(topic, id, share, list, 0, 8),
+      ...(points ? { p: Array.from({ length: points }, sentence) } : {}),
+      q: QUESTIONS.map((name, i) => answers[name]?.[l === "hi" ? 0 : 1] || (i < 2 ? text(topic, id, share, list, 40 + 8 * i, 48 + 8 * i) : NONE[l])),
+    };
+  };
   return {
     id, u: `https://${paper}.example/${id}`, src: `${paper}-feed`, pub: PAPERS[paper], l: "en", t: `Title of ${id}`, img: "", p: NOW - ago * HOUR, f: NOW - ago * HOUR + 60e3, lv: "country", pr: 5, s: "ok", tr: 1,
     loc: { c: "in" }, sc: "country", a: { hi: side("hi", HINDI), en: side("en", SYLLABLES), g: ["business"], imp: 5, scope: "country", place: { country: "India" }, m: "gemini", at: NOW - ago * HOUR + 120e3 }, ...more,

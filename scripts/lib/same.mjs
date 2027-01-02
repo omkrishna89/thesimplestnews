@@ -8,7 +8,10 @@
 //     rules, so a Hindi newspaper can be compared with an English one. Words can't tell a repeat from the next step of the
 //     same matter, so they decide alone only when they are very sure (SURE) and Gemini gives no answer.
 //  2. the robot asks Gemini (RULES) about those that are alike (AGREE): it sorts small groups of reports into pieces of news,
-//     and two of its answers must agree (join.mjs).
+//     and two of its answers must agree (join.mjs). Two districts are a strong sign of another news, but some news is on a
+//     newspaper's pages of both ("Cases against VDO and firefighter for disproportionate assets": Prayagraj, Kaushambi). So
+//     Gemini is asked about two reports, too, when only their places keep them apart (ANYWHERE). From 27 December 2026 to
+//     2 January 2027 these were 7 pairs a day, beside 246 others, and 2 of 5 were the same news.
 // Measured in December 2026 with real reports that readers had sorted by hand: the words alone find 28 of 100 repeats, and
 // 97 of 100 joined pairs are right. With two answers of gemini-3.1-flash-lite, about 522 reports that came in one after the
 // other: 86 of 100 are found, and 93 of 100 are right (with one answer about every pair, until 27 December: 62 and 88). On a
@@ -21,6 +24,7 @@ const HOUR = 3600e3;
 export const WITHIN = 48 * HOUR; // two reports of the same news come out at most this long apart
 export const SURE = 0.95; // from here on the words decide alone, when Gemini gives no answer
 export const AGREE = 0.5; // from here on Gemini is asked (below, nobody is asked for their own sake: NEAR in join.mjs)
+export const ANYWHERE = 0.8; // … and from here on when their places are left out: like(a, b, true)
 
 // ---------- 1. the words ----------
 const STOP = {
@@ -132,9 +136,11 @@ export function finder(stories, holderOf) {
     const [x, y] = [vectors.get(a.u), vectors.get(b.u)];
     return { en: alike(x.en, y.en), hi: alike(x.hi, y.hi), head: alike(x.head, y.head), far: isFar(a, b), hours: Math.min(WITHIN, Math.abs(a.p - b.p)) / WITHIN, paper: a.pub?.en === b.pub?.en ? 1 : 0 };
   };
-  const like = (a, b) => {
+  // (anywhere: as if both named the same place)
+  const like = (a, b, anywhere = false) => {
     if (isDaily(a) && isDaily(b) && dayOf(a) && dayOf(b) && dayOf(a) !== dayOf(b)) return 0;
     const s = signalsOf(a, b);
+    if (anywhere) s.far = 0;
     return 1 / (1 + Math.exp(-Object.entries(WEIGHTS).reduce((sum, [k, w]) => sum + w * (k === "start" ? 1 : s[k]), 0)));
   };
   // the first place in a growing list of numbers that is not smaller than n

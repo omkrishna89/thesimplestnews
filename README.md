@@ -32,7 +32,7 @@ It costs nothing to run:
 | News from the whole internet | A search also looks through news websites worldwide (the free **GDELT Project**, 10–20 seconds) and the topic's news links from Google Trends. That news joins the same list, mixed in by time, in the same short simple form: its headline is written again by AI (Hindi view: simple Hindi), and a tap writes its paragraph and 15 answers from the article right then: they appear part by part, the first sentence after 3–4 seconds, the whole story after about 10 (the website's link is at the bottom). A search in Hindi letters is turned into English words for this. The AI is Cloudflare's own free AI, through a free Cloudflare Worker (Step 10); it reads an article only where the website's robots.txt allows. At the end: a **Google News** button with the same words |
 | 🔥 Trending | Only on Home, under the search box: what India searches on Google right now (Google Trends' free feed, every 30 minutes; Hindi and English topics, only the ones in our groups). Names are written properly (rajat patidar → **Rajat Patidar**, ben vs mah → **Bengal vs Maharashtra**). One line; **More ▾** shows the rest. Tap a topic to search it |
 | Click a headline | 1st click: the paragraph and the 15 answers open right there (open as many as you like). 2nd click: closed again. The **Open news page** button at the bottom of an open story goes to its own page with **all sources** (before Gemini has written it: the news website) |
-| The same news from several newspapers | **One story**, with the text and the time of the newest newspaper that tells this news well (not one that tells only a side of it). The small line under the headline says how many others have it ("Mint · 2h ago · +2 more newspapers"); the open story has a link to each of them. A question that the shown newspaper leaves open is answered from another one, with its name: "79 years old (NDTV)". A new development (the arrest after the theft) is a story of its own |
+| The same news from several newspapers | **One story**, with the text and the time of the newest newspaper that tells this news well (not one that tells only a side of it, or only one sentence). The small line under the headline says how many others have it ("Mint · 2h ago · +2 more newspapers"); the open story has a link to each of them. A question that the shown newspaper leaves open is answered from another one, with its name: "79 years old (NDTV)". A new development (the arrest after the theft) is a story of its own |
 | Hover 1 second (computer) / hold 1 second (phone) | A pop-up box with the paragraph and all the answers |
 | Sort and day | Newest (default) · Big stories · Most important · Relevant (what this reader opens most) — and All days / Today / Yesterday / pick a day / pick dates (from … to), up to 90 days back. At the end of a list, **Older news** goes on with the days before the last 7, one day at a time |
 | Page width | The news uses the full width. A right-hand column appears only for the side ad, once AdSense is on |
@@ -272,17 +272,21 @@ The borders are only good for finding a district's name: never draw them as a ma
 - **The same news from several newspapers:** every report is written like any other story (only one with nearly the same title in the
   same newspaper is not, unless it is about another district, or came out on another day with other numbers in its title). At the end of
   a run the robot compares the new ones with all reports of the two days before: first their words, Hindi and English
-  (`scripts/lib/same.mjs`, no AI); then Google's model `gemini-3.1-flash-lite` gets small groups of stories that are alike and says which
-  of them tell the same news and which are the next step of the matter. It gets at most 50 reports at a time and shall think only a
-  little: with more reports, or much thinking, its answers are worse. A story is never taken apart again, so one answer is not enough:
-  two stories become one when **two answers agree** (nearly the same words count as one answer). That model has a free limit of its own,
-  about 240 of its 500 requests a day are needed (most of the others go to the second reading, see "Wrong details"), and the main
-  model's requests stay for writing (`config/site.json` → `gemini` → `judges`, `judgeRequests`). When it can't answer, the main model is asked about the new stories, within its share of the run.
+  (`scripts/lib/same.mjs`, no AI); then Google's model `gemini-3.1-flash-lite` gets small groups of stories that are alike (also from
+  two districts, when only the places differ) and says which of them tell the same news and which are the next step of the matter. It
+  gets at most 50 reports at a time and shall think only a little: with more reports, or much thinking, its answers are worse. A story
+  is never taken apart again, so one answer is not enough: two stories become one when **two answers agree** (nearly the same words
+  count as one answer) and fewer say the opposite. Big news is asked about again and again, and Gemini changes its mind: three answers
+  are enough, also against more others, when the reports of both stories came out side by side and not one after the other.
+  That model has a free limit of its own, about 240 of its 500 requests a day are needed (most of the others go to the second
+  reading, see "Wrong details"), and the main model's requests stay for writing (`config/site.json` → `gemini` → `judges`,
+  `judgeRequests`). When it can't answer, the main model is asked about the new stories, within its share of the run.
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
   others lead to it. It shows the newest report that tells the news well: one whose text and headline are like those of the others. One
-  that tells the news from the side ("Noorpur gets national recognition", about the Prime Minister's rally) is shown only when it is
-  many hours newer. Of prices, markets and the weather it is simply the newest report. The report that is most like the shown one
-  answers the questions that it leaves open ("When?" rather one that names a date, "Where?" not one from another country).
+  that tells the news from the side ("Noorpur gets national recognition", about the Prime Minister's rally), or in only one or two
+  sentences, is shown only when it is many hours newer. Of prices, markets and the weather it is simply the newest report. The report
+  that is most like the shown one answers the questions that it leaves open ("When?" rather one that names a date, "Where?" not one
+  from another country).
   The search, the State and District tabs and the Stocks box find it by what any of its reports says. Prices, markets and the weather of
   two different days ("When?") are never one story. When Google doesn't answer at all, only those are joined whose words leave no doubt;
   the others wait for the next run. (One odd story that Google refuses to read, or never gives a readable answer about, is found by asking
@@ -304,7 +308,8 @@ The borders are only good for finding a district's name: never draw them as a ma
   (`scripts/lib/spelling.mjs`, no AI, free). When many words are known to nobody, the answer is not used and Gemini is asked for the
   same stories once more; when that keeps happening, Cloudflare's free AI writes. Stories that were saved with broken Hindi before this
   was checked are shown in English only, until Gemini has written them again (in the older days, where that is not possible any more,
-  they stay in English). A single damaged word ("राजास्थान") is replaced by the article's own word when that is nearly the same.
+  they stay in English), or with the text of another newspaper that tells the same news. A single damaged word ("राजास्थान") is
+  replaced by the article's own word when that is nearly the same.
 - **Hindi names of places:** a district's name comes from the official list, a town's name is the one most stories write. Other spellings
   of it, and garbled names that no news website writes ("कन्नामयंल" for Kanayannur), are replaced in the stories.
   In the log: "the Hindi of this answer … is broken", "damaged words put right" (each with its story's id) and "learned Hindi names";
