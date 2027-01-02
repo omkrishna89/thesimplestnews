@@ -18,7 +18,7 @@ export const OTHER = "other";
 const CHOICES = [...GROUPS, OTHER];
 // The same rules for sorting and for writing, so Gemini doesn't sort a story in and then find it out after writing it
 const NOT_OURS = "cricket or other sports, films, TV and celebrities, other crime (theft, murder, fights) and police and court cases that are not about fraud, accidents and disasters, war, terror attacks and the army, festivals, fairs, temples and religion, horoscope, weather and pollution, jobs, recruitment and exam results, schools, colleges and admissions, health, hospitals and diseases, cars and bikes, gold and silver prices";
-const POLITICS = `"politics" = elections, political parties, politicians and the laws and government decisions they make — not police work, festival arrangements, wars abroad or the army. "scams" = frauds that cheat people (online, cyber, bank, UPI, OTP, fake calls, 'digital arrest', job, loan and investment scams, chit funds), fraudsters caught, warnings on how to stay safe, big money scams, bank-loan frauds, government scams and corruption cases. A story about a scam or fraud goes ONLY into "scams", never into another group as well`;
+const POLITICS = `"politics" = elections, political parties, politicians and the laws and government decisions they make — not police work, festival arrangements, wars abroad or the army. "scams" = frauds that cheat people (online, cyber, bank, UPI, OTP, fake calls, 'digital arrest', job, loan and investment scams, chit funds), fraudsters caught, warnings on how to stay safe, big money scams, bank-loan frauds, government scams and corruption cases. A story about a scam or fraud goes ONLY into "scams", never into another group as well. "govt-schemes" = only a named scheme, subsidy, pension, ration or benefit that people can get — not roads, trains, buildings, offices, services for officials, laws, quotas, arrests or yearly reports. The weather and gold prices are "other" also when farmers, markets or shares are named with them`;
 const KEY = process.env.GEMINI_API_KEY || "";
 const BASE = process.env.GEMINI_BASE || "https://generativelanguage.googleapis.com/v1beta";
 const MODELS = (process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",") : site.gemini.models).map((m) => m.trim()).filter(Boolean);
@@ -99,8 +99,8 @@ const QUESTION_RULES = {
   what: "what happened",
   who: "the people, party, company or office that did it",
   whom: "the people it was done to, or who gain or lose by it",
-  whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "Sushila\'s money", "Tata Steel\'s lease" (never just a topic like "government policy" or "the stock market")',
-  when: 'the day in "day_said", always with its date and without the year: "Tuesday, 22 December", never just "on Tuesday". Work the date out with the calendar: "today" is the day in the line "Published", "on Tuesday" the last Tuesday before it. "" when "day_said" is ""',
+  whose: 'what belongs to whom here, always as "owner + thing": "the farmers\' land", "the teacher\'s money", "Tata Steel\'s lease" (never just a topic like "government policy" or "the stock market")',
+  when: 'the day in "day_said", always with its date and without the year: "Tuesday, 22 December", never just "on Tuesday". Work the date out with the calendar: "today" is the day in the line "Published", "on Tuesday" the last Tuesday before it. When it is only the day on which something was announced or said, write that: "announced on Tuesday, 22 December". "" when "day_said" is ""',
   why: "the reason",
   which: 'the exact name of the scheme, law, party, company, product or office; in Hindi this name too is in Hindi letters: "भारतीय जनता पार्टी (BJP)", "दिल्ली फायर सर्विस"',
   where: 'the place in a few words (several places: name them all, "Bihar and Jharkhand"); the website itself adds tehsil, district, state and country',
@@ -125,7 +125,7 @@ Then write in Hindi ("hi") and in English ("en"), each in this order:
 2. "points": the whole story in 4 points (3 when there is no more to tell, 2 when the text is just a sentence or two, 1 when only the headline is known). Together they tell what happened, how it came to this, why it matters to people, and what is still open or comes next. No point says again what another one says.
    "text" = ONE sentence of 10 to 25 words, the way you would say it aloud to a friend, with the real names, numbers and places. Put ** around the one or two most important names or numbers in it.
    "label" = the question in the reader's head that this sentence answers, in 2 to 6 words made for this story and always with a question word: "Why banks are short of cash", "What a pump costs", "What China says", "How they fooled her", "Who has to pay" (Hindi: "बैंकों में पैसा क्यों घटा", "पंप कितने का है", "चीन ने क्या कहा", "कैसे ठगा"). Write the sentence first, read it again, and name what it really tells. Only the first label is the same in every story: "What happened" (Hindi: "क्या हुआ"). A label is wrong when its sentence does not answer it, or when it could stand in any story ("Key points", "Details", "Current situation", "The reaction", "मुख्य बातें", "महत्व").
-3. "h": the shortest possible headline: English at most 8 words, Hindi at most 10 words. It says what happened. No clickbait, no "BREAKING", no question.
+3. "h": the shortest possible headline: English at most 8 words, Hindi at most 10 words. It says what happened, and never more than the text: what is planned, hoped for, demanded or claimed stays so ("may", "wants", "says"), and every number, deal and decision in it stands in the text. No clickbait, no "BREAKING", no question.
 4. Short answers to these 15 questions (in Hindi inside "hi", in English inside "en"), each in as few words as possible (at most 12), with the exact names and numbers:
 ${ASKED.map((q) => `   ${q} = ${QUESTION_RULES[q]}`).join("\n")}
    Answer every question that the text answers (mostly 8 to 12 of them). When the text does not say it, or the question does not fit the story, write "": an empty answer is right, a guessed or forced one is wrong. Never put the same fact into two of the "how" answers.
@@ -133,9 +133,9 @@ ${ASKED.map((q) => `   ${q} = ${QUESTION_RULES[q]}`).join("\n")}
 How you write:
 5. Never shorten the newspaper's sentences. Understand the story first, then tell it as you would tell a 10-year-old: short words, and who does what. "The company earned less than last year", not "revenue declined year-on-year"; "The two countries will trade more", not "to strengthen bilateral trade ties"; "The police are still looking for him", not "efforts are underway to nab the accused"; "so that fewer people fall ill", not "to mitigate health risks". Hindi: "कंपनी की कमाई घटी", not "राजस्व में गिरावट दर्ज की गई"; "पुलिस उसे ढूंढ रही है", not "गिरफ्तारी के प्रयास जारी हैं"; "कोर्ट ने उसकी बात नहीं मानी", not "याचिका खारिज कर दी".
    Turn newspaper and office words into everyday words. English: "strict", not "stringent"; "short of cash", not "facing a liquidity deficit"; "made in India", not "indigenous"; "court case", not "prosecution"; "law", not "legislation"; "following the rules", not "compliance"; "strongly criticised", not "denounced"; "bad for", not "detrimental to"; "buy 70% of", not "acquire a 70% stake in"; "from", not "under the aegis of"; "thinking about", not "mulling"; "expect it to rise", not "bullish"; "gets tough on", not "cracks the whip on"; "limit", not "curb"; "fell by 786 points", not "shed 786 points"; "stopped", not "halted". Hindi: "जुर्माना", not "अर्थदंड"; "मुकदमा", not "अभियोजन"; "मंज़ूरी", not "स्वीकृति"; "बदलाव", not "संशोधन"; "नियम", not "प्रावधान"; "मकसद", not "उद्देश्य"; "कम से कम", not "न्यूनतम"; "रकम", not "धनराशि"; "दोनों देशों के रिश्ते", not "द्विपक्षीय संबंध"; "सबकी सहमति से", not "सर्वसम्मति से"; "की ओर से", not "के तत्वावधान में"; "शुरू हुआ", not "शुभारंभ हुआ"; "बड़ा अस्पताल बनाना", not "उच्चीकरण"; "कमाई", not "राजस्व" or "रेवेन्यू"; "बढ़त", not "ग्रोथ"; "बाकी", not "लंबित".
-   A name of an office or scheme, a money or science word or a short form that has to stay is explained in brackets the first time, in 2 to 5 everyday words: "sarpanches (village heads)", "FPIs (foreign investors)", "western disturbance (rain clouds from the west)"; Hindi: "रेपो रेट (जिस ब्याज पर बैंक RBI से उधार लेते हैं)", "DDC (जिले का बड़ा अफसर)". What everybody knows (PM, MLA, UPI, GST, BJP) needs no brackets. Round long numbers: "₹1,214 crore", not "₹1,214.33 crore". An amount keeps its size in both languages: "30 लाख" is "30 lakh" in English (never "30 million"), "1.5 million" is "15 लाख" and "$2 billion" is "2 अरब डॉलर" in Hindi.
+   A name of an office or scheme, a money or science word or a short form that has to stay is explained in brackets the first time, in 2 to 5 everyday words: "sarpanches (village heads)", "FPIs (foreign investors)", "western disturbance (rain clouds from the west)"; Hindi: "रेपो रेट (जिस ब्याज पर बैंक RBI से उधार लेते हैं)", "DDC (जिले का बड़ा अफसर)". What everybody knows (PM, MLA, UPI, GST, BJP) needs no brackets. Round long numbers: "₹1,214 crore", not "₹1,214.33 crore". An amount keeps its currency (never turn dollars into rupees) and its size in both languages: "30 लाख" is "30 lakh" in English (never "30 million"), "1.5 million" is "15 लाख" and "$2 billion" is "2 अरब डॉलर" in Hindi.
 6. Hindi = spoken Hindi, written fresh and not translated word for word from the English. Everything in it is in Hindi letters, places and amounts too: "नई दिल्ली", "5 करोड़ रुपये" (only short forms like IPL, UPI, GST, AI stay as they are). Names are spelled as Hindi newspapers spell them.
-7. Use only facts that the story's text says. Never guess, and never add names, numbers, dates or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim ("Ranka says", "police say"). Write in your own words: never copy a sentence from the story.
+7. Use only facts that the story's text says. Never guess, and never add names, numbers, dates or background that you know from elsewhere (only what a word or a short form means may come from you). What somebody claims stays their claim ("Ranka says", "police say"). A person has the office that the text gives ("CM" = Chief Minister), also when you remember another one: offices have changed since you learned them. When the text gives none, write only the name. Write in your own words: never copy a sentence from the story.
 
 About the story:
 8. Place of the event in English standard spelling: "country", "state", "district" (official current district name, e.g. Prayagraj, Gurugram, Kanpur Nagar), "tehsil" (the tehsil or block: ONLY when the story names it or you are certain which tehsil the place is in — never guess), "place" (the most specific place: village, town, city or area), "spot" (the exact spot inside the place when the story names one: a building, office, hospital, school, road or market, e.g. "Sadar Hospital", "NH-27 near Ramnagar"). Use "" when unknown or not named. "place_hi", "tehsil_hi", "district_hi", "state_hi", "country_hi" and "spot_hi": the same names in Hindi (Devanagari).
@@ -150,19 +150,22 @@ Reply with JSON {"stories":[...]} with exactly one entry for every story, using 
 
 // Invented stories with their complete answers, two from English newspapers and two from Hindi ones, about a scheme, a
 // scam, the share market and a court: they show the style (above all how hard news is told simply), and the exact shape
-// of the answer
+// of the answer. Their names occur nowhere else: in December 2026 they were "Sushila Verma", "Meena Devi" and "Sonapur",
+// and the first one became the victim of a real fraud, the last one took the place of the town of Sonpur. A text with one
+// of these names is not used (clean)
+const EXAMPLE_NAMES = /Ratanvan|रतनवन|Tejvan|तेजवन|Tarulata|तरुलता|Bijlani|बिजलानी|Damyanti|दमयंती|Kolhatkar|कोल्हटकर/i;
 const EXAMPLE_STORIES = [
   {
     sourceName: "Example Times",
     publishedIST: "Thursday 5 March 2026, 9:10 am",
-    title: "Sonapur cabinet clears 40,000 solar irrigation pumps at 90% subsidy",
-    text: "The Sonapur cabinet on Wednesday accorded approval to the installation of 40,000 solar-powered irrigation pumps under its Solar Pump Scheme with a view to ending cultivators' dependence on diesel. The unit cost is ₹2.04 lakh, of which the beneficiary will remit ₹20,400, the remainder being borne by the exchequer. Priority will be accorded to cultivators holding less than five acres; the application window closes on 31 March. Leader of Opposition Meena Devi alleged that merely 6,000 of the 25,000 pumps sanctioned last year have been installed.",
+    title: "Ratanvan cabinet clears 40,000 solar irrigation pumps at 90% subsidy",
+    text: "The Ratanvan cabinet on Wednesday accorded approval to the installation of 40,000 solar-powered irrigation pumps under its Solar Pump Scheme with a view to ending cultivators' dependence on diesel. The unit cost is ₹2.04 lakh, of which the beneficiary will remit ₹20,400, the remainder being borne by the exchequer. Priority will be accorded to cultivators holding less than five acres; the application window closes on 31 March. Leader of Opposition Tarulata Bijlani alleged that merely 6,000 of the 25,000 pumps sanctioned last year have been installed.",
   },
   {
     sourceName: "Example Patrika",
     publishedIST: "Thursday 5 March 2026, 8:05 am",
-    title: "चंदनपुर: सीबीआई अधिकारी बनकर सेवानिवृत्त शिक्षिका से 18.40 लाख की ठगी, दो अभियुक्त गिरफ्तार",
-    text: "Published by: डेस्क Updated Wed, 04 Mar 2026 06:12 PM IST. साइबर अपराधियों ने स्वयं को सीबीआई अधिकारी बताकर 68 वर्षीय सेवानिवृत्त शिक्षिका सुशीला वर्मा को तीन दिन तक वीडियो कॉल पर निगरानी में रखा और 18.40 लाख रुपये की धनराशि विभिन्न खातों में हस्तांतरित करा ली। पुलिस ने प्राथमिकी दर्ज कर दो अभियुक्तों को गिरफ्तार किया है तथा 6.10 लाख रुपये की राशि फ्रीज कराई है। थाना प्रभारी ने कहा कि कोई भी एजेंसी वीडियो कॉल पर गिरफ्तारी नहीं करती; ठगी होने पर अविलंब 1930 पर सूचित करें।",
+    title: "तेजवन: सीबीआई अधिकारी बनकर सेवानिवृत्त शिक्षिका से 18.40 लाख की ठगी, दो अभियुक्त गिरफ्तार",
+    text: "Published by: डेस्क Updated Wed, 04 Mar 2026 06:12 PM IST. साइबर अपराधियों ने स्वयं को सीबीआई अधिकारी बताकर 68 वर्षीय सेवानिवृत्त शिक्षिका दमयंती कोल्हटकर को तीन दिन तक वीडियो कॉल पर निगरानी में रखा और 18.40 लाख रुपये की धनराशि विभिन्न खातों में हस्तांतरित करा ली। पुलिस ने प्राथमिकी दर्ज कर दो अभियुक्तों को गिरफ्तार किया है तथा 6.10 लाख रुपये की राशि फ्रीज कराई है। थाना प्रभारी ने कहा कि कोई भी एजेंसी वीडियो कॉल पर गिरफ्तारी नहीं करती; ठगी होने पर अविलंब 1930 पर सूचित करें।",
   },
   {
     sourceName: "Example Markets",
@@ -173,8 +176,8 @@ const EXAMPLE_STORIES = [
   {
     sourceName: "Example Samachar",
     publishedIST: "Thursday 5 March 2026, 6:20 am",
-    title: "सोनापुर भूमि अधिग्रहण अध्यादेश पर सुप्रीम कोर्ट की अंतरिम रोक, राज्य सरकार से चार सप्ताह में जवाब तलब",
-    text: "सर्वोच्च न्यायालय ने मंगलवार को सोनापुर सरकार के भूमि अधिग्रहण अध्यादेश के क्रियान्वयन पर अंतरिम रोक लगा दी। पीठ ने याचिकाकर्ता किसान संगठन की दलीलों को प्रथम दृष्टया उचित मानते हुए राज्य सरकार से चार सप्ताह में जवाब तलब किया है। अध्यादेश में औद्योगिक गलियारे हेतु भूस्वामियों की सहमति के बिना 18 गांवों की 1,240 हेक्टेयर भूमि अधिग्रहीत करने का प्रावधान है, जिससे लगभग 9,000 परिवार प्रभावित होंगे। महाधिवक्ता ने कहा कि परियोजना से 25,000 लोगों को रोजगार मिलेगा। अगली सुनवाई 7 अप्रैल को नियत है।",
+    title: "रतनवन भूमि अधिग्रहण अध्यादेश पर सुप्रीम कोर्ट की अंतरिम रोक, राज्य सरकार से चार सप्ताह में जवाब तलब",
+    text: "सर्वोच्च न्यायालय ने मंगलवार को रतनवन सरकार के भूमि अधिग्रहण अध्यादेश के क्रियान्वयन पर अंतरिम रोक लगा दी। पीठ ने याचिकाकर्ता किसान संगठन की दलीलों को प्रथम दृष्टया उचित मानते हुए राज्य सरकार से चार सप्ताह में जवाब तलब किया है। अध्यादेश में औद्योगिक गलियारे हेतु भूस्वामियों की सहमति के बिना 18 गांवों की 1,240 हेक्टेयर भूमि अधिग्रहीत करने का प्रावधान है, जिससे लगभग 9,000 परिवार प्रभावित होंगे। महाधिवक्ता ने कहा कि परियोजना से 25,000 लोगों को रोजगार मिलेगा। अगली सुनवाई 7 अप्रैल को नियत है।",
   },
 ];
 const EXAMPLE_ANSWERS = [
@@ -185,20 +188,20 @@ const EXAMPLE_ANSWERS = [
     hi: {
       easy: ["accorded approval = मंज़ूरी दी", "cultivator = किसान", "beneficiary = जिसे पंप मिलेगा", "remit = देना", "borne by the exchequer = सरकार देगी"],
       points: [
-        { text: "**सोनापुर** सरकार किसानों को खेत सींचने के लिए **40,000 सोलर पंप** देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
+        { text: "**रतनवन** सरकार किसानों को खेत सींचने के लिए **40,000 सोलर पंप** देगी, ताकि उन्हें डीज़ल न खरीदना पड़े।", label: "क्या हुआ" },
         { text: "एक पंप करीब 2 लाख रुपये का है: किसान सिर्फ **20,000 रुपये** देगा, बाकी पैसा सब्सिडी (सरकारी मदद) से आएगा।", label: "किसान कितना देगा" },
         { text: "पहले 5 एकड़ से कम ज़मीन वाले किसानों को मिलेगा, और वे **31 मार्च** तक फॉर्म भर सकते हैं।", label: "पंप पहले किसे मिलेगा" },
-        { text: "विपक्ष की नेता **मीना देवी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
+        { text: "विपक्ष की नेता **तरुलता बिजलानी** कहती हैं कि पिछले साल के 25,000 पंपों में से सिर्फ 6,000 ही लगे हैं।", label: "पिछले साल क्या हुआ था" },
       ],
       h: "किसानों को मिलेंगे 40,000 सस्ते सोलर पंप",
       what: "किसानों को कम दाम में सोलर पंप मिलेंगे",
-      who: "सोनापुर सरकार",
+      who: "रतनवन सरकार",
       whom: "किसान, पहले कम ज़मीन वाले",
-      whose: "सोनापुर सरकार की योजना",
+      whose: "रतनवन सरकार की योजना",
       when: "बुधवार, 4 मार्च को मंज़ूरी मिली",
       why: "ताकि किसानों को डीज़ल न खरीदना पड़े",
       which: "सोलर पंप योजना",
-      where: "सोनापुर",
+      where: "रतनवन",
       how: "किसान फॉर्म भरेगा और दसवां हिस्सा देगा",
       how_many: "40,000 पंप",
       how_much: "2 लाख रुपये का पंप 20,000 रुपये में",
@@ -210,20 +213,20 @@ const EXAMPLE_ANSWERS = [
     en: {
       easy: ["accorded approval = said yes", "cultivator = farmer", "beneficiary = the farmer who gets a pump", "remit = pay", "borne by the exchequer = paid by the government"],
       points: [
-        { text: "The **Sonapur** government will give farmers **40,000 solar pumps** to water their fields, so that they no longer need diesel.", label: "What happened" },
+        { text: "The **Ratanvan** government will give farmers **40,000 solar pumps** to water their fields, so that they no longer need diesel.", label: "What happened" },
         { text: "A pump costs about ₹2 lakh: the farmer pays only **₹20,000** and the rest comes as a subsidy (help from the government).", label: "What a farmer pays" },
         { text: "Farmers with less than 5 acres of land come first, and they can apply until **31 March**.", label: "Who gets a pump first" },
-        { text: "Opposition leader **Meena Devi** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
+        { text: "Opposition leader **Tarulata Bijlani** says only 6,000 of the 25,000 pumps promised last year have been put in.", label: "How it went last year" },
       ],
       h: "Farmers to get 40,000 cheap solar pumps",
       what: "Farmers will get solar pumps at a low price",
-      who: "The Sonapur government",
+      who: "The Ratanvan government",
       whom: "Farmers, those with little land first",
-      whose: "The Sonapur government's scheme",
+      whose: "The Ratanvan government's scheme",
       when: "Approved on Wednesday, 4 March",
       why: "So that farmers no longer have to buy diesel",
       which: "Solar Pump Scheme",
-      where: "Sonapur",
+      where: "Ratanvan",
       how: "The farmer applies and pays a tenth of the price",
       how_many: "40,000 pumps",
       how_much: "₹20,000 for a pump that costs ₹2 lakh",
@@ -235,7 +238,7 @@ const EXAMPLE_ANSWERS = [
     importance: 6,
     scope: "state",
     country: "India",
-    state: "Sonapur",
+    state: "Ratanvan",
     district: "",
     tehsil: "",
     place: "",
@@ -243,7 +246,7 @@ const EXAMPLE_ANSWERS = [
     place_hi: "",
     tehsil_hi: "",
     district_hi: "",
-    state_hi: "सोनापुर",
+    state_hi: "रतनवन",
     country_hi: "भारत",
     spot_hi: "",
     same_as: 0,
@@ -255,7 +258,7 @@ const EXAMPLE_ANSWERS = [
     hi: {
       easy: ["सेवानिवृत्त = रिटायर्ड", "निगरानी में रखा = कॉल से हटने नहीं दिया", "धनराशि = पैसे", "फ्रीज कराई = बैंक में रुकवाई", "अभियुक्त = पकड़े गए लोग", "अविलंब = तुरंत"],
       points: [
-        { text: "चंदनपुर में ठगों ने 68 साल की रिटायर्ड टीचर **सुशीला वर्मा** से **18.4 लाख रुपये** ठग लिए।", label: "क्या हुआ" },
+        { text: "तेजवन में ठगों ने 68 साल की रिटायर्ड टीचर **दमयंती कोल्हटकर** से **18.4 लाख रुपये** ठग लिए।", label: "क्या हुआ" },
         { text: "ठगों ने खुद को **CBI** (देश की बड़ी जांच एजेंसी) का अफसर बताया और तीन दिन तक उन्हें वीडियो कॉल से हटने नहीं दिया।", label: "टीचर को कैसे ठगा" },
         { text: "पुलिस ने **दो लोगों** को पकड़ा है और 6.1 लाख रुपये बैंक में ही रुकवा दिए हैं।", label: "कितना पैसा बचा" },
         { text: "पुलिस कहती है कि कोई अफसर वीडियो कॉल पर गिरफ्तार नहीं करता, ठगी हो तो तुरंत **1930** पर फोन करें।", label: "ऐसी कॉल आए तो क्या करें" },
@@ -263,12 +266,12 @@ const EXAMPLE_ANSWERS = [
       h: "नकली CBI अफसरों ने टीचर से 18.4 लाख ठगे",
       what: "रिटायर्ड टीचर से 18.4 लाख रुपये की ठगी",
       who: "खुद को CBI अफसर बताने वाले ठग",
-      whom: "68 साल की रिटायर्ड टीचर सुशीला वर्मा",
-      whose: "सुशीला वर्मा के पैसे",
+      whom: "68 साल की रिटायर्ड टीचर दमयंती कोल्हटकर",
+      whose: "दमयंती कोल्हटकर के पैसे",
       when: "",
       why: "",
       which: "",
-      where: "चंदनपुर",
+      where: "तेजवन",
       how: "वीडियो कॉल पर खुद को CBI अफसर बताकर",
       how_many: "2 लोग पकड़े गए",
       how_much: "18.4 लाख रुपये गए, 6.1 लाख रुके",
@@ -280,7 +283,7 @@ const EXAMPLE_ANSWERS = [
     en: {
       easy: ["सेवानिवृत्त = retired", "निगरानी में रखा = did not let her leave the call", "धनराशि = money", "फ्रीज कराई = stopped in the bank", "अभियुक्त = the people caught", "अविलंब = at once"],
       points: [
-        { text: "Cheats took **₹18.4 lakh** from **Sushila Verma**, a 68-year-old retired teacher in Chandanpur.", label: "What happened" },
+        { text: "Cheats took **₹18.4 lakh** from **Damyanti Kolhatkar**, a 68-year-old retired teacher in Tejvan.", label: "What happened" },
         { text: "They said they were from the **CBI** (India's top crime agency) and did not let her leave a video call for three days.", label: "How they cheated her" },
         { text: "The police have caught **two people** and stopped ₹6.1 lakh in the bank before it was gone.", label: "How much was saved" },
         { text: "No officer arrests anyone on a video call, the police say: if you are cheated, call **1930** at once.", label: "What to do if they call" },
@@ -288,12 +291,12 @@ const EXAMPLE_ANSWERS = [
       h: "Fake CBI officers cheat teacher of ₹18.4 lakh",
       what: "A retired teacher was cheated of ₹18.4 lakh",
       who: "Cheats who said they were CBI officers",
-      whom: "Sushila Verma, a 68-year-old retired teacher",
-      whose: "Sushila Verma's money",
+      whom: "Damyanti Kolhatkar, a 68-year-old retired teacher",
+      whose: "Damyanti Kolhatkar's money",
       when: "",
       why: "",
       which: "",
-      where: "Chandanpur",
+      where: "Tejvan",
       how: "They posed as CBI officers on a video call",
       how_many: "2 people caught",
       how_much: "₹18.4 lakh taken, ₹6.1 lakh stopped",
@@ -308,9 +311,9 @@ const EXAMPLE_ANSWERS = [
     state: "",
     district: "",
     tehsil: "",
-    place: "Chandanpur",
+    place: "Tejvan",
     spot: "",
-    place_hi: "चंदनपुर",
+    place_hi: "तेजवन",
     tehsil_hi: "",
     district_hi: "",
     state_hi: "",
@@ -395,7 +398,7 @@ const EXAMPLE_ANSWERS = [
     hi: {
       easy: ["अध्यादेश = बिना वोटिंग बना कानून", "अंतरिम रोक = फिलहाल रोक दिया", "प्रथम दृष्टया उचित = पहली नज़र में सही", "भूस्वामी = ज़मीन का मालिक", "औद्योगिक गलियारा = फैक्ट्रियों का इलाका", "महाधिवक्ता = सरकार का वकील"],
       points: [
-        { text: "**सुप्रीम कोर्ट** ने **सोनापुर** का वह नया कानून फिलहाल रोक दिया है, जिससे सरकार किसानों की ज़मीन बिना पूछे ले सकती थी।", label: "क्या हुआ" },
+        { text: "**सुप्रीम कोर्ट** ने **रतनवन** का वह नया कानून फिलहाल रोक दिया है, जिससे सरकार किसानों की ज़मीन बिना पूछे ले सकती थी।", label: "क्या हुआ" },
         { text: "सरकार फैक्ट्रियों के लिए **18 गांवों** की ज़मीन लेना चाहती है, और इसका असर करीब 9,000 परिवारों पर पड़ेगा।", label: "किसकी ज़मीन जा सकती है" },
         { text: "सरकार के वकील ने कोर्ट से कहा कि फैक्ट्रियां बनने से **25,000 लोगों** को काम मिलेगा।", label: "सरकार क्या कहती है" },
         { text: "सरकार को चार हफ्ते में जवाब देना है, और कोर्ट **7 अप्रैल** को यह मामला फिर सुनेगा।", label: "अब कोर्ट कब सुनेगा" },
@@ -407,8 +410,8 @@ const EXAMPLE_ANSWERS = [
       whose: "18 गांवों के किसानों की ज़मीन",
       when: "मंगलवार, 3 मार्च",
       why: "जजों को किसानों की बात पहली नज़र में सही लगी",
-      which: "सोनापुर का ज़मीन वाला अध्यादेश (बिना वोटिंग बना कानून)",
-      where: "सोनापुर",
+      which: "रतनवन का ज़मीन वाला अध्यादेश (बिना वोटिंग बना कानून)",
+      where: "रतनवन",
       how: "किसानों का एक संगठन इसके खिलाफ कोर्ट गया",
       how_many: "18 गांव, करीब 9,000 परिवार",
       how_much: "",
@@ -420,7 +423,7 @@ const EXAMPLE_ANSWERS = [
     en: {
       easy: ["अध्यादेश = a law made without a vote", "अंतरिम रोक = stopped for now", "प्रथम दृष्टया उचित = seems right at first look", "भूस्वामी = the owner of the land", "औद्योगिक गलियारा = an area for factories", "महाधिवक्ता = the state's lawyer"],
       points: [
-        { text: "The **Supreme Court** has stopped, for now, a new law that lets **Sonapur** take farmers' land without asking them.", label: "What happened" },
+        { text: "The **Supreme Court** has stopped, for now, a new law that lets **Ratanvan** take farmers' land without asking them.", label: "What happened" },
         { text: "The state wants the land of **18 villages** for factories, and about 9,000 families would be affected.", label: "Whose land it is about" },
         { text: "The state's lawyer told the court that the factories will give work to **25,000 people**.", label: "What the state says" },
         { text: "The state has four weeks to answer, and the court will hear the case again on **7 April**.", label: "When the case goes on" },
@@ -432,8 +435,8 @@ const EXAMPLE_ANSWERS = [
       whose: "The land of farmers in 18 villages",
       when: "Tuesday, 3 March",
       why: "The judges think the farmers may be right",
-      which: "Sonapur's land ordinance (a law made without a vote)",
-      where: "Sonapur",
+      which: "Ratanvan's land ordinance (a law made without a vote)",
+      where: "Ratanvan",
       how: "A farmers' group went to court against it",
       how_many: "18 villages, about 9,000 families",
       how_much: "",
@@ -445,7 +448,7 @@ const EXAMPLE_ANSWERS = [
     importance: 7,
     scope: "state",
     country: "India",
-    state: "Sonapur",
+    state: "Ratanvan",
     district: "",
     tehsil: "",
     place: "",
@@ -453,7 +456,7 @@ const EXAMPLE_ANSWERS = [
     place_hi: "",
     tehsil_hi: "",
     district_hi: "",
-    state_hi: "सोनापुर",
+    state_hi: "रतनवन",
     country_hi: "भारत",
     spot_hi: "",
     same_as: 0,
@@ -961,6 +964,8 @@ export function clean(a, story = {}) {
   if (en) en.q[WHEN] = withDate(en.q[WHEN], "en", story.published, en.q[0]);
   // nothing but a headline, or nothing at all: not written
   const empty = (x) => !x || (!x.p && x.q.every(isNotSaid));
+  const copied = EXAMPLE_NAMES.exec(JSON.stringify([hi, en]))?.[0];
+  if (copied && !`${story.title} ${story.text}`.toLowerCase().includes(copied.toLowerCase())) return null; // (from the example, not from the story)
   if (!hi || !en || (empty(hi) && empty(en))) return given.length && given.every((g) => g === OTHER) ? { other: true } : null;
   const imp = Math.max(1, Math.min(10, Math.round(Number(a.importance) || 4)));
   return {

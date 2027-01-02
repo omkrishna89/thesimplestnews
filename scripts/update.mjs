@@ -12,7 +12,7 @@
 // Options: --no-fetch (skip feeds), --no-ai (skip Gemini), MOCK_AI=1 (fake answers, for testing the site only)
 import { hindiDates, inHindi, isNotSaid } from "./lib/answers.mjs";
 import { readArticle, allowedByRobots } from "./lib/article.mjs";
-import { isRemoved, loadCorrections, noteOf } from "./lib/corrections.mjs";
+import { againOf, changeTexts, isRemoved, loadCorrections, noteOf } from "./lib/corrections.mjs";
 import { loadDB, saveDB, similarity, words } from "./lib/db.mjs";
 import { parseFeed } from "./lib/feeds.mjs";
 import { JUDGES, NOT_SAID, PRIMARY, QUESTIONS, QuotaError, dailyLimitOf, hasKey, lastLimit, readSort, readWrite, requestShapes, setDeadline, sortHeadlines, sortPrompt, sortReports, summarize, triesOf, writePrompt } from "./lib/gemini.mjs";
@@ -25,6 +25,7 @@ import { updateTrends } from "./lib/trends.mjs";
 import { fixAmounts } from "./lib/amounts.mjs";
 import { fixSmall, lettersPrompt, putText, readLetters, wrongTexts } from "./lib/letters.mjs";
 import { plainWords } from "./lib/plain-words.mjs";
+import { fixOffices, learnOffices } from "./lib/offices.mjs";
 import { brokenStories, fixWords, HINDI_CHECK, isBrokenAnswer, knownWords, oddWords, settleNames } from "./lib/spelling.mjs";
 import { CF_WRITER, cfLeft, cfUse, neuronsOf, workerAI, workerReady } from "./lib/worker-ai.mjs";
 import { clip, config, get, hash, istDay, log, plain, pool, sleep, TZ } from "./lib/util.mjs";
@@ -226,6 +227,7 @@ const istTime = (t) => {
 // Only stories Gemini has sorted into one of the site's groups are written.
 // (forCf: Cloudflare's AI writes: without the ones it could not write before, these wait for Gemini)
 const CF_FAILS = 2;
+const onceMore = (s) => !!(s.bad || s.redo); // it is on the site already, and gets a new text
 function candidates(perRun, forCf = false) {
   const waiting = db.stories.filter((s) => s.s === "new" && s.tr < 3 && now - s.p < AI_MAX_AGE && s.sg?.length && !(forCf && s.cfx >= CF_FAILS));
   const picked = pickForAI(waiting, {
@@ -234,10 +236,11 @@ function candidates(perRun, forCf = false) {
     topFirst: site.gemini.topFirst ?? 24,
     perFeed: site.gemini.perFeed ?? 4,
   });
-  // Stories whose Hindi nobody can read (see repairSaved) are written again, the oldest news first: with the second request
-  // of a run (a busy Gemini often gives only one answer: that is for new stories), and with those that are left at the end
+  // Stories whose Hindi nobody can read (see repairSaved), and before them those that the editor wants to have written again,
+  // the oldest news first: with the second request of a run (a busy Gemini often gives only one answer: that is for new
+  // stories), and with those that are left at the end
   if (forCf) return picked;
-  const bad = db.stories.filter((s) => s.bad && s.s === "ok" && s.tr < 3).sort((a, b) => a.p - b.p);
+  const bad = db.stories.filter((s) => onceMore(s) && s.s === "ok" && s.tr < 3).sort((a, b) => !!b.redo - !!a.redo || a.p - b.p);
   return [...picked.slice(0, BATCH), ...bad.slice(0, BATCH), ...picked.slice(BATCH), ...bad.slice(BATCH)].slice(0, perRun);
 }
 
@@ -273,7 +276,12 @@ function apply(story, r, model) {
   // Having read the whole story, Gemini can find it is not news for this site after all
   if (!groups.length) return leaveOut(story);
   story.s = "ok";
-  delete story.bad;
+  // (a new text because of a correction: it leaves the story that the wrong one belonged to)
+  if (story.redo) {
+    db.followed = { ...db.followed, ...againOf(story, loadCorrections(db.followed).again) };
+    story.apart = 1;
+  }
+  for (const k of ["bad", "redo"]) delete story[k];
   delete story.ck; // (a new text: it is compared with the other newspapers' stories once more)
   // learn Hindi names of places, for the location bar and for the complete "Where?" answer
   if (story.loc.d && r.place.district_hi) db.names[`${story.loc.s}/${story.loc.d}`] ||= r.place.district_hi;
@@ -451,7 +459,7 @@ const storyInput = (maxChars) => (s) => ({
   published: s.p,
   title: s.t,
   text: clip(s._text, maxChars),
-  always: ours(s.gh).length > 0 || !!s.bad, // from a news feed of one of the site's groups, or on the site already: it stays there in any case
+  always: ours(s.gh).length > 0 || onceMore(s), // from a news feed of one of the site's groups, or on the site already: it stays there in any case
 });
 // the story in the source's own words, to compare the AI's Hindi with (a page repeats its headline and description, but a
 // slip in them must not count twice)
@@ -491,7 +499,7 @@ async function writeStories(maxRequests, geminiOff = false) {
   let twice = []; // … and the stories of the second one
   const toCloudflare = (why) => {
     if (!cfCanWrite()) return false;
-    list = [...list.slice(0, i), ...list.slice(i).filter((s) => !s.bad && !(s.cfx >= CF_FAILS))];
+    list = [...list.slice(0, i), ...list.slice(i).filter((s) => !onceMore(s) && !(s.cfx >= CF_FAILS))];
     log(`[ai] ${why}: Cloudflare's AI (${CF_WRITER.split("/").pop()}) writes the rest of this run`);
     cf = true;
     return true;
@@ -628,9 +636,9 @@ async function writeStories(maxRequests, geminiOff = false) {
       }
       if (!r) return;
       // read in full, it is news for none of the site's groups (only Gemini decides that)
-      if (r.other && !s.bad && !ours(s.gh).length) return leaveOut(s);
+      if (r.other && !onceMore(s) && !ours(s.gh).length) return leaveOut(s);
       if (r.other) return; // (it should have been written: once more next time)
-      if (!r.groups.length && (out.cf || s.bad)) r.groups = s.a?.g || s.sg || []; // (none given: those it had, or those from Gemini's sorting)
+      if (!r.groups.length && (out.cf || onceMore(s))) r.groups = s.a?.g || s.sg || []; // (none given: those it had, or those from Gemini's sorting)
       delete s.cfx;
       better.push(...said(s, fixWords(r, own, wordsKnown())));
       sums.push(...said(s, fixAmounts(r, own)));
@@ -690,6 +698,28 @@ function repairSaved() {
   log(`[check] saved stories: ${broken.length} with broken Hindi are written again`);
   log(`[check] ${better.length} damaged words put right: ${better.join(", ")}`);
   log(`[check] ${sums.length} wrong amounts put right: ${sums.join(", ")}`);
+}
+
+// ---------- the editor's corrections (config/corrections.json) and the offices of politicians (scripts/lib/offices.mjs) ----------
+// Other words are put into a story at once. One that should be written again keeps its text until Gemini has written the new
+// one (redo), and then db.followed remembers it
+function followCorrections() {
+  const { changes, again } = loadCorrections(db.followed);
+  let words = 0;
+  for (const s of db.stories) {
+    if (!s.a) continue;
+    if (changeTexts(s, changes)) words++;
+    const asked = s.s === "ok" && Object.values(againOf(s, again)).join();
+    if (!asked) delete s.redo;
+    else if (s.redo !== asked) Object.assign(s, { redo: asked, tr: 0 });
+  }
+  const waiting = db.stories.filter((s) => s.redo).length;
+  if (words || waiting) log(`[check] the editor's corrections: other words in ${words} stories, ${waiting} are written again`);
+}
+function checkOffices() {
+  const learned = learnOffices(db.stories);
+  const changes = db.stories.filter((s) => s.a).flatMap((s) => said(s, fixOffices(s, learned)));
+  if (changes.length) log(`[check] ${changes.length} offices as the newspapers write them: ${changes.join(", ")}`);
 }
 
 // ---------- texts with letters of the wrong language ----------
@@ -753,7 +783,7 @@ const JOIN_FAILED = 12; // refused or unreadable questions in one run that are a
 async function joinReports(geminiOff) {
   const fix = loadCorrections();
   const gone = removedIds(fix);
-  const leave = new Set(db.stories.filter((s) => noteOf(s, fix.notes)).map((s) => s.id));
+  const leave = new Set(db.stories.filter((s) => s.redo || noteOf(s, fix.notes)).map((s) => s.id)); // (redo: it still has the wrong text)
   const since = Date.parse(`${daysOf(db.stories, site).first}T00:00:00+05:30`); // (the days before are among the older days)
   const begun = Date.now();
   let [asked, answered, failed, waits] = [0, 0, 0, 0];
@@ -855,6 +885,7 @@ async function ai() {
   const sorted = await sortNew(Math.min(SORT_MAX, budget), geminiOff);
   await writeStories(budget - sorted, geminiOff);
   await fixLetters().catch((err) => log(`[letters] ${err.stack || err}`)); // (never a reason to lose the stories of this run)
+  checkOffices();
   await joinReports(geminiOff).catch((err) => log(`[join] ${err.stack || err}`));
   saveTries();
   db.aiShape.v = requestShapes.get();
@@ -948,6 +979,7 @@ if (!args.has("--no-fetch")) await readFeeds();
 await trends();
 dropTwins();
 repairSaved();
+followCorrections();
 locateAll();
 await ai();
 fixPlaces(); // (the new stories' places, too)

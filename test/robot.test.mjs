@@ -526,6 +526,44 @@ test("what the editor has corrected is not joined; a new report of removed news 
   assert.deepEqual([story(once.db, "fair1").s, story(once.db, "fair1").dup], ["dup", "bank1"], once.out);
 });
 
+test("the editor's corrections: other words are put in at once, and a story that is wrong as a whole is written again, once", async () => {
+  bad = 0;
+  judge = () => "other";
+  const corrections = path.join(tmp, "corrections.json");
+  const saved = () => [report("bank1", "mint", 5, "bank", { ck: 2 }), report("fraud1", "ndtv", 130, "the text of another report", { ck: 2, tr: 3, t: "Cheats caught in Fatehabad" })];
+  const [wrong, right] = [saved()[0].a.en.h, "Bank opens in Agra"];
+  const list = [{ story: "bank1", change: { [wrong]: right }, date: "1 Jan 2027" }, { story: "fraud1", again: true, note_en: "This page showed another story.", date: "2 Jan 2027" }];
+  const given = { CORRECTIONS_FILE: corrections };
+  fs.writeFileSync(corrections, JSON.stringify({ list }));
+  // Gemini is too busy: the story waits, whatever became of it before
+  const start = papers(saved());
+  const its = report("fraud1", "ndtv", 1, "cheats in Fatehabad").a;
+  texts.set("Cheats caught in Fatehabad", its);
+  open = 0;
+  const busy = await run(start, given);
+  assert.deepEqual([story(busy.db, "bank1").a.en.h, asked[0], story(busy.db, "fraud1").a.en.h, story(busy.db, "fraud1").redo, busy.db.followed], [right, ["Cheats caught in Fatehabad"], saved()[1].a.en.h, "2 Jan 2027", undefined], busy.out);
+  assert.match(busy.out, /the editor's corrections: other words in 1 stories, 1 are written again/);
+  open = Infinity;
+  const { db, out } = await run(undefined, given);
+  assert.deepEqual([asked, story(db, "fraud1").a.en.h, story(db, "fraud1").redo, db.followed, story(db, "fraud1").s], [[["Cheats caught in Fatehabad"]], its.en.h, undefined, { fraud1: "2 Jan 2027" }, "ok"], out);
+  const again = await run(undefined, given);
+  assert.deepEqual([asked.length, story(again.db, "bank1").a.en.h], [0, right], again.out);
+  assert.doesNotMatch(again.out, /\[check\]/);
+});
+
+test("a politician has the office that the newspapers give, in new stories and in saved ones", async () => {
+  bad = 0;
+  const start = database();
+  const papers = ["Paper", "Daily"];
+  const at = (i, more) => ({ p: now - (i + 1) * 3600e3, pub: { en: papers[i % 2], hi: papers[i % 2] }, ...more });
+  for (let i = 0; i < 6; i++) start.stories.push(news(`cm${i}`, { s: "fail", ...at(i, { t: `सीएम सम्राट चौधरी ने पटना में योजना ${i} शुरू की` }) }));
+  const text = { ...answer("डिप्टी सीएम सम्राट चौधरी पटना गए", now - 9 * 3600e3), en: { h: "Deputy CM Samrat Choudhary visits Patna", q: QUESTIONS.map(() => "Not mentioned") } };
+  start.stories.push(news("office", { s: "ok", ...at(2, { t: "सम्राट चौधरी पटना गए" }), a: text }));
+  const { db, out } = await run(start);
+  assert.deepEqual([story(db, "office").a.en.h, headline(db, "office")], ["CM Samrat Choudhary visits Patna", "सीएम सम्राट चौधरी पटना गए"], out);
+  assert.match(out, /offices as the newspapers write them: .*Deputy CM → CM.* \(office\)/);
+});
+
 test("Gemini's free limit is used up: the question goes only to the model with its own limit", async () => {
   judge = () => "busy";
   const { db, out } = await run({ ...papers([report("bank1", "mint", 5, "bank", { ...similar, ck: 2 }), report("bank2", "ndtv", 1, "bank", similar)]), aiUsage: leaves(0) });

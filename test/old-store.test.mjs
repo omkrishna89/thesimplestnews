@@ -15,6 +15,7 @@ const { fetchDays, forgetDays, localDays, look, push, readList, save, shiftDay }
 const { addOldDays } = await import("../scripts/lib/old-site.mjs");
 const { dayFiles } = await import("../scripts/lib/old-files.mjs");
 const { loadDB } = await import("../scripts/lib/db.mjs");
+const { readCorrections } = await import("../scripts/lib/corrections.mjs");
 const { ROOT, hash } = await import("../scripts/lib/util.mjs");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -306,11 +307,12 @@ const make = (day) => {
   const items = day.stories.map((s) => ({ s, ok: true, langs: ["hi", "en"], loc: s.loc, areas: [{ loc: s.loc, sc: s.sc }], others: s.also || [], heads: { hi: [], en: [] }, spots: { hi: [], en: [] }, named: [], p: [s.loc.s || "", s.loc.d || "", "", ""], g: s.a.g, m: s.a.imp, t: s.p / 1000, hi: v(s, "hi"), en: v(s, "en") }));
   return dayFiles(items, { keysOf: () => ["in/all"], cap: (x) => x, stocksOf: () => [], notes: corrections });
 };
-const site = (stories, { remove = new Set(), notes = new Map(), room = 1e9 } = {}) => {
+const site = (stories, { room = 1e9, ...given } = {}) => {
+  const fix = { ...readCorrections(null), ...given };
   made = [];
-  corrections = notes;
+  corrections = fix.notes;
   fs.rmSync(out, { recursive: true, force: true });
-  return addOldDays({ out, stories, make, fix: { remove, notes }, room });
+  return addOldDays({ out, stories, make, fix, room });
 };
 const textOf = (f) => zlib.gunzipSync(fs.readFileSync(path.join(out, "old", f))).toString();
 const everything = () => fs.readdirSync(path.join(out, "old"), { recursive: true }).filter((f) => f.endsWith(".gz")).map(textOf).join("\n");
@@ -404,6 +406,17 @@ test("the website: a removed story is gone from the files, lists, words and link
   // the push failed: the removed story is not shown all the same
   await run();
   assert.ok(site(db.stories, { ...fix, remove: new Set(["a13", "a12"]) }).length === 2 && !everything().includes("a12"));
+
+  // other words for wrong ones; a story that should have been written again in time, but was not, is gone
+  const more = { ...fix, changes: new Map([["b13", [["Pond", "Big pond"]]], ["a12", [["nothing", "x"]]]]), again: new Map([["b12", "2 Jan 2027"]]) };
+  save(dbOf(news(7)), more);
+  assert.deepEqual(site(db.stories, more), ["2026-03-13", "2026-03-12"]);
+  assert.match(textOf("2026-03-13/s0.gz"), /Big pond b13/);
+  assert.ok(everything().includes("Pond a12") && !everything().includes("b12"));
+  const before = branch();
+  await run();
+  save(dbOf(news(7)), more);
+  assert.equal(branch(), before, "the same corrections again: nothing to do");
 });
 
 test("a saved day that cannot be fetched is left out, the others stay", async () => {

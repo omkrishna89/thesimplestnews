@@ -24,7 +24,6 @@ const OUT = path.resolve(ROOT, process.env.OUT_DIR || "_site");
 const site = config("site.json");
 const groups = config("groups.json").list;
 const COUNTRIES_HI = config("countries.json").hi; // Hindi names of countries, for the "Where?" answer
-const FIX = loadCorrections(); // wrong stories the editor removed or corrected (config/corrections.json)
 const SLUGS = new Set(groups.map((g) => g.slug));
 const siteUrl = (process.env.SITE_URL || site.url).replace(/\/$/, "");
 const base = (process.env.PATH_PREFIX || "").replace(/\/$/, "");
@@ -81,6 +80,7 @@ const assets = { css: `${base}/assets/css/style.css?v=${ver("assets/css/style.cs
 
 // ---------- stories ----------
 const db = loadDB();
+const FIX = loadCorrections(db.followed); // wrong stories the editor removed or corrected (config/corrections.json)
 const icons = Object.fromEntries(groups.map((g) => [g.slug, g.icon]));
 const hindiNames = { ...districtsForBrowser().names, ...db.names }; // of all districts, and of the towns and tehsils learned so far
 const titleCase = (slug) => (slug || "").split("-").map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");

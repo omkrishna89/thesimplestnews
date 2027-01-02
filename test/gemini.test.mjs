@@ -187,7 +187,9 @@ test("the instructions' examples are complete, clean answers in the exact shape 
   for (const example of examples) {
     assert.deepEqual(Object.keys(example), shape.propertyOrdering);
     for (const l of ["hi", "en"]) assert.deepEqual(Object.keys(example[l]), shape.properties[l].propertyOrdering);
-    const r = fresh.clean(example, { published: Date.parse("2026-03-05T03:40:00Z") }); // the checks for Gemini's answers change nothing in it
+    const names = { title: "Ratanvan रतनवन Tejvan तेजवन", text: "Tarulata Bijlani तरुलता बिजलानी, Damyanti Kolhatkar दमयंती कोल्हटकर. ".repeat(6) };
+    const r = fresh.clean(example, { ...names, published: Date.parse("2026-03-05T03:40:00Z") }); // the checks for Gemini's answers change nothing in it
+    if (/Ratanvan|Tejvan/.test(JSON.stringify(example.en))) assert.equal(fresh.clean(example, { title: "Cheats in Indore", text: names.text.replace(/[A-Z]\S+|[त-ब]\S+/g, "") }), null, "the example's names belong to no other story");
     assert.deepEqual(r.groups, example.groups);
     for (const l of ["hi", "en"]) {
       assert.deepEqual(r[l].p, example[l].points.map((x) => [x.label, x.text]));
