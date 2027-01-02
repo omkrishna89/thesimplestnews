@@ -6,7 +6,9 @@ import { readArticle } from "./lib/article.mjs";
 import { clip, config, pool, sleep, TZ } from "./lib/util.mjs";
 
 const data = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL("./try-proof.json.gz", import.meta.url))));
-const { plan, maxTries } = JSON.parse(fs.readFileSync(new URL("./try-plan.json", import.meta.url), "utf8"));
+const { plan: whole, maxTries } = JSON.parse(fs.readFileSync(new URL("./try-plan.json", import.meta.url), "utf8"));
+const also = (job) => whole.some((p) => p.job === job); // (parts that don't ask Gemini)
+const plan = whole.filter((p) => p.model);
 const STATE_NAMES = config("places.json").states;
 const istTime = (t) => {
   const f = (o) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, ...o }).format(new Date(t));
@@ -34,8 +36,32 @@ globalThis.fetch = async (url, opt) => {
   for (const p of plan) if (p.model.startsWith("/")) p.model = names.find((m) => new RegExp(p.model.slice(1, -1)).test(m)) || p.model;
 }
 
+// Internet headlines in simple words, by Cloudflare's free AI (no request to Gemini): the live rules with Mistral (run 0), the
+// new rules with Gemma 4 (1), the live rules with Gemma 4 (2, only Hindi)
+if (fs.existsSync(new URL("./try-heads.json", import.meta.url)) && also("heads")) {
+  const { prompt, queryPrompt } = await import("../worker/rewrite.js");
+  const { neuronsOf, workerAI } = await import("./lib/worker-ai.mjs");
+  const { heads, queries, old } = JSON.parse(fs.readFileSync(new URL("./try-heads.json", import.meta.url), "utf8"));
+  const [MISTRAL, GEMMA] = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/google/gemma-4-26b-a4b-it"];
+  const tens = Array.from({ length: Math.ceil(heads.length / 10) }, (_, i) => heads.slice(i * 10, (i + 1) * 10));
+  let used = 0;
+  const say = async (name, text, model, max) => {
+    const t0 = Date.now();
+    const r = await workerAI(text, max, { models: [model] }).catch((e) => ({ error: e.message }));
+    if (!r.error) used += neuronsOf(r, text);
+    console.log(`H:${JSON.stringify({ ...name, ms: Date.now() - t0, out: r.text ?? r.error, usage: r.usage })}`);
+  };
+  for (const lang of ["hi", "en"]) {
+    for (const [i, text] of old[lang].entries()) await say({ run: 0, lang, from: i * 25 }, text, MISTRAL, 2000);
+    await Promise.all(tens.map((part, i) => say({ run: 1, lang, from: i * 10 }, prompt(lang, part), GEMMA, 1024)));
+  }
+  await Promise.all(old.hi10.map((text, i) => say({ run: 2, lang: "hi", from: i * 10 }, text, GEMMA, 1024)));
+  for (const [i, q] of queries.entries()) await Promise.all([say({ run: 0, q }, old.q[i], MISTRAL, 64), say({ run: 1, q }, queryPrompt(q), GEMMA, 64)]);
+  console.log(`Cloudflare's AI: about ${Math.round(used)} neurons`);
+}
+
 // Do the pages' texts belong to their headlines? (no request to Gemini: only numbers, and for the odd ones the first words)
-if (data.pages) {
+if (data.pages && also("pages")) {
   const { wordsOf } = await import("./lib/mixed.mjs");
   const count = { read: 0, not: 0 };
   await pool(data.pages, 16, async (s) => {
