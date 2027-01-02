@@ -276,8 +276,8 @@ The borders are only good for finding a district's name: never draw them as a ma
   of them tell the same news and which are the next step of the matter. It gets at most 50 reports at a time and shall think only a
   little: with more reports, or much thinking, its answers are worse. A story is never taken apart again, so one answer is not enough:
   two stories become one when **two answers agree** (nearly the same words count as one answer). That model has a free limit of its own,
-  about 240 of its 500 requests a day are needed, and the main model's requests stay for writing (`config/site.json` → `gemini` →
-  `judges`, `judgeRequests`). When it can't answer, the main model is asked about the new stories, within its share of the run.
+  about 240 of its 500 requests a day are needed (most of the others go to the second reading, see "Wrong details"), and the main
+  model's requests stay for writing (`config/site.json` → `gemini` → `judges`, `judgeRequests`). When it can't answer, the main model is asked about the new stories, within its share of the run.
   Reports of the same news become one story (`scripts/lib/join.mjs`): it keeps the address of the first one, and the addresses of the
   others lead to it. It shows the newest report that tells the news well: one whose text and headline are like those of the others. One
   that tells the news from the side ("Noorpur gets national recognition", about the Prime Minister's rally) is shown only when it is
@@ -312,6 +312,22 @@ The borders are only good for finding a district's name: never draw them as a ma
 - **Wrong amounts:** in about 1 of 100 stories with big amounts Gemini makes one of them 10 or 100 times too big or too small in one of
   the two languages ("30 लाख" became "30 million"). The robot compares both versions, sentence by sentence, with the article
   (`scripts/lib/amounts.mjs`, no AI): when the article agrees with only one of them, the other one is put right. In `db.runLog`: `amounts`.
+- **Wrong details:** Gemini writes 12 stories at once. Sometimes it takes a name, an office, a number or a place that is not in the
+  article, and very rarely it exchanges the texts of two stories. Four checks look for that:
+  1. *Is the page about the headline?* Some pages have only "Checking your browser" or the text of another video. Then the robot takes
+     the article that the page gives to search engines, or else the newspaper's own summary from its feed (`scripts/lib/article.mjs`).
+  2. *Does the text belong to its headline?* When it fits another headline of the same request better, it is not used, and the next run
+     asks for the story again (`scripts/lib/mixed.mjs`, no AI; in `db.runLog`: `mixed`).
+  3. *Offices of politicians:* who is Chief Minister, Deputy Chief Minister … is learned from the headlines of the last days; a story that
+     says something else is put right, in both languages (`scripts/lib/offices.mjs`, no AI).
+  4. *A second reading:* `gemini-3.1-flash-lite`, the model that also compares the newspapers' reports, reads the new stories once more
+     next to their articles, 9 a request, with the numbers and people that the article doesn't have marked (`scripts/lib/proof.mjs`). It
+     must copy the article's words as a proof. The robot uses a correction only when that proof is really in the article, and when the new
+     words bring no name or number that the article doesn't have. A text that is about something else is written again. Comparing reports
+     comes first: the second reading gets only the requests that are left of this model's 500 a day, which is enough for most stories.
+  In a test with 36 stories that had a mistake, the second reading found half of them: it makes mistakes rarer, it doesn't end them.
+  In the log: "[proof]", with every change, and every correction that was not used and why; in `db.runLog`: `proof` (stories read a second
+  time) and `facts` (details put right).
 - **Older days:** when a day is not one of the 7 newest any more, the robot saves its written stories in the branch **`old`** of this
   repository (one file a day, about 2 MB), and the website shows them from small compressed files (`/old/`). So the website gets one
   more day every day, until it has 90 days or is 900 MB big (`config/site.json` → `oldDays`, `maxSiteMB`); then the oldest day leaves.
