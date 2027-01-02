@@ -57,11 +57,15 @@ await pool([...used], 8, async (s) => {
   console.log(`article ${s.id} ${art.ok ? `read, ${art.text.length} letters` : `not read: ${String(art.reason).slice(0, 80)}`}`);
 });
 
+{
+  const { notFound } = await import("./lib/proof.mjs");
+  for (const s of used) console.log(`N:${JSON.stringify({ id: s.id, not: notFound({ title: s.t, text: s.text, hi: s.hi, en: s.en }) })}`);
+}
+
 const jobs = plan.map((p, i) => async () => {
   process.env.GEMINI_MODEL = p.model;
   process.env.GEMINI_JUDGES = p.model;
   process.env.GEMINI_PROOF_THINK = p.think || "high";
-  process.env.GEMINI_PROOF_CHECKED = p.checked === false ? "0" : "1";
   const g = await import(`./lib/gemini.mjs?run=${i}`); // (each with its own settings)
   const list = p.set === "sort" ? [data.sort] : [];
   const stories = p.set === "sort" ? [] : sets[p.set].slice(p.from || 0, p.to || 999);
@@ -79,7 +83,7 @@ const jobs = plan.map((p, i) => async () => {
         console.log(`U:${JSON.stringify({ run: i, part: k, ms: Date.now() - t0, usage: r.usage, variant: r.variant, unwritten: r.unwritten })}`);
       } else {
         const r = await g.proofread(part.map((s) => ({ title: s.t, text: s.text, published: s.p, hi: s.hi, en: s.en })), [p.model]);
-        part.forEach((s, j) => console.log(`P:${JSON.stringify({ run: i, id: s.id, r: r.results[j] && { fits: r.results[j].fits, mistakes: r.results[j].mistakes.map((m) => ({ ...m, article: String(m.article || "").slice(0, 120) })), ...(r.results[j].checked ? { n: r.results[j].checked.length, not: r.results[j].checked.filter((c) => String(c).includes("≠")).map((c) => String(c).slice(0, 160)) } : {}) } })}`));
+        part.forEach((s, j) => console.log(`P:${JSON.stringify({ run: i, id: s.id, r: r.results[j] && { fits: r.results[j].fits, mistakes: r.results[j].mistakes.map((m) => ({ ...m, article: String(m.article || "").slice(0, 120) })) } })}`));
         console.log(`U:${JSON.stringify({ run: i, part: k, ms: Date.now() - t0, usage: r.usage })}`);
       }
     } catch (e) {
