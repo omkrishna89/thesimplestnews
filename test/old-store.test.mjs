@@ -362,15 +362,17 @@ test("a news database that is there but broken stops the run; none at all is a n
 });
 
 test("a story with a damaged text doesn't stop the run: it is written again, and the others stay", () => {
-  const list = [story("good", "2026-03-15"), story("half", "2026-03-15"), story("hidden", "2026-03-15", { s: "dup", dup: "good" }), story("plain", "2026-03-15", { s: "dup", dup: "good", a: undefined })];
+  const list = ["good", "half", "hole", "part"].map((id) => story(id, "2026-03-15")).concat(["hidden", "plain"].map((id) => story(id, "2026-03-15", { s: "dup", dup: "good" })));
   delete list[1].a.en.q;
-  delete list[2].a.hi;
+  list[2].a.hi.q[4] = null;
+  list[3].a.en.p = [null];
+  delete list[4].a.hi;
+  delete list[5].a; // (most hidden reports have no text of their own)
   fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.DATA_DIR, "db.json.gz"), zlib.gzipSync(JSON.stringify(dbOf(list))));
-  const [good, half, hidden, plain] = loadDB().stories;
-  assert.equal(good.a.en.h, list[0].a.en.h);
-  assert.deepEqual([half.s, half.a, half.tr], ["new", undefined, 0]);
-  assert.deepEqual([hidden.s, hidden.a, plain.s], ["dup", undefined, "dup"]);
+  const [good, ...others] = loadDB().stories;
+  assert.deepEqual(good.a, list[0].a);
+  assert.deepEqual(others.map((s) => [s.s, s.a, s.tr]), [...Array(3).fill(["new", undefined, 0]), ...Array(2).fill(["dup", undefined, 1])]);
 });
 
 // ---------- the older days on the website ----------

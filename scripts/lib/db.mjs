@@ -23,7 +23,9 @@ export function loadDB() {
   db.feeds ||= {};
   db.names ||= {};
   // (a story without its texts would stop the building of the website, in every run: it is written again)
-  const isWhole = (v) => Boolean(v?.h && Array.isArray(v.q));
+  const isList = (x, is) => Array.isArray(x) && x.every(is);
+  const isText = (x) => typeof x === "string";
+  const isWhole = (v) => Boolean(v?.h) && isList([v.h], isText) && isList(v.q, isText) && isList(v.p || [], (part) => isList(part, isText));
   for (const s of db.stories.filter((s) => s.a && !(isWhole(s.a.hi) && isWhole(s.a.en)))) {
     log(`[check] the text of ${s.id} is damaged: taken out`);
     delete s.a;

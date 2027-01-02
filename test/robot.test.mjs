@@ -169,8 +169,14 @@ test("a damaged record never stops the robot", async () => {
   const start = database();
   delete start.stories.find((s) => s.id === "sum").a.en.q;
   const { db, out } = await run(start);
-  assert.equal(story(db, "new1").s, "ok", out);
-  assert.match(out, /\[check\] TypeError/);
+  assert.deepEqual(["new1", "sum"].map((id) => [story(db, id).s, !!story(db, id).a]), [["ok", true], ["ok", true]], out); // (it is written again at once)
+  assert.match(out, /\[check\] the text of sum is damaged/);
+  // whatever else a check stumbles over: it is only in the log
+  const odd = database();
+  odd.stories.find((s) => s.id === "sum").fill = { q: { 3: null } };
+  const next = await run(odd);
+  assert.equal(story(next.db, "new1").s, "ok", next.out);
+  assert.match(next.out, /\[check\] TypeError/);
 });
 
 test("a story that says an amount in two ways, or stops in the middle of a sentence, is written once more", async () => {
